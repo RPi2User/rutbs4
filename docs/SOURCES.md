@@ -440,8 +440,8 @@ describes this API.
 
 ## Tests
 
-Plain `unittest`, one file per class. Run one with `python3 UT_<name>.py`, all with
-`./UnitTest.sh`.
+Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unittest tests.UT_<name>`, all with
+`./UnitTest.sh` (from anywhere; `python3 -m unittest discover -s tests -p 'UT_*.py' -t .`). The exit code is != 0 if a test fails.
 
 | File | Covers | Needs |
 |------|--------|-------|
@@ -463,7 +463,6 @@ Plain `unittest`, one file per class. Run one with `python3 UT_<name>.py`, all w
 
 - Fixtures live in `/mnt/daten/testfiles/rutbs4` (absolute path, outside the repository).
 - `UT_File` creates and deletes files in its fixture folder while running; `UT_Encryption` leaves the fixture as it was (it writes `.crypt` / `.restored` next to it and removes them).
-- `UnitTest.sh` runs everything but always exits 0; read the output.
 - Verified on 2026-11-18: all fourteen test files pass; `UT_ReadJob` also on the real LTO-8.
 - Verified on 2026-11-22: 165 tests. 16 of `UT_Checksum` and `UT_Encryption` could not be checked, the fixtures `test100.raw` were not at hand
   (they fail with any other content); 6 skipped (3 need a real drive, `RUTBS_TEST_TAPE=1`, and 3 need flask). The rest passes.

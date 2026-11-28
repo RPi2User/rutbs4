@@ -458,7 +458,7 @@ class UT_Job(unittest.TestCase):
                      "e = Job.Add(Command('sleep 62.5 | cat'), runlist='x'); Job.Refresh(); print('up', flush=True); Job.Wait([e])")
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                 cwd=os.path.dirname(os.path.abspath(__file__)))
+                                 cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             self.assertEqual(p.stdout.readline(), b"up\n")     # type: ignore
             sleep(.2)
             p.send_signal(number)
