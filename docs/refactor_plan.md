@@ -40,13 +40,13 @@ Decided 2026-11-26/28. One commit per step, the tests run after every step.
 | 3 | Rename rutbs → tbkd (`Version.NAME`, TOC format, CM, env vars, paths, docs, tests) | done |
 | 4 | `TapeType` | done (`571e41c`) |
 | 5 | Overrides into the tests (`FakeTapeDrive` in `tests/fixtures.py`), `tapeOverride()` stays; the scripts lose `--tape`, `--rewind-cmd`, `--eject-cmd`, `--lto-version` | done (`6257b6b`) |
-| 6 | `Key` via `secrets`, `Key.cmd` gone (not in the TOC any more) | done |
-| 7 | `_asdict()`/`__str__()` rule: `Spool` crash, no envelopes (`{"FILE": …}`, `{"Entry": …}`), static `_asdict()` for `Job`, `Version`, `JobScheduler`, snake_case | open |
+| 6 | `Key` via `secrets`, `Key.cmd` gone (not in the TOC any more) | done (`558d0f5`) |
+| 7 | `_asdict()`/`__str__()` rule: `Spool` crash, no envelopes (`{"FILE": …}`, `{"Entry": …}`), static `_asdict()` for `Job`, `Version`, snake_case (`JobScheduler` is an object: instance methods) | done |
 | 8 | Small things: tuple values of `ChecksumState`/`E_State`, `Checksum.setType` bug, dead code in `Tape`, `File.append()`, `classDiagram.md` | open |
 
 ## State (host without a drive)
 
-After step 4: 168 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TAPE=1`).
+After step 7: 172 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TAPE=1`).
 `UT_TableOfContent` G is intermittent, known (`/proc/<pid>/io`).
 
 ## Design round, later

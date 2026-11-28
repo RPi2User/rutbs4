@@ -56,7 +56,7 @@ class UT_TableOfContent(unittest.TestCase):
             self.assertEqual(header["format"], "tbkd")
             self.assertEqual(header["version"], Version.word())
             self.assertEqual(header["state"], "IDLE")
-            self.assertEqual(header["threadCount"], 2)
+            self.assertEqual(header["thread_count"], 2)
             self.assertEqual(header["blocksize"], "128K")
             self.assertEqual(header["body_cipher"], "AES256CTR")
             self.assertEqual(header["tape"]["type"], "LTO_3")
@@ -83,7 +83,7 @@ class UT_TableOfContent(unittest.TestCase):
 
             opened: dict = TableOfContent.open(text, self.PASSPHRASE)
             files: list = opened["body"]["folder"]["files"]
-            self.assertEqual([f["path"]["relPath"] for f in files], ["a.txt", "b b.txt", "sub/c.txt"])
+            self.assertEqual([f["path"]["rel_path"] for f in files], ["a.txt", "b b.txt", "sub/c.txt"])
             self.assertEqual([f["id"] for f in files], [1, 2, 3])
             restored: list = [(f["encryption"]["key"]["value"], f["encryption"]["key"]["iv"]) for f in files]
             self.assertEqual(sorted(restored), sorted(keys))

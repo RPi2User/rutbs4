@@ -18,6 +18,7 @@ class Version:
     | `Version.text()`     | "4.0.0"                                      |
     | `Version.word()`     | 16 bit value, stored on tape / in the chip   |
     | `Version.fromWord()` | 16 bit value -> "4.0.0"                      |
+    | `Version._asdict()`  | name, text and word as a dict                |
     """
 
     NAME: str = "tbkd"
@@ -25,6 +26,10 @@ class Version:
     MAJOR: int = 4
     MINOR: int = 0
     BUGFIX: int = 0
+
+    @staticmethod
+    def _asdict() -> dict:
+        return {"name": Version.NAME, "version": Version.text(), "word": Version.word()}
 
     @staticmethod
     def text() -> str:

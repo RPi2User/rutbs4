@@ -51,7 +51,7 @@ class Spool:
         return {
             "spool" : self.fingerprint,
             "path" : self.path,
-            "mount" : self.mount
+            "mount" : self.mount._asdict()
         }
 
     def __str__(self) -> str:

@@ -93,16 +93,16 @@ class Entry():
             "state": self.state.name,
             "tape": self.tape,
             "drive": self.drive,
-            "dependsOn": self.dependsOn,
-            "waitFor": self.waitFor,
+            "depends_on": self.dependsOn,
+            "wait_for": self.waitFor,
             "runlist": self.runlist,
             "always": self.always,
             "urgent": self.urgent,
-            "deadlineMs": self.deadlineMs,
+            "deadline_ms": self.deadlineMs,
             "error": self.error,
             "command": self.command._asdict(),
         }
-        return {"Entry": _out}
+        return _out
 
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)
@@ -257,6 +257,17 @@ class Job():
         """All Entries as dict; with `drive` only those of that drive."""
         with Job.lock:
             return {entry.id: entry._asdict() for entry in Job.queue + Job.urgent if not drive or entry.drive == drive}
+
+    @staticmethod
+    def _asdict() -> dict:
+        "The whole queue: state, thread limit, scheduler and every Entry"
+        with Job.lock:
+            return {
+                "state": Job.state.name,
+                "limit": Job.limit,
+                "scheduler": None if Job.scheduler is None else Job.scheduler._asdict(),
+                "entries": Job.Registry(),
+            }
 
     @staticmethod
     def Flush(killRunning: bool = True, drive: str = "") -> None:
@@ -465,6 +476,12 @@ class JobScheduler(threading.Thread):
         super().__init__(daemon=True)
         self.running: bool = True
         self.delay: int = delayMs
+
+    def _asdict(self) -> dict:
+        return {"running": self.running, "delay_ms": self.delay}
+
+    def __str__(self) -> str:
+        return json.dumps(self._asdict(), indent=2)
 
     # This method calls Job.Refresh() every n ms
     def run(self) -> None:

@@ -31,7 +31,8 @@ There are two generations of code in the repository:
 Conventions used by all current classes:
 
 - `_asdict()` returns a JSON-ready dict, `__str__()` returns it as a JSON string,
-  always `json.dumps(..., indent=2)`.
+  always `json.dumps(..., indent=2)`. The keys are snake_case, nothing is wrapped in an envelope.
+  Static classes (`Version`, `Job`) have a static `_asdict()` and no `__str__()`. `UT_AsDict` checks the rule.
 - Creating an operation (`Checksum.create()`, `Encryption.encrypt()`, `File.Write()`) only
   **builds** the `Command`. `Job` starts it. `File` hides the lower classes: it queues their
   commands and derives its state from the Job entries.
@@ -61,7 +62,7 @@ Wrapper around one shell command (`subprocess.Popen`, `shell=True`). Base of eve
   the whole group (every program of a pipe), 100 ms later SIGKILL, then gives up
   (`killed` is set by `Job` when a deadline was missed). `reset()` clears the results,
   `status()` refreshes all fields.
-- Results: `stdout` / `stderr` (list of lines), `exitCode` (`-1` = not finished), `running`,
+- Results: `stdout` / `stderr` (list of lines), `exitCode` (`-1` = not finished; `exit_code` in the JSON), `running`,
   `didRun`.
 - `raw=True` stores the output as one hex string in `stdout[0]`. Output that is not valid
   UTF-8 is switched to hex automatically.
@@ -112,7 +113,7 @@ Notes:
 One file on disk, which goes through all phases itself.
 
 - `FilePath(path, context)` — splits a path into `path`, `name`, `parent`, `relPath`
-  (relative to `context`) and checks that the file exists.
+  (relative to `context`; `rel_path` in the JSON) and checks that the file exists.
 - `File(id, path, path_context, createFile=False)` — raises `FileNotFoundError` if the file
   does not exist. Reads the size and creates a default `Checksum` (SHA256) and `Encryption`.
 - Phases: `Validate()`, `Encrypt(target="")`, `Write(tapeDrive)`, `Read(tapeDrive, target)`,
@@ -449,6 +450,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_File.py` | create, touch, remove, append; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |
 | `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
+| `UT_AsDict.py` | the `_asdict()` / `__str__()` rule: JSON, snake_case keys, no envelopes, the static classes | — |
 | `UT_TapeType.py` | prepared data, detect by density, custom | — |
 | `UT_Tape.py` | the tape and its JSON; the cartridge memory | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
@@ -463,7 +465,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 
 - Fixtures are made at run time in a temporary directory (`tests/fixtures.py`, seeded, so the same bytes every time) and removed after the test class.
 - Verified on 2026-11-18: all fourteen test files pass; `UT_ReadJob` also on the real LTO-8.
-- Verified on 2026-11-28 (host without a drive): 168 tests, 3 skipped (they need a real drive, `TBKD_TEST_TAPE=1`).
+- Verified on 2026-11-28 (host without a drive): 172 tests, 3 skipped (they need a real drive, `TBKD_TEST_TAPE=1`).
 - `UT_TableOfContent.G` fails in about one of four runs, since before 2026-11-22: right after the start `/proc/<pid>/io` may not be readable yet,
   and the message about it is part of the text that is compared.
 

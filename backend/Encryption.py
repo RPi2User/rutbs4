@@ -129,7 +129,7 @@ class Encryption:
         data = {
             "state": self.state.name,
             "mode": self.mode.name,
-            "newFilePath": self.targetPath,
+            "new_file_path": self.targetPath,
             "key": self.key._asdict(),
             "cmd": self.cmd._asdict()
         }

@@ -129,8 +129,8 @@ class ReadJob:
         total: int = sum(e["size"] for e in entries)
         for e in entries:
             File.encryptionOf(e)            # ValueError: a key that is none, nothing is created in the target
-            if os.path.lexists(os.path.join(self.targetDir, e["path"]["relPath"])):
-                raise ValueError("'" + e["path"]["relPath"] + "' exists already in " + self.targetDir)
+            if os.path.lexists(os.path.join(self.targetDir, e["path"]["rel_path"])):
+                raise ValueError("'" + e["path"]["rel_path"] + "' exists already in " + self.targetDir)
 
         target: Mount | None = Mount.of(self.targetDir)
         if target is not None and total > target.avail:

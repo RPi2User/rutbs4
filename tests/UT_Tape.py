@@ -212,7 +212,7 @@ class UT_Tape(unittest.TestCase):
             self.assertNotEqual(cm.fingerprint, first)
 
             out: dict = json.loads(str(cm))
-            self.assertEqual(set(out), {"appName", "version", "fingerprint", "error"})
+            self.assertEqual(set(out), {"app_name", "version", "fingerprint", "error"})
             self.assertEqual(out["fingerprint"], cm.fingerprint)
             print(cm)
         print("HA_FORMAT")

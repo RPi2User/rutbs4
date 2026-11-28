@@ -340,7 +340,7 @@ class UT_Job(unittest.TestCase):
         self.assertTrue(Job.Wait([e], 5))
         self.assertEqual(Job.Get(e).state, EntryState.COMPLETED)
         self.assertIn(e, Job.Registry())
-        self.assertTrue(Job.Registry()[e]["Entry"]["urgent"])
+        self.assertTrue(Job.Registry()[e]["urgent"])
 
         with self.assertRaises(ValueError):             # same object twice
             Job.Add(c, urgent=True)
@@ -479,7 +479,7 @@ class UT_Job(unittest.TestCase):
                          ["wwid-A", "wwid-A", "wwid-B", "wwid-B", "", "wwid-A"])
         self.assertEqual(Job.Registry(drive="wwid-A").keys(), {a1, a2, sys_a})
         self.assertEqual(Job.Registry(drive="wwid-B").keys(), {b1, b2})
-        self.assertEqual(Job.Registry()[a2]["Entry"]["drive"], "wwid-A")
+        self.assertEqual(Job.Registry()[a2]["drive"], "wwid-A")
         self.assertEqual(Job.Registry(drive="nobody"), {})
 
         self.assertTrue(Job.Wait([a1, sys_a], 5))

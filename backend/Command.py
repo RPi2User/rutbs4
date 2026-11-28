@@ -233,7 +233,7 @@ class Command:
             "io": self.io,
 
             "raw": self.raw,
-            "exitCode": self.exitCode,
+            "exit_code": self.exitCode,
             "stdout": self.stdout,
             "stderr": self.stderr,
         }

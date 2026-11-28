@@ -117,7 +117,7 @@ the job; for every file it shows which step failed and why. Its size does not ma
   fingerprint.
 - **Body**, encrypted with the passphrase of the tape: the folders with all their files.
   The cipher used for the body is named in the header.
-- Path fields of a file, all needed: `path` (absolute, used by `dd`), `relPath` (to
+- Path fields of a file, all needed: `path` (absolute, used by `dd`), `rel_path` (to
   restore the directory tree), `parent` (differs from `context` for files in sub
   directories), `context` (the input directory of the request).
 - `id` of a file is its tape file number (it counts every file; an empty plain file has no tape file, `dd` writes nothing and

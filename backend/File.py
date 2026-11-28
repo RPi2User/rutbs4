@@ -56,7 +56,7 @@ class FilePath():
         return {
             "path": self.path,
             "context": self.context,
-            "relPath": self.relPath,
+            "rel_path": self.relPath,
             "name": self.name,
             "parent": self.parent
         }
@@ -152,7 +152,7 @@ class File:
 
     @staticmethod
     def Restore(entry: dict, targetDir: str) -> "File":
-        relPath: str = entry["path"]["relPath"]
+        relPath: str = entry["path"]["rel_path"]
         target: str = os.path.join(targetDir, relPath)
         root: str = os.path.realpath(targetDir)
         if not os.path.realpath(target).startswith(root + os.sep):
@@ -423,4 +423,4 @@ class File:
         return data
 
     def __str__(self) -> str:
-        return json.dumps({"FILE": self._asdict()}, indent=2)
+        return json.dumps(self._asdict(), indent=2)

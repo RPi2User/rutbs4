@@ -165,7 +165,7 @@ class BlockSizeBenchmark:
         for bs, entryId in self.steps:
             row: dict = {"blocksize": self.label(bs), "state": Job.Get(entryId).state.name}
             if bs in results:
-                row["MiB_s"] = round(results[bs] / 2**20, 1)
+                row["mib_s"] = round(results[bs] / 2**20, 1)
                 if ideal:
                     row["percent_of_ideal"] = round(100 * results[bs] / ideal)
             table.append(row)
@@ -173,7 +173,7 @@ class BlockSizeBenchmark:
             "runlist": self.runlist,
             "state": self.state,
             "drive": self.drive.id,
-            "ideal_MiB_s": round(ideal / 2**20, 1),
+            "ideal_mib_s": round(ideal / 2**20, 1),
             "bytes_per_candidate": self.size,
             "results": table,
             "blocksize": self.blocksize,

@@ -179,7 +179,7 @@ class CartridgeMemory:
 
     def _asdict(self) -> dict:
         return {
-            "appName": self.appName,
+            "app_name": self.appName,
             "version": self.version,
             "fingerprint": self.fingerprint,
             "error": self.error,

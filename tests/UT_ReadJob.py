@@ -132,7 +132,7 @@ class UT_ReadJob(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             marker: str = os.path.join(tmp, "marker")
             target: str = os.path.join(tmp, "out")
-            entry: dict = {"id": 1, "size": 4, "path": {"relPath": "x"}, "cksum": {"type": "NONE", "value": ""},
+            entry: dict = {"id": 1, "size": 4, "path": {"rel_path": "x"}, "cksum": {"type": "NONE", "value": ""},
                            "encryption": {"mode": "AES256CBC", "key": {"length": "medium", "value": "0" * 64, "iv": "$(touch " + marker + ")"}}}
             with self.assertRaises(ValueError):
                 File.Restore(entry, target)
@@ -208,7 +208,7 @@ class UT_ReadJob(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             _, last, _ = self._tocs(tmp)
             entry: dict = copy.deepcopy(last["body"]["folder"]["files"][0])
-            entry["path"]["relPath"] = "../escaped.bin"
+            entry["path"]["rel_path"] = "../escaped.bin"
             with self.assertRaises(ValueError):
                 File.Restore(entry, os.path.join(tmp, "out"))
             self.assertFalse(os.path.exists(os.path.join(tmp, "escaped.bin")))

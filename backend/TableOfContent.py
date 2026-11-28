@@ -65,7 +65,7 @@ class TOC_Header:
             "state": self.state.name,
             "created": self.timeStamp,
             "hostname": self.hostname,
-            "threadCount": self.threadCount,
+            "thread_count": self.threadCount,
             "blocksize": self.blocksize,
             "drive": self.drive,
             "tape": self.tape,
