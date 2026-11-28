@@ -213,7 +213,9 @@ Describes the inserted tape: its `TapeType` and its state. `Tape()` is no tape, 
 written, `Tape(TapeType.detect(0x5E), write_protect=True)` one that cannot.
 
 - Fields: `type` (`TapeType`), `write_protect`, `begin_of_tape`, `state` (`NO_TAPE`, `WRITE_PROTECT`, `ONLINE`, `UNKNOWN`, `NOT_READY`, `UNLOADED`),
-  `blocksize`, `cartridgeMemory`.
+  `override` (the operator said what it is), `blocksize`, `cartridgeMemory`.
+- The tape knows what happens to it, `TapeDrive` only tells it which step it was: `Tape.of(status, sense)` (what the driver says),
+  `rewound()`, `loaded()`, `moved()` (only a rewind says begin of tape), `refusal()` (why a job cannot start, `""` if it can).
 
 ### TapeDrive.py
 
@@ -221,21 +223,21 @@ One tape drive. It does four things, each one a step in the Job queue that retur
 id (pass it as `dependsOn`): `Rewind()`, `Eject()` and `Load()` (through the `st` driver, see `TD_Ioctl.py`), `Write(source, blocksize="")`
 (`dd` to the `nst` device, one tape file) and `Read(target, blocksize="")` (`dd` from the `nst` device, the
 next tape file); `WriteRandom(size, blocksize)` writes test data for the block size benchmark. There is no `mt` and no sg3_utils.
-The long comment at the top of the file explains the SCSI commands and is worth reading.
+The comment of the class explains the SCSI commands and is worth reading.
 
 - `TapeDrive(path, generic_path, blocksize="128K", paths=None, wwid="")` —
   `path` is the non-rewinding device (`/dev/nst0`), `generic_path` the SCSI generic device
   (`/dev/sg0`), information only, nothing opens it. The constructor asks vendor / model (sysfs), the serial and the tape (ioctls).
   `wwid` is the id the kernel gives the logical unit (read from sysfs if not given), `paths` all
   `(nst, sg)` pairs of a drive with several cables, `id` the key for the Job (`wwid`, else the path).
-- All steps take `runlist`, `dependsOn`, `always` and `prepare` (see Job).
+- All steps take `runlist`, `dependsOn`, `always` and `prepare` (see Job) as keywords.
 - `state` (`TD_State`) is derived from the Job entries: `IDLE`, `QUEUED`, the running step, or if the last finished step
   failed `ERROR`, `NO_TAPE`, `BUSY`, `NOT_READY` or `UNLOADED` (the last four from a rewind, an eject or a load); the next good step clears it.
-  `tape.begin_of_tape` follows the steps. A good rewind turns an `UNKNOWN` tape into `ONLINE`.
+  The tape follows the steps (`Tape.rewound()` etc.); a good rewind turns an `UNKNOWN` tape into `ONLINE`, an eject makes a new, empty `Tape()`.
 - `refreshTape()` asks again what tape is in the drive (`MTIOCGET`), the jobs do it before they start. If nobody answers (the drive is
   busy, hung, or no tape drive) what is known is kept and a tape is `E_Tape.UNKNOWN`; that is no reason to refuse a job.
 - `TapeDrive.blockBytes("256K")` validates a block size, it may come from the clear text header of a tape.
-- `tapeOverride(Tape(...))` tells a drive that cannot say what tape it holds. Without hardware only the tests go:
+- `tapeOverride(Tape(...))` tells a drive that cannot say what tape it holds (`tape.override`, until it is ejected). Without hardware only the tests go:
   `FakeTapeDrive` (`tests/fixtures.py`) asks nobody, `path` is a regular file, `rewindCommand` / `ejectCommand`
   (their command line is the template for every step) replace the ioctls.
 
@@ -462,7 +464,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
 | `UT_AsDict.py` | the `_asdict()` / `__str__()` rule: JSON, snake_case keys, no envelopes, the static classes | — |
 | `UT_TapeType.py` | prepared data, detect by density, custom | — |
-| `UT_Tape.py` | the tape and its JSON; the cartridge memory (with a fake in place of `TD_Ioctl`) | — |
+| `UT_Tape.py` | the tape, what the driver says, what the steps do to it, its JSON; the cartridge memory (with a fake in place of `TD_Ioctl`) | — |
 | `UT_CallCommand.py` | a function as a Command: result, exit code, queue, given up, JSON | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
 | `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |

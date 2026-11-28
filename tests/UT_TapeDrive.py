@@ -171,6 +171,9 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl.eject = refuse                                                         # type: ignore
             td: TapeDrive = TapeDrive("/dev/null", "")
             td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
+            self.assertTrue(td.tape.override)
+            td.refreshTape()
+            self.assertEqual(td.tape.type.type, E_TapeType.LTO_3)                          # an operator's word is not asked again
             entry: str = td.Rewind()
             self.assertIsInstance(Job.Get(entry).command, CallCommand)
             self.assertTrue(Job.Wait([entry], 10))
@@ -178,7 +181,7 @@ class UT_TapeDrive(unittest.TestCase):
 
             entry = td.Eject()
             self.assertTrue(Job.Wait([entry], 10))
-            self.assertEqual((td.state, td.tape.state), (TD_State.NO_TAPE, E_Tape.NO_TAPE))
+            self.assertEqual((td.state, td.tape.state, td.tape.override), (TD_State.NO_TAPE, E_Tape.NO_TAPE, False))     # a new, empty tape
             self.assertEqual(Job.Get(entry).command.stderr, ["eject /dev/null: ENOMEDIUM"])
         finally:
             TD_Ioctl.rewind, TD_Ioctl.eject = real

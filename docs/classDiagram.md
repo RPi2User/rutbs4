@@ -60,6 +60,7 @@ class TapeDrive{
     + state : TD_State
     + Rewind()
     + Eject()
+    + Load()
     + Write()
     + Read()
     + refreshTape()
@@ -71,6 +72,12 @@ class Tape{
     + state : E_Tape
     + write_protect : bool
     + begin_of_tape : bool
+    + override : bool
+    + of()
+    + rewound()
+    + loaded()
+    + moved()
+    + refusal()
 }
 
 class TapeType{

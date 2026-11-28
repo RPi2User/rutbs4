@@ -7,7 +7,7 @@ import unittest
 # Module imports
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Job import Job
-from backend.TD_Ioctl import TD_Error
+from backend.TD_Ioctl import TD_Error, TD_Ioctl
 from backend.TD_Pool import TD_Pool
 from backend.Tape import E_Tape, Tape
 from backend.TapeType import E_TapeType, TapeType
@@ -123,10 +123,53 @@ class UT_Tape(unittest.TestCase):
     def test_AE_asdict(self) -> None:
         "JSON is the interface: snake_case keys, the type inside"
         d: dict = json.loads(str(Tape(TapeType.of(E_TapeType.LTO_8), write_protect=True)))
-        self.assertEqual(sorted(d), ["begin_of_tape", "blocksize", "cartridge_memory", "state", "type", "write_protect"])
+        self.assertEqual(sorted(d), ["begin_of_tape", "blocksize", "cartridge_memory", "override", "state", "type", "write_protect"])
         self.assertEqual(d["state"], "WRITE_PROTECT")
         self.assertEqual(d["type"], {"type": "LTO_8", "native_capacity": 12 * 10**12, "native_rate": 360 * 10**6, "density": 0x5E})
         print("E_ASDICT")
+
+    def test_AF_ofTheDriver(self) -> None:
+        "Tape.of() is what the driver says, the sense only tells an empty drive from one that is not loaded"
+        base: dict = {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x5E, "blocksize": 0}
+        t: Tape = Tape.of(base)
+        self.assertEqual((t.state, t.type.type, t.write_protect, t.begin_of_tape), (E_Tape.ONLINE, E_TapeType.LTO_8, False, True))
+        self.assertEqual(Tape.of({**base, "writeProtect": True}).state, E_Tape.WRITE_PROTECT)
+        self.assertEqual(Tape.of({**base, "density": 0x99}).type.type, E_TapeType.UNKNOWN)
+        self.assertEqual(Tape.of({**base, "noTape": True, "online": False}).state, E_Tape.NO_TAPE)
+
+        gone: dict = {**base, "online": False, "density": 0}
+        for sense, state in ((0, E_Tape.NOT_READY), (TD_Ioctl.NOT_READY, E_Tape.NOT_READY), (TD_Ioctl.UNLOADED, E_Tape.UNLOADED),
+                             (TD_Ioctl.NO_MEDIUM, E_Tape.NO_TAPE)):
+            self.assertEqual(Tape.of(gone, sense).state, state)
+        print("AF_OF")
+
+    def test_AG_whatHappened(self) -> None:
+        "The steps tell the tape what happened, only a rewind says begin of tape, only a refusal says no"
+        t: Tape = Tape(TapeType.of(E_TapeType.LTO_3))
+        self.assertEqual(t.refusal(), "")
+        t.moved()
+        self.assertFalse(t.begin_of_tape)
+        t.rewound()
+        self.assertTrue(t.begin_of_tape)
+        t.loaded()
+        self.assertFalse(t.begin_of_tape)
+
+        for state, word in ((E_Tape.NO_TAPE, "No tape"), (E_Tape.NOT_READY, "loading or unloading"), (E_Tape.UNLOADED, "not loaded")):
+            t.state = state
+            self.assertIn(word, t.refusal())
+        for state in (E_Tape.UNKNOWN, E_Tape.ONLINE, E_Tape.WRITE_PROTECT):
+            t.state = state
+            self.assertEqual(t.refusal(), "")
+
+        for state in (E_Tape.UNKNOWN, E_Tape.NO_TAPE, E_Tape.NOT_READY, E_Tape.UNLOADED):      # it could be rewound or loaded: there is a tape
+            t.state = state
+            t.loaded()
+            self.assertEqual(t.state, E_Tape.ONLINE)
+        t.state = E_Tape.WRITE_PROTECT
+        t.rewound()
+        self.assertEqual(t.state, E_Tape.WRITE_PROTECT)         # that stays
+        self.assertFalse(Tape().override)
+        print("AG_WHAT_HAPPENED")
 
     # === CartridgeMemory =====================================================
 

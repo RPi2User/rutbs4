@@ -251,7 +251,7 @@ class File:
                 raise RuntimeError("[ERROR] Encrypt() before Write()")
             source = self.cryptPath     # the tape gets the ciphertext
 
-        return self._record(FileState.WRITE, tapeDrive.Write(source, self.size, runlist, dependsOn))
+        return self._record(FileState.WRITE, tapeDrive.Write(source, self.size, runlist=runlist, dependsOn=dependsOn))
 
     def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "") -> str:
         self._accept()
@@ -263,7 +263,7 @@ class File:
         else:
             self.cryptPath = target     # Decrypt() takes it from here
 
-        return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist, dependsOn, blocksize=blocksize))
+        return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn, blocksize=blocksize))
 
     def Decrypt(self, target: str, runlist: str = "", dependsOn: str = "", drive: str = "") -> str:
         self._accept()
