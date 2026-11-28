@@ -19,6 +19,7 @@ from backend.BlockSizeBenchmark import BlockSizeBenchmark
 from backend.Command import Command
 from backend.Job import Job
 from backend.Tape import Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
 from backend.TD_Pool import TD_Pool
 
@@ -41,7 +42,7 @@ def main() -> int:
     if args.tape:
         open(args.tape, "ab").close()      # Write() never creates its target
         td = TapeDrive(args.tape, "", drive_override=True)
-        td.tapeOverride(Tape(args.lto_version + "800", td.generic_path))
+        td.tapeOverride(Tape(TapeType.of(E_TapeType["LTO_" + args.lto_version])))
         td.rewindCommand = Command(args.rewind_cmd or "true")
     else:
         pool = TD_Pool()

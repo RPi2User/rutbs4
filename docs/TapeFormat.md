@@ -63,7 +63,7 @@ cartridge, and probably to the drive it was measured on.
 
 ### Ideal transfer rate
 
-Native (uncompressed) rate from the LTO specification, in `E_LTO_Rate` and `Tape.native_rate` (bytes/s).
+Native (uncompressed) rate from the LTO specification, in `TapeType.native_rate` (bytes/s).
 It is the yardstick: a result near it means the block size is not the limit, a result far below it
 points to the host, the HBA or the cable.
 

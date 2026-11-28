@@ -8,6 +8,7 @@ from backend.Encryption import E_Mode
 from backend.File import FileState
 from backend.Job import Job
 from backend.Tape import Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TableOfContent import TableOfContent
 from backend.TapeDrive import TapeDrive
 from backend.WriteJob import WriteJob
@@ -45,10 +46,10 @@ class UT_WriteJob(unittest.TestCase):
         Job.Flush()
         Job.limit = Job.DEFAULT_THREADLIMIT
 
-    def _drive(self, tmp: str, tape: str = "8800") -> TapeDrive:
+    def _drive(self, tmp: str, tape: Tape | None = None) -> TapeDrive:
         td: TapeDrive = TapeDrive(os.path.join(tmp, "fake.bin"), "", drive_override=True)
         open(td.path, "wb").close()
-        td.tapeOverride(Tape(tape, td.generic_path))
+        td.tapeOverride(tape or Tape(TapeType.of(E_TapeType.LTO_8)))
         log: str = os.path.join(tmp, "log")
         td.rewindCommand = Command("sh -c 'echo rewind >> " + log + "'")
         td.ejectCommand = Command("sh -c 'echo eject >> " + log + "'")
@@ -157,16 +158,16 @@ class UT_WriteJob(unittest.TestCase):
                 WriteJob(empty, self._drive(tmp), self.PASSPHRASE, self.MOUNT).queue()
 
             with self.assertRaises(ValueError):                         # write protected
-                WriteJob(src, self._drive(tmp, "8890"), self.PASSPHRASE, self.MOUNT).queue()
+                WriteJob(src, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_8), write_protect=True)), self.PASSPHRASE, self.MOUNT).queue()
 
             with self.assertRaises(ValueError):                         # no tape
-                WriteJob(src, self._drive(tmp, "0000"), self.PASSPHRASE, self.MOUNT).queue()
+                WriteJob(src, self._drive(tmp, Tape()), self.PASSPHRASE, self.MOUNT).queue()
 
             big: str = os.path.join(tmp, "big"); os.makedirs(big)
             with open(os.path.join(big, "huge.bin"), "wb") as f:
                 f.truncate(200 * 10**9)                                 # sparse, LTO-1 holds 100 GB
             with self.assertRaises(ValueError):
-                WriteJob(big, self._drive(tmp, "1800"), self.PASSPHRASE, self.MOUNT).queue()
+                WriteJob(big, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_1))), self.PASSPHRASE, self.MOUNT).queue()
 
             job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT)
             job.queue()

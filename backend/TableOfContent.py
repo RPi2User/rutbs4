@@ -53,8 +53,8 @@ class TOC_Header:
             "serial": tapeDrive.serial,
         }
         self.tape: dict = {
-            "lto-version": tapeDrive.tape.lto_version.name,
-            "native_capacity": tapeDrive.tape.native_capacity,
+            "type": tapeDrive.tape.type.type.name,
+            "native_capacity": tapeDrive.tape.type.native_capacity,
         }
 
     def _asdict(self)-> dict:

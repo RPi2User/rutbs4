@@ -14,6 +14,7 @@ from backend.TD_Pool import TD_Pool
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_WrongPassphrase
 from backend.Command import Command
 from backend.Tape import Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive, TD_State
 from backend.WriteJob import WriteJob
 
@@ -27,7 +28,7 @@ class FakeTape(TapeDrive):
 
     def __init__(self, directory: str) -> None:
         super().__init__(os.path.join(directory, "x"), "", drive_override=True, wwid="fake")     # one id for all paths
-        self.tapeOverride(Tape("8800", ""))
+        self.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
         self.rewindCommand = Command("true")
         self.directory: str = directory
         self.position: int = 0
@@ -109,7 +110,7 @@ class UT_ReadJob(unittest.TestCase):
         from backend.Tape import Tape
         from backend.TapeDrive import TapeDrive
         td: TapeDrive = TapeDrive("/dev/null", "", drive_override=True)
-        td.tapeOverride(Tape("8800", td.generic_path))
+        td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
         return td
 
     def test_A_keyFromTheToc(self) -> None:

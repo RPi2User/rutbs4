@@ -7,6 +7,7 @@ from backend.BlockSizeBenchmark import BlockSizeBenchmark
 from backend.Command import Command
 from backend.Job import Job
 from backend.Tape import Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
 
 KiB: int = 1024
@@ -43,10 +44,10 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
         Job.Flush()
         Job.limit = Job.DEFAULT_THREADLIMIT
 
-    def _drive(self, tmp: str, tape: str = "3800") -> TapeDrive:
+    def _drive(self, tmp: str, tape: Tape | None = None) -> TapeDrive:
         td: TapeDrive = TapeDrive(os.path.join(tmp, "fake.bin"), "", drive_override=True)
         open(td.path, "wb").close()
-        td.tapeOverride(Tape(tape, td.generic_path))
+        td.tapeOverride(tape or Tape(TapeType.of(E_TapeType.LTO_3)))
         td.rewindCommand = Command("sh -c 'echo rewind >> " + os.path.join(tmp, "log") + "'")
         return td
 
@@ -147,8 +148,8 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
 
     def test_G_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertRaises(ValueError, BlockSizeBenchmark(self._drive(tmp, "0000")).queue)        # no tape
-            self.assertRaises(ValueError, BlockSizeBenchmark(self._drive(tmp, "3890")).queue)        # write protected
+            self.assertRaises(ValueError, BlockSizeBenchmark(self._drive(tmp, Tape())).queue)        # no tape
+            self.assertRaises(ValueError, BlockSizeBenchmark(self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_3), write_protect=True))).queue)        # write protected
 
             bench: BlockSizeBenchmark = BlockSizeBenchmark(self._drive(tmp), size=MiB, candidates=[256 * KiB])
             bench.queue()

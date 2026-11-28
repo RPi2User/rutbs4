@@ -199,18 +199,20 @@ Notes:
 - Finished entries stay in the queue until `Flush()` is called (a new write or read request replaces the registry).
 - [JOB.MD](JOB.MD) tells the whole story; this section is the short version.
 
+### TapeType.py
+
+What a kind of tape is. `E_TapeType`: `UNKNOWN` (default, a tape whose density nobody knows), `CUSTOM` (the override, with the
+capacity and rate of the operator), `LTO_1` … `LTO_10` and `LTO_7_M8`. `TapeType` holds `native_capacity` (bytes), `native_rate`
+(ideal bytes/s) and `density` (SCSI density code). `TapeType.of(E_TapeType.LTO_3)` is the prepared data, `TapeType.detect(0x44)` finds
+the type by the density code of `MTIOCGET`, `TapeType.custom(capacity, rate)` makes your own. LTO-11 and newer are `UNKNOWN`.
+
 ### Tape.py
 
-Describes the inserted tape, built from a 4-hex-digit id (what MODE SENSE of an IBM drive reports, `TapeDrive` makes it from
-the density code): `Tape("3810")` = LTO-3, tape present, not write protected.
+Describes the inserted tape: its `TapeType` and its state. `Tape()` is no tape, `Tape(TapeType.of(E_TapeType.LTO_3))` a tape that can be
+written, `Tape(TapeType.detect(0x5E), write_protect=True)` one that cannot.
 
-- Digit 1: LTO version, digit 2: `8` = tape present, digit 3: bit 3 set = write protected.
-- Fields: `lto_version`, `native_capacity` (bytes), `native_rate` (ideal bytes/s), `write_protect`, `begin_of_tape`,
-  `state` (`NO_TAPE`, `WRITE_PROTECT`, `ONLINE`), `blocksize`.
-- Version `0` with tape present (`"0810"`) is a "custom" tape with capacity 0.
-
-Notes:
-- Capacities and rates are defined up to LTO-10; newer versions get 0.
+- Fields: `type` (`TapeType`), `write_protect`, `begin_of_tape`, `state` (`NO_TAPE`, `WRITE_PROTECT`, `ONLINE`, `UNKNOWN`, `NOT_READY`),
+  `blocksize`, `cartridgeMemory`.
 
 ### TapeDrive.py
 
@@ -450,7 +452,8 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_File.py` | create, touch, remove, append; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |
 | `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
-| `UT_Tape.py` | hardware id parsing | — |
+| `UT_TapeType.py` | prepared data, detect by density, custom | — |
+| `UT_Tape.py` | the tape and its JSON; the cartridge memory | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
 | `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_Job.py` | dependencies, failure propagation, priorities, tape order, runlist abort, `waitFor`, scheduler thread, `prepare`, `Failed()` | — |
@@ -463,7 +466,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 
 - Fixtures are made at run time in a temporary directory (`tests/fixtures.py`, seeded, so the same bytes every time) and removed after the test class.
 - Verified on 2026-11-18: all fourteen test files pass; `UT_ReadJob` also on the real LTO-8.
-- Verified on 2026-11-28 (host without a drive): 162 tests, 3 skipped (they need a real drive, `TBKD_TEST_TAPE=1`).
+- Verified on 2026-11-28 (host without a drive): 168 tests, 3 skipped (they need a real drive, `TBKD_TEST_TAPE=1`).
 - `UT_TableOfContent.G` fails in about one of four runs, since before 2026-11-22: right after the start `/proc/<pid>/io` may not be readable yet,
   and the message about it is part of the text that is compared.
 

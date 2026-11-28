@@ -83,8 +83,8 @@ class WriteJob:
         tape = self.drive.tape
         if tape.write_protect:
             raise ValueError("The tape is write protected")
-        if tape.native_capacity and total > tape.native_capacity:
-            raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.native_capacity) + " bytes)")
+        if tape.type.native_capacity and total > tape.type.native_capacity:
+            raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.type.native_capacity) + " bytes)")
         if self.folder.encMode is not E_Mode.NONE and total > self.spool.mount.avail:
             raise ValueError("The spool mount has " + str(self.spool.mount.avail) + " bytes free, the input is " + str(total) + " bytes")
 

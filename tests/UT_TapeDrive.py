@@ -12,6 +12,7 @@ from backend import TapeIoctl
 from backend.Command import Command
 from backend.Job import EntryState, Job
 from backend.Tape import Tape, E_Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive, TD_State
 
 
@@ -44,7 +45,7 @@ class UT_TapeDrive(unittest.TestCase):
     def _drive(self, tmp: str) -> TapeDrive:
         td: TapeDrive = TapeDrive(os.path.join(tmp, "fake.bin"), "/dev/sg99", drive_override=True)
         open(td.path, "wb").close()
-        td.tapeOverride(Tape("8800", td.generic_path))
+        td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
         return td
 
     def test_A_commands(self) -> None:
@@ -70,7 +71,7 @@ class UT_TapeDrive(unittest.TestCase):
         """The drive is gone: dd must fail and not make a regular file of its name"""
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = TapeDrive(os.path.join(tmp, "nst_gone"), "", drive_override=True)
-            td.tapeOverride(Tape("8800", td.generic_path))
+            td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
             entries: list = [td.Write("/etc/hostname"), td.WriteRandom(1 << 20, 1 << 17)]
             self.assertTrue(Job.Wait(entries, 20))
             self.assertEqual([Job.Get(e).state for e in entries], [EntryState.FAILED] * 2)
@@ -207,9 +208,9 @@ class UT_TapeDrive(unittest.TestCase):
                 TapeIoctl.status, TapeIoctl.serial = real                   # type: ignore
 
         td: TapeDrive = drive()
-        self.assertEqual((td.tape.state, td.tape.lto_version.name, td.tape.write_protect, td.tape.begin_of_tape, td.serial),
+        self.assertEqual((td.tape.state, td.tape.type.type.name, td.tape.write_protect, td.tape.begin_of_tape, td.serial),
                          (E_Tape.ONLINE, "LTO_3", False, True, "1210173183"))
-        self.assertEqual((td.tape.native_capacity, td.tape.cartridgeMemory.device), (300 * 10**9, "/dev/null"))
+        self.assertEqual((td.tape.type.native_capacity, td.tape.cartridgeMemory.device), (300 * 10**9, "/dev/null"))
         self.assertEqual((drive(writeProtect=True).tape.state, drive(writeProtect=True).tape.write_protect), (E_Tape.WRITE_PROTECT, True))
         self.assertEqual(drive(noTape=True, online=False).tape.state, E_Tape.NO_TAPE)
         # neither ready nor empty, as measured for 6 s after an eject and for 10 s while a tape is loaded
@@ -219,9 +220,9 @@ class UT_TapeDrive(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "loading or unloading"):
             loading.requireTape()
         for density, version in ((0x40, "LTO_1"), (0x46, "LTO_4"), (0x58, "LTO_5"), (0x5E, "LTO_8"), (0x60, "LTO_9")):
-            self.assertEqual(drive(density=density).tape.lto_version.name, version)
+            self.assertEqual(drive(density=density).tape.type.type.name, version)
         unknown: TapeDrive = drive(density=0x99)                            # a tape, but nobody knows which
-        self.assertEqual((unknown.tape.state, unknown.tape.lto_version.name, unknown.tape.native_capacity), (E_Tape.ONLINE, "NONE", 0))
+        self.assertEqual((unknown.tape.state, unknown.tape.type.type.name, unknown.tape.type.native_capacity), (E_Tape.ONLINE, "UNKNOWN", 0))
 
         td = TapeDrive("/dev/null", "")                                     # not a tape drive at all: no answer
         self.assertEqual((td.tape.state, td.serial, td.state), (E_Tape.UNKNOWN, "", TD_State.IDLE))
@@ -250,7 +251,7 @@ class UT_TapeDrive(unittest.TestCase):
                 raise OSError(16, "Device or resource busy")
             TapeIoctl.status = busy                                         # type: ignore
             td.refreshTape()
-            self.assertEqual((td.tape.state, td.tape.lto_version.name), (E_Tape.ONLINE, "LTO_8"))
+            self.assertEqual((td.tape.state, td.tape.type.type.name), (E_Tape.ONLINE, "LTO_8"))
         finally:
             release.set()
             TapeIoctl.status, TapeIoctl.serial, TapeDrive.ASK_TIMEOUT = real   # type: ignore

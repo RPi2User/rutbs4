@@ -12,6 +12,7 @@ from backend.Job import EntryState, Job
 from backend import TapeIoctl
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Tape import Tape, E_Tape
+from backend.TapeType import E_TapeType, TapeType
 
 """_summary_
 
@@ -24,7 +25,7 @@ from backend.Tape import Tape, E_Tape
 
     - vendor, model:   /sys/class/scsi_tape/nstX/device/{vendor,model}, read by the kernel when it found the drive
     - serial:          INQUIRY, VPD page 0x80 (unit serial number), through SG_IO
-    - tape inserted, write protect, LTO version: MTIOCGET. The LTO version is the SCSI density code of the medium (DENSITY), which is
+    - tape inserted, write protect, LTO version: MTIOCGET. The LTO version is the SCSI density code of the medium (`TapeType.detect()`), which is
       standardized; the medium type of MODE SENSE is not.
 
     *********************************************************************************************
@@ -90,13 +91,13 @@ class TapeDrive:
     `id` is the key the Job uses, one step at a time runs per id.
 
     Without SCSI tooling or hardware: `drive_override=True`, then set `rewindCommand` /
-    `ejectCommand` (their command line is used for every step) and call `tapeOverride(Tape("8800", td.generic_path))`.
+    `ejectCommand` (their command line is used for every step) and call `tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))`.
     `path` may then be a regular file, it has to exist. A regular file is truncated by every `Write()`, so only one
     tape file fits.
 
         >>> open("/tmp/fake", "ab").close()
         >>> td = TapeDrive("/tmp/fake", "", drive_override=True)
-        >>> td.tapeOverride(Tape("8800", td.generic_path)); td.rewindCommand = Command("true")
+        >>> td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8))); td.rewindCommand = Command("true")
         >>> step = td.Rewind()
         >>> step = td.Write("/tmp/some_file", dependsOn=step)
         >>> Job.Wait([step])
@@ -124,7 +125,6 @@ class TapeDrive:
 
     SYSFS: str = "/sys/class/scsi_tape"
     ASK_TIMEOUT: float = 2          # seconds to wait for the drive when it is asked something, a hung one must not hang us
-    DENSITY: dict = {0x40: 1, 0x42: 2, 0x44: 3, 0x46: 4, 0x58: 5, 0x5A: 6, 0x5C: 7, 0x5D: 7, 0x5E: 8, 0x60: 9}     # 0x5D: LTO-7 M8
     TOC_BLOCK: str = "128K"         # a TOC is written like this, or smaller if the drive writes smaller blocks (tocBlock())
     READ_BLOCK: str = "256K"        # at least: a TOC is read before its header is known, and tapes up to 2026-11 have 256K blocks.
                                     # The drive hands out each block as it was written. Bigger than the limit of the
@@ -147,7 +147,7 @@ class TapeDrive:
         self.generic_path = generic_path
         self.paths = paths or [(path, generic_path)]
         self.wwid = wwid or self.sysfsRead(path, "wwid")
-        self.tape = Tape("0000", generic_path)
+        self.tape = Tape()
         self.drive_override = drive_override
         self.blocksize = blocksize
         self.entries: List[Tuple[TD_State, str]] = []   # (step, Job entry id), in the order added
@@ -355,16 +355,13 @@ class TapeDrive:
                 self.tape.state = E_Tape.UNKNOWN
             return
         if status["noTape"]:
-            self.tape = Tape("0000", self.generic_path)
+            self.tape = Tape()
             return
         if not status["online"]:        # neither ready nor empty: it loads or unloads, what it says about the tape means nothing
-            self.tape = Tape("0000", self.generic_path)
+            self.tape = Tape()
             self.tape.state = E_Tape.NOT_READY
             return
-        version: int = self.DENSITY.get(status["density"], 0)
-        # Tape() takes the digits MODE SENSE used to give: LTO version, 8 = tape, 9 = write protected
-        self.tape = Tape("%x8%s0" % (version, "9" if status["writeProtect"] else "1"), self.generic_path)
-        self.tape.state = E_Tape.WRITE_PROTECT if status["writeProtect"] else E_Tape.ONLINE
+        self.tape = Tape(TapeType.detect(status["density"]), status["writeProtect"])
         self.tape.begin_of_tape = status["beginOfTape"]
         self.tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
 

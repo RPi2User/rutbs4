@@ -7,13 +7,14 @@ import unittest
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Job import Job
 from backend.TD_Pool import TD_Pool
-from backend.Tape import E_LTOv, E_Tape, Tape
+from backend.Tape import E_Tape, Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.Version import Version
 
 class UT_Tape(unittest.TestCase):
 
     """_summary_
-    Tests A to D: the Tape itself.
+    Tests A to E: the Tape itself.
     Tests E to J: its CartridgeMemory (the chip), with small scripts in place of TapeIoctl.py:
         - E: parsing the hex dump of an answer: ASCII and text attributes, padding, binary ones ignored
         - F: a chip without our attributes, a cut-off answer
@@ -21,28 +22,23 @@ class UT_Tape(unittest.TestCase):
         - H: format() writes name, version and a NEW fingerprint, the fields follow when the write succeeded
         - I: a failed write keeps the old values
         - J: (real drive) the chip of the loaded tape was read when the drive started, only with TBKD_TEST_TAPE=1; never writes
-        - EB: the tape keeps the generic device of its drive, only a loaded tape gets a chip to read
+        - EB: nothing is read when a tape is made
     """
-
-    AA: str    = "3810" # LTO3, Tape, no WP
-    AB_WP: str = "8890" # LTO8, Tape, WP enabled
-    AC_CS: str = "0810" # NONE, Tape, no WP
 
     def test_AA_sanity(self)-> None:
         "LTO3 Tape with no Write Protect"
-        t: Tape = Tape(self.AA, "")
+        t: Tape = Tape(TapeType.of(E_TapeType.LTO_3))
 
         try:
-            self.assertEqual(t.lto_version, E_LTOv.LTO_3)
-            self.assertEqual(t.native_capacity, 300000000000)
-            self.assertEqual(t.native_rate, 80000000)
+            self.assertEqual(t.type.type, E_TapeType.LTO_3)
+            self.assertEqual(t.type.native_capacity, 300000000000)
+            self.assertEqual(t.type.native_rate, 80000000)
             self.assertEqual(t.write_protect, False)
             self.assertEqual(t.begin_of_tape, False)
             self.assertEqual(t.state, E_Tape.ONLINE)
             self.assertEqual(t.blocksize, "128K")
 
-            self.assertIsInstance(t, Tape)
-            self.assertIsInstance(t.lto_version, E_LTOv)
+            self.assertIsInstance(t.type, TapeType)
             self.assertIsInstance(t.state, E_Tape)
 
         except AssertionError:
@@ -53,19 +49,15 @@ class UT_Tape(unittest.TestCase):
 
     def test_AB_WriteProtect(self) -> None:
         "LTO8 Tape with Write Protect enabled, blocksize of 1GiB"
-        t: Tape = Tape(self.AB_WP, "", "1G")
+        t: Tape = Tape(TapeType.of(E_TapeType.LTO_8), write_protect=True, blocksize="1G")
 
         try:
-            self.assertEqual(t.lto_version, E_LTOv.LTO_8)
-            self.assertEqual(t.native_capacity, 12000000000000)
-            self.assertEqual(t.native_rate, 360000000)
+            self.assertEqual(t.type.type, E_TapeType.LTO_8)
+            self.assertEqual(t.type.native_capacity, 12000000000000)
+            self.assertEqual(t.type.native_rate, 360000000)
             self.assertEqual(t.write_protect, True)
             self.assertEqual(t.state, E_Tape.WRITE_PROTECT)
             self.assertEqual(t.blocksize, "1G")
-
-            self.assertIsInstance(t, Tape)
-            self.assertIsInstance(t.lto_version, E_LTOv)
-            self.assertIsInstance(t.state, E_Tape)
 
         except AssertionError:
             print(t)
@@ -75,19 +67,14 @@ class UT_Tape(unittest.TestCase):
 
     def test_AC_Custom(self) -> None:
         "Custom Tape with no WP and default Blocksize"
-        t: Tape = Tape(self.AC_CS, "")
-        t.native_capacity = 512
+        t: Tape = Tape(TapeType.custom(512))
 
         try:
-            self.assertEqual(t.lto_version, E_LTOv.NONE)
-            self.assertEqual(t.native_capacity, 512)
+            self.assertEqual(t.type.type, E_TapeType.CUSTOM)
+            self.assertEqual(t.type.native_capacity, 512)
             self.assertEqual(t.write_protect, False)
             self.assertEqual(t.state, E_Tape.ONLINE)
             self.assertEqual(t.blocksize, "128K")
-
-            self.assertIsInstance(t, Tape)
-            self.assertIsInstance(t.lto_version, E_LTOv)
-            self.assertIsInstance(t.state, E_Tape)
 
         except AssertionError:
             print(t)
@@ -95,15 +82,26 @@ class UT_Tape(unittest.TestCase):
 
         print("C_CUSTOM")
 
-    def test_AD_UnknownCapacity(self) -> None:
-        "LTO11 has no known capacity yet, the tape is still usable"
-        t: Tape = Tape("b810", "")
+    def test_AD_UnknownType(self) -> None:
+        "A tape nobody knows is still usable, no tape at all is another thing"
+        t: Tape = Tape(TapeType.detect(0x99))
 
-        self.assertEqual(t.lto_version, E_LTOv.LTO_11)
-        self.assertEqual(t.native_capacity, 0)
-        self.assertEqual(t.native_rate, 0)
+        self.assertEqual(t.type.type, E_TapeType.UNKNOWN)
+        self.assertEqual(t.type.native_capacity, 0)
+        self.assertEqual(t.type.native_rate, 0)
         self.assertEqual(t.state, E_Tape.ONLINE)
-        print("D_UNKNOWN_CAPACITY")
+
+        none: Tape = Tape()
+        self.assertEqual((none.state, none.type.type, none.write_protect), (E_Tape.NO_TAPE, E_TapeType.UNKNOWN, False))
+        print("D_UNKNOWN_TYPE")
+
+    def test_AE_asdict(self) -> None:
+        "JSON is the interface: snake_case keys, the type inside"
+        d: dict = json.loads(str(Tape(TapeType.of(E_TapeType.LTO_8), write_protect=True)))
+        self.assertEqual(sorted(d), ["begin_of_tape", "blocksize", "cartridge_memory", "state", "type", "write_protect"])
+        self.assertEqual(d["state"], "WRITE_PROTECT")
+        self.assertEqual(d["type"], {"type": "LTO_8", "native_capacity": 12 * 10**12, "native_rate": 360 * 10**6, "density": 0x5E})
+        print("E_ASDICT")
 
     # === CartridgeMemory =====================================================
 
@@ -235,8 +233,7 @@ class UT_Tape(unittest.TestCase):
 
     def test_EB_NothingIsAskedByItself(self) -> None:
         "A tape only describes itself: no chip is read when it is made"
-        t: Tape = Tape(self.AA, "/dev/null")
-        self.assertEqual(t.generic_path, "/dev/null")
+        t: Tape = Tape(TapeType.of(E_TapeType.LTO_3))
         self.assertEqual((t.cartridgeMemory.device, t.cartridgeMemory.entry), ("", ""))
         print("EB_NOTHING_ASKED")
 

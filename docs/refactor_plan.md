@@ -38,7 +38,7 @@ Decided 2026-11-26/28. One commit per step, the tests run after every step.
 | 1 | Tests → `tests/`, runtime fixtures, exit code | done (`c545f21`, `729d219`) |
 | 2 | Archive REST into `rest/` (with `UT_Host.py`) | done (`ce0a22d`) |
 | 3 | Rename rutbs → tbkd (`Version.NAME`, TOC format, CM, env vars, paths, docs, tests) | done |
-| 4 | `TapeType` | open |
+| 4 | `TapeType` | done |
 | 5 | Overrides into the tests, `tapeOverride()` stays | open |
 | 6 | `Key` via `secrets` | open |
 | 7 | `_asdict()`/`__str__()` rule: `Spool` crash, no envelopes (`{"FILE": …}`, `{"Entry": …}`), static `_asdict()` for `Job`, `Version`, `JobScheduler`, snake_case | open |
@@ -46,7 +46,7 @@ Decided 2026-11-26/28. One commit per step, the tests run after every step.
 
 ## State (host without a drive)
 
-After step 3: 162 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TAPE=1`).
+After step 4: 168 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TAPE=1`).
 `UT_TableOfContent` G is intermittent, known (`/proc/<pid>/io`).
 
 ## Design round, later

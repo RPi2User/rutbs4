@@ -22,6 +22,7 @@ from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.Job import Job
 from backend.Tape import Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
 from backend.TD_Pool import TD_Pool
 from backend.WriteJob import WriteJob
@@ -68,7 +69,7 @@ def main() -> int:
     if args.tape:
         open(args.tape, "ab").close()      # Write() never creates its target
         td = TapeDrive(args.tape, "", drive_override=True)
-        td.tapeOverride(Tape(args.lto_version + "800", td.generic_path))     # <ltoVersion>800 -> valid Tape, no write protect
+        td.tapeOverride(Tape(TapeType.of(E_TapeType["LTO_" + args.lto_version])))
         td.rewindCommand = Command(args.rewind_cmd or "true")
         td.ejectCommand = Command(args.eject_cmd or "true")
     else:

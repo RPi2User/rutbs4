@@ -9,6 +9,7 @@ from backend.Encryption import E_Mode
 from backend.Folder import Folder
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State, TOC_WrongPassphrase
 from backend.Tape import Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
 from backend.Version import Version
 
@@ -44,7 +45,7 @@ class UT_TableOfContent(unittest.TestCase):
         tape_path: str = os.path.join(tmp, "faketape.bin")
         open(tape_path, "wb").close()
         td: TapeDrive = TapeDrive(path=tape_path, generic_path="", drive_override=True)
-        td.tapeOverride(Tape("3800", td.generic_path))
+        td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
         return td
 
     def test_AA_headerFields(self) -> None:
@@ -57,7 +58,7 @@ class UT_TableOfContent(unittest.TestCase):
             self.assertEqual(header["threadCount"], 2)
             self.assertEqual(header["blocksize"], "128K")
             self.assertEqual(header["body_cipher"], "AES256CTR")
-            self.assertEqual(header["tape"]["lto-version"], "LTO_3")
+            self.assertEqual(header["tape"]["type"], "LTO_3")
             self.assertRegex(header["fingerprint"], r"^[0-9a-f-]{36}$")
 
     def test_AB_fingerprintCanBeGiven(self) -> None:

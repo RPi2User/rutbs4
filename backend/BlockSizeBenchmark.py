@@ -28,7 +28,7 @@ class BlockSizeBenchmark:
     | `blocksize`, `note`   | the pick as text (`"256K"`) and the hint that goes with it, `""` if none |
     | `pick(results, ideal)` | the rule, a pure function: block size in bytes and note           |
 
-    The rule: 64K (`FALLBACK`) only counts if nothing bigger could be written. Of the others, every block size with at least 90 % of the ideal rate of the cartridge (`Tape.native_rate`)
+    The rule: 64K (`FALLBACK`) only counts if nothing bigger could be written. Of the others, every block size with at least 90 % of the ideal rate of the cartridge (`TapeType.native_rate`)
     is good enough, of those the smallest is taken: a smaller block is kinder to the HBA and the driver
     buffer. If the LTO version has no known ideal rate, the best measured speed is the yardstick.
     If even the best block size stays below 90 %, the note warns how much of the bandwidth is usable (a
@@ -105,7 +105,7 @@ class BlockSizeBenchmark:
     def __init__(self, tapeDrive: TapeDrive, seconds: int = SECONDS, size: int = 0, candidates: List[int] | None = None):
         self.drive: TapeDrive = tapeDrive
         tapeDrive.refreshTape()         # a tape may have been inserted since
-        self.size: int = size or int((tapeDrive.tape.native_rate or self.UNKNOWN_RATE) * seconds)
+        self.size: int = size or int((tapeDrive.tape.type.native_rate or self.UNKNOWN_RATE) * seconds)
         self.candidates: List[int] = list(candidates or self.CANDIDATES)
         self.runlist: str = str(uuid.uuid4())
         self.entries: List[str] = []
@@ -152,14 +152,14 @@ class BlockSizeBenchmark:
 
     @property
     def blocksize(self) -> str:
-        return self.label(self.pick(self.results, self.drive.tape.native_rate)[0])
+        return self.label(self.pick(self.results, self.drive.tape.type.native_rate)[0])
 
     @property
     def note(self) -> str:
-        return self.pick(self.results, self.drive.tape.native_rate)[1]
+        return self.pick(self.results, self.drive.tape.type.native_rate)[1]
 
     def _asdict(self) -> dict:
-        ideal: int = self.drive.tape.native_rate
+        ideal: int = self.drive.tape.type.native_rate
         results: Dict[int, float] = self.results
         table: List[dict] = []
         for bs, entryId in self.steps:

@@ -13,6 +13,7 @@ from backend.Folder import Folder
 from backend.Job import Job, EntryState
 from backend.Spool import Spool
 from backend.Tape import Tape
+from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
 
 
@@ -45,7 +46,7 @@ class UT_Folder(unittest.TestCase):
         tape_path: str = os.path.join(tmp, "faketape.bin")
         open(tape_path, "wb").close()
         td: TapeDrive = TapeDrive(path=tape_path, generic_path="", drive_override=True)
-        td.tapeOverride(Tape("3800", td.generic_path))  # LTO-3, no write protect
+        td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))  # LTO-3, no write protect
         return td
 
     def _waitAll(self, entries, timeoutSec: float = 10) -> None:
