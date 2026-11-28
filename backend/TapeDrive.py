@@ -9,7 +9,8 @@ from enum import Enum
 from backend.Command import Command
 from backend.Job import EntryState, Job
 
-from backend import TapeIoctl
+import backend.TD_Ioctl
+from backend.TD_Ioctl import TD_Ioctl
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Tape import Tape, E_Tape
 from backend.TapeType import E_TapeType, TapeType
@@ -19,7 +20,7 @@ from backend.TapeType import E_TapeType, TapeType
     How we talk to a tape drive:
 
     The OS only has to give: the list of the nst devices, rewind, eject, `dd if=` and `dd of=`. Rewind and eject are ioctls on the
-    nst device (see TapeIoctl). There is no `mt`, no sg3_utils and no /dev/sgX.
+    nst device (see TD_Ioctl). There is no `mt`, no sg3_utils and no /dev/sgX.
 
     Everything else is optional, and also an ioctl on the nst device or a file of sysfs:
 
@@ -65,8 +66,8 @@ class TapeDrive:
 
     | `TapeDrive.`                  | SCSI / tool                                                     |
     |-------------------------------|-----------------------------------------------------------------|
-    | `Rewind()`                    | `TapeIoctl.py rewind <nst>`, also the question whether the drive can take an order |
-    | `Eject()`                     | `TapeIoctl.py eject <nst>`. Never part of a test.               |
+    | `Rewind()`                    | `TD_Ioctl.rewind(<nst>)`, also the question whether the drive can take an order |
+    | `Eject()`                     | `TD_Ioctl.eject(<nst>)`. Never part of a test.               |
     | `Write(source)`               | `dd if=<source> of=<nst>`: one tape file                        |
     | `Read(target)`                | `dd if=<nst> of=<target>`: the next tape file                   |
     | `WriteRandom(size, blocksize)` | incompressible test data to the tape, for the block size benchmark |
@@ -169,7 +170,7 @@ class TapeDrive:
         return self._queue(TD_State.EJECT, cmd, runlist, dependsOn, always, prepare)
 
     def _ioctl(self, operation: str) -> Command:
-        return Command(Command.quote(sys.executable) + " " + Command.quote(TapeIoctl.__file__) + " " + operation + " " + Command.quote(self.path))
+        return Command(Command.quote(sys.executable) + " " + Command.quote(backend.TD_Ioctl.__file__) + " " + operation + " " + Command.quote(self.path))
 
     def Write(self, source: str, size: int = -1, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None,
               blocksize: str = "") -> str:
@@ -276,7 +277,7 @@ class TapeDrive:
     @staticmethod
     def _failure(step: TD_State, exitCode: int) -> TD_State:
         if step in {TD_State.REWIND, TD_State.EJECT}:
-            return {TapeIoctl.NO_MEDIUM: TD_State.NO_TAPE, TapeIoctl.BUSY: TD_State.BUSY, TapeIoctl.NOT_READY: TD_State.NOT_READY}.get(exitCode, TD_State.ERROR)
+            return {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY, TD_Ioctl.NOT_READY: TD_State.NOT_READY}.get(exitCode, TD_State.ERROR)
         return TD_State.ERROR
 
     def _noTape(self) -> None:
@@ -322,7 +323,7 @@ class TapeDrive:
         """Vendor, model and serial. The drive works without them."""
         self.vendor = self.sysfsRead(self.path, "vendor") or self.vendor
         self.model = self.sysfsRead(self.path, "model") or self.model
-        self.serial = self._ask(lambda: TapeIoctl.serial(self.path)) or ""
+        self.serial = self._ask(lambda: TD_Ioctl.serial(self.path)) or ""
 
     def refreshTape(self) -> None:
         """
@@ -331,7 +332,7 @@ class TapeDrive:
         """
         if self.tape_override:
             return
-        status: dict | None = self._ask(lambda: TapeIoctl.status(self.path))
+        status: dict | None = self._ask(lambda: TD_Ioctl.status(self.path))
         if status is None:              # keep what is known
             if self.tape.state is E_Tape.NO_TAPE:
                 self.tape.state = E_Tape.UNKNOWN

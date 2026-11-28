@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import io
 import os
 import struct
@@ -8,7 +9,8 @@ import tempfile
 import unittest
 
 # Module imports
-from backend import TapeIoctl
+import backend.TD_Ioctl
+from backend.TD_Ioctl import TD_Ioctl, TD_Error
 from backend.Command import Command
 from backend.Job import EntryState, Job
 from backend.Tape import Tape, E_Tape
@@ -55,7 +57,7 @@ class UT_TapeDrive(unittest.TestCase):
         td.Read("/out/toc", count=4096)
         commands: list = [Job.Get(e).command.cmd for _, e in td.entries]
 
-        ioctl: str = "'" + sys.executable + "' '" + TapeIoctl.__file__ + "' "
+        ioctl: str = "'" + sys.executable + "' '" + backend.TD_Ioctl.__file__ + "' "
         self.assertEqual(commands[0], ioctl + "rewind '/dev/nst0'")
         self.assertEqual(commands[1], ioctl + "eject '/dev/nst0'")
         self.assertEqual(commands[2], "dd if='/in/some file' of='/dev/nst0' iflag=fullblock conv=nocreat status=none bs=384K")
@@ -142,7 +144,7 @@ class UT_TapeDrive(unittest.TestCase):
         print("F_BLOCKSIZES")
 
     def test_G_rewindAnswers(self) -> None:
-        for code, state in ((TapeIoctl.NO_MEDIUM, TD_State.NO_TAPE), (TapeIoctl.BUSY, TD_State.BUSY), (TapeIoctl.NOT_READY, TD_State.NOT_READY), (1, TD_State.ERROR)):
+        for code, state in ((TD_Ioctl.NO_MEDIUM, TD_State.NO_TAPE), (TD_Ioctl.BUSY, TD_State.BUSY), (TD_Ioctl.NOT_READY, TD_State.NOT_READY), (1, TD_State.ERROR)):
             with tempfile.TemporaryDirectory() as tmp:
                 td: TapeDrive = self._drive(tmp)
                 td.rewindCommand = Command("sh -c 'exit " + str(code) + "'")
@@ -155,58 +157,64 @@ class UT_TapeDrive(unittest.TestCase):
                 self.assertEqual((td.state, td.tape.state), (TD_State.IDLE, E_Tape.ONLINE))
         # a dd that happens to end with the same number is an ordinary error
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(TapeDrive._failure(TD_State.WRITE, TapeIoctl.BUSY), TD_State.ERROR)
+            self.assertEqual(TapeDrive._failure(TD_State.WRITE, TD_Ioctl.BUSY), TD_State.ERROR)
         print("G_REWIND_ANSWERS")
 
     def test_H_ioctlHelper(self) -> None:
         import errno
-        self.assertEqual([TapeIoctl.exitCode(n) for n in (errno.ENOMEDIUM, errno.EBUSY, errno.EIO)], [10, 11, 1])
+        self.assertEqual([TD_Ioctl.exitCode(n) for n in (errno.ENOMEDIUM, errno.EBUSY, errno.EIO)], [10, 11, 1])
         with tempfile.TemporaryDirectory() as tmp:
             plain: str = os.path.join(tmp, "not a tape")
             open(plain, "wb").close()
             for args, code in ((["rewind", plain], 1), (["rewind", plain + "x"], 1), (["format", plain], 2), ([], 2)):
-                done = subprocess.run([sys.executable, TapeIoctl.__file__] + args, capture_output=True, text=True)
+                done = subprocess.run([sys.executable, backend.TD_Ioctl.__file__] + args, capture_output=True, text=True)
                 self.assertEqual(done.returncode, code, done.stderr)
                 self.assertTrue(done.stderr)
 
             # a rewind also switches to variable block mode, after the rewind; an eject does not
-            real = TapeIoctl.fcntl.ioctl
+            real = fcntl.ioctl
+            realStatus = TD_Ioctl._status
             calls: list = []
             try:
-                TapeIoctl.fcntl.ioctl = lambda fd, request, data: calls.append((request, data))      # type: ignore
-                TapeIoctl.operate("rewind", plain)
-                TapeIoctl.operate("eject", plain)
-                self.assertEqual(calls, [(TapeIoctl.MTIOCTOP, struct.pack("hi", op, count)) for op, count in ((6, 1), (20, 0), (7, 1))])
+                fcntl.ioctl = lambda fd, request, data: calls.append((request, data))      # type: ignore
+                TD_Ioctl.rewind(plain)
+                TD_Ioctl.eject(plain)
+                self.assertEqual(calls, [(TD_Ioctl.MTIOCTOP, struct.pack("hi", op, count)) for op, count in ((6, 1), (20, 0), (7, 1))])
 
                 def refusing(fd, request, data):        # the drive takes the rewind but not the mode
-                    if struct.unpack("hi", data)[0] == TapeIoctl.MTSETBLK:
+                    if struct.unpack("hi", data)[0] == TD_Ioctl.MTSETBLK:
                         raise OSError(errno.EIO, "refused")
-                TapeIoctl.fcntl.ioctl = refusing        # type: ignore
-                with self.assertRaises(OSError):
-                    TapeIoctl.operate("rewind", plain)
+                fcntl.ioctl = refusing        # type: ignore
 
                 # EIO of a rewind: loading or unloading (neither ready nor empty), or an ordinary error
-                realStatus = TapeIoctl.status
-                for online, noTape, code in ((False, False, TapeIoctl.NOT_READY), (True, False, 1), (False, True, 1)):
-                    TapeIoctl.status = lambda device: {"online": online, "noTape": noTape}      # type: ignore
-                    with contextlib.redirect_stderr(io.StringIO()):
-                        self.assertEqual(TapeIoctl.main(["rewind", plain]), code)
-                TapeIoctl.status = realStatus
+                for online, noTape, code in ((False, False, TD_Ioctl.NOT_READY), (True, False, 1), (False, True, 1)):
+                    TD_Ioctl._status = lambda device: {"online": online, "noTape": noTape}      # type: ignore
+                    with self.assertRaisesRegex(TD_Error, "rewind .*EIO") as refused:
+                        TD_Ioctl.rewind(plain)
+                    self.assertEqual(refused.exception.exitCode, code)
+
+                def busy(fd, request, data):
+                    raise OSError(errno.EBUSY, "Device or resource busy")
+                fcntl.ioctl = busy            # type: ignore
+                with self.assertRaises(TD_Error) as refused:
+                    TD_Ioctl.eject(plain)
+                self.assertEqual(refused.exception.exitCode, TD_Ioctl.BUSY)
             finally:
-                TapeIoctl.fcntl.ioctl = real
+                fcntl.ioctl = real
+                TD_Ioctl._status = realStatus
         print("H_IOCTL_HELPER")
 
     def test_I_whatIsInTheDrive(self) -> None:
         "The answers of MTIOCGET, and that no answer is no reason to refuse anything"
         def drive(**answer) -> TapeDrive:
             base: dict = {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x44, "blocksize": 0}
-            real = (TapeIoctl.status, TapeIoctl.serial)
+            real = (TD_Ioctl.status, TD_Ioctl.serial)
             try:
-                TapeIoctl.status = lambda device: {**base, **answer}       # type: ignore
-                TapeIoctl.serial = lambda device: "1210173183"              # type: ignore
+                TD_Ioctl.status = lambda device: {**base, **answer}       # type: ignore
+                TD_Ioctl.serial = lambda device: "1210173183"              # type: ignore
                 return TapeDrive("/dev/null", "")
             finally:
-                TapeIoctl.status, TapeIoctl.serial = real                   # type: ignore
+                TD_Ioctl.status, TD_Ioctl.serial = real                   # type: ignore
 
         td: TapeDrive = drive()
         self.assertEqual((td.tape.state, td.tape.type.type.name, td.tape.write_protect, td.tape.begin_of_tape, td.serial),
@@ -235,70 +243,70 @@ class UT_TapeDrive(unittest.TestCase):
         "A drive that does not answer does not hang us, and one that is busy keeps what is known"
         import threading, time
         release = threading.Event()
-        real = (TapeIoctl.status, TapeIoctl.serial, TapeDrive.ASK_TIMEOUT)
+        real = (TD_Ioctl.status, TD_Ioctl.serial, TapeDrive.ASK_TIMEOUT)
         try:
             TapeDrive.ASK_TIMEOUT = 0.1
-            TapeIoctl.serial = lambda device: ""                            # type: ignore
-            TapeIoctl.status = lambda device: release.wait(5)               # type: ignore
+            TD_Ioctl.serial = lambda device: ""                            # type: ignore
+            TD_Ioctl.status = lambda device: release.wait(5)               # type: ignore
             start: float = time.monotonic()
             td: TapeDrive = TapeDrive("/dev/null", "")
             self.assertLess(time.monotonic() - start, 1)
             self.assertEqual(td.tape.state, E_Tape.UNKNOWN)
             self.assertIn("no answer", td.error)
 
-            TapeIoctl.status = lambda device: {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x5E, "blocksize": 0}   # type: ignore
+            TD_Ioctl.status = lambda device: {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x5E, "blocksize": 0}   # type: ignore
             td.refreshTape()
             def busy(device):
                 raise OSError(16, "Device or resource busy")
-            TapeIoctl.status = busy                                         # type: ignore
+            TD_Ioctl.status = busy                                         # type: ignore
             td.refreshTape()
             self.assertEqual((td.tape.state, td.tape.type.type.name), (E_Tape.ONLINE, "LTO_8"))
         finally:
             release.set()
-            TapeIoctl.status, TapeIoctl.serial, TapeDrive.ASK_TIMEOUT = real   # type: ignore
+            TD_Ioctl.status, TD_Ioctl.serial, TapeDrive.ASK_TIMEOUT = real   # type: ignore
         print("J_HUNG_DRIVE")
 
     def test_K_ioctlData(self) -> None:
         "What goes into the ioctls: the layout of struct mtget and sg_io_hdr, the commands of the cartridge memory"
         import ctypes
-        self.assertEqual(ctypes.sizeof(TapeIoctl.SG_Header), 88 if ctypes.sizeof(ctypes.c_void_p) == 8 else 64)
-        data: bytes = TapeIoctl.attributeData(["tbkd", "4000", "fingerprint"])
+        self.assertEqual(ctypes.sizeof(TD_Ioctl.SG_Header), 88 if ctypes.sizeof(ctypes.c_void_p) == 8 else 64)
+        data: bytes = TD_Ioctl.attributeData(["tbkd", "4000", "fingerprint"])
         self.assertEqual(len(data), 4 + 3 * 5 + 32 + 8 + 160)
         self.assertEqual(data[:4], struct.pack(">I", len(data) - 4))
         self.assertEqual(data[4:9], bytes([0x08, 0x01, 1, 0, 32]))
         self.assertEqual(data[9:41], b"tbkd".ljust(32))
         self.assertTrue(data.endswith(b"fingerprint".ljust(160, b"\0")))
         with self.assertRaises(ValueError):
-            TapeIoctl.attributeData(["x" * 33, "4000", "f"])
+            TD_Ioctl.attributeData(["x" * 33, "4000", "f"])
 
         calls: list = []
-        real = TapeIoctl.fcntl.ioctl
+        real = fcntl.ioctl
         def fake(fd, request, argument):
-            self.assertEqual(request, TapeIoctl.SG_IO)
+            self.assertEqual(request, TD_Ioctl.SG_IO)
             cdb: bytes = ctypes.string_at(argument.cmdp, argument.cmd_len)
-            out: bytes = ctypes.string_at(argument.dxferp, argument.dxfer_len) if argument.dxfer_direction == TapeIoctl.DXFER_TO_DEV else b""
+            out: bytes = ctypes.string_at(argument.dxferp, argument.dxfer_len) if argument.dxfer_direction == TD_Ioctl.DXFER_TO_DEV else b""
             calls.append((cdb.hex(), argument.dxfer_direction, argument.dxfer_len, out[:4].hex()))
-            if argument.dxfer_direction == TapeIoctl.DXFER_FROM_DEV:
+            if argument.dxfer_direction == TD_Ioctl.DXFER_FROM_DEV:
                 answer: bytes = (bytes([1, 0x80, 0, 10]) + b"1210173183") if cdb[0] == 0x12 else struct.pack(">I", 0)
                 ctypes.memmove(argument.dxferp, answer, len(answer)); argument.resid = argument.dxfer_len - len(answer)
         with tempfile.TemporaryDirectory() as tmp:
             plain: str = os.path.join(tmp, "x"); open(plain, "wb").close()
-            TapeIoctl.fcntl.ioctl = fake                                    # type: ignore
+            fcntl.ioctl = fake                                    # type: ignore
             try:
-                self.assertEqual(TapeIoctl.serial(plain), "1210173183")
-                self.assertEqual(TapeIoctl.readAttributes(plain), struct.pack(">I", 0))
-                TapeIoctl.writeAttributes(plain, ["tbkd", "4000", "fp"])
+                self.assertEqual(TD_Ioctl.serial(plain), "1210173183")
+                self.assertEqual(TD_Ioctl.readAttributes(plain), struct.pack(">I", 0))
+                TD_Ioctl.writeAttributes(plain, ["tbkd", "4000", "fp"])
                 def refused(fd, request, argument):
                     argument.host_status = 5
-                TapeIoctl.fcntl.ioctl = refused                             # type: ignore
+                fcntl.ioctl = refused                             # type: ignore
                 with self.assertRaisesRegex(OSError, "host 0x05"):
-                    TapeIoctl.readAttributes(plain)
+                    TD_Ioctl.readAttributes(plain)
             finally:
-                TapeIoctl.fcntl.ioctl = real                                # type: ignore
-        self.assertEqual(calls[0], ("12018000fc00", TapeIoctl.DXFER_FROM_DEV, 252, ""))
-        self.assertEqual(calls[1], ("8c000000000000000000000020000000", TapeIoctl.DXFER_FROM_DEV, 8192, ""))
+                fcntl.ioctl = real                                # type: ignore
+        self.assertEqual(calls[0], ("12018000fc00", TD_Ioctl.DXFER_FROM_DEV, 252, ""))
+        self.assertEqual(calls[1], ("8c000000000000000000000020000000", TD_Ioctl.DXFER_FROM_DEV, 8192, ""))
         self.assertEqual(calls[2][0], "8d000000000000000000%08x0000" % len(data))
-        self.assertEqual(calls[2][1:3], (TapeIoctl.DXFER_TO_DEV, len(data)))
+        self.assertEqual(calls[2][1:3], (TD_Ioctl.DXFER_TO_DEV, len(data)))
         print("K_IOCTL_DATA")
 
     def test_E_asdictIsJson(self) -> None:

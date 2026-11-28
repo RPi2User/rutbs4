@@ -3,7 +3,7 @@ import sys
 import uuid
 from typing import Dict, List
 
-from backend import TapeIoctl
+import backend.TD_Ioctl
 from backend.Command import Command
 from backend.Job import Job
 from backend.Version import Version
@@ -13,7 +13,7 @@ class CartridgeMemory:
     """
     #### === CartridgeMemory ==================================================
 
-    The chip in the cartridge (MAM), read and written with READ / WRITE ATTRIBUTE, see TapeIoctl. It is optional: a drive, tape
+    The chip in the cartridge (MAM), read and written with READ / WRITE ATTRIBUTE, see TD_Ioctl. It is optional: a drive, tape
     or HBA without a usable chip leaves the fields empty and `error` filled (an `aic79xx` HBA refuses the command, it
     is 16 bytes long); the tape works without it.
 
@@ -52,7 +52,7 @@ class CartridgeMemory:
     def __init__(self, device: str = "", drive: str = "", tool: str = "") -> None:
         self.device: str = device               # non-rewinding device of the drive, e.g. /dev/nst0
         self.drive: str = drive or device       # TapeDrive.id, the queue of the drive
-        self.tool: str = tool or Command.quote(sys.executable) + " " + Command.quote(TapeIoctl.__file__)
+        self.tool: str = tool or Command.quote(sys.executable) + " " + Command.quote(backend.TD_Ioctl.__file__)
         self.cmd: Command | None = None
         self.entry: str = ""
         self._appName: str = ""
@@ -107,7 +107,7 @@ class CartridgeMemory:
     @staticmethod
     def parse(lines: List[str]) -> Dict[int, str]:  # TODO when TD_Ioctl is static, use it properly
         """
-        The hex dump of `TapeIoctl.py readattr`: an offset, then the bytes of the answer. The answer is
+        The hex dump of `TD_Ioctl.py readattr`: an offset, then the bytes of the answer. The answer is
         4 bytes with the length of the rest, then per attribute id (2), format (1), length (2), value.
         Format 0 binary, 1 ASCII, 2 text; only the last two are returned, as text without padding.
         """
