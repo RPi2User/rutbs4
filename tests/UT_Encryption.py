@@ -12,7 +12,7 @@ class UT_Encryption(unittest.TestCase):
 
     """_summary_
     Tests A:
-        - AA-AB: key generation
+        - AA-AC: key generation
         - BA-BD: round trip per mode: Validate, Encrypt, Decrypt, Validate
         - CA:    round trip for every mode
         - DA-DB: wrong key shows as a mismatch (CTR) or as an error (CBC)
@@ -69,6 +69,16 @@ class UT_Encryption(unittest.TestCase):
             print(k)
             raise
         print("AB_KEYGEN_MEDIUM")
+
+    def test_AC_keygen_hex_and_new_every_time(self):
+        a: Key = Key()
+        b: Key = Key()
+        for key in (a, b):
+            self.assertRegex(key.value, "^[0-9a-f]{64}$")
+            self.assertRegex(key.iv, "^[0-9a-f]{32}$")
+        self.assertNotEqual((a.value, a.iv), (b.value, b.iv))
+        self.assertEqual(set(a._asdict()), {"length", "value", "iv"})
+        print("AC_KEYGEN_HEX")
 
 # --- B ENCRYPTION ------------------------------------------------------------
 

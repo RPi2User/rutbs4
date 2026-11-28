@@ -405,7 +405,7 @@ There is one place for start, deadline, kill and log.
 - Only small things are system commands, and only on disks and file systems (decided 2026-11-22). Nothing about a tape drive is
   urgent: rewind, eject, `dd` and the cartridge memory are steps of the queue of the drive, and what is asked about a drive without
   moving the tape (see "Drives") is an ioctl in the process itself.
-- Converted: `Key` (`openssl rand`), `File.readSize()` (`stat`), `Mount` (`findmnt`), `Folder` (`find`),
+- Converted: `File.readSize()` (`stat`), `Mount` (`findmnt`), `Folder` (`find`),
   and the TOC cipher.
 - `Command(..., stdin=bytes)`: the TOC goes through `openssl` as stdin, the passphrase as environment.
   A thread writes the input, so a big input and a big output cannot block each other. The input is

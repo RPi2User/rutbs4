@@ -94,8 +94,8 @@ Notes:
 
 File encryption via `openssl aes-{128,256}-{cbc,ctr} -pbkdf2`.
 
-- `Key(length=KeyLength.medium)` generates a random key and IV with `openssl rand`
-  (two urgent Job entries, `Job.Run`). Both are hex strings in `value` / `iv`.
+- `Key(length=KeyLength.medium)` generates a random key and IV with `secrets.token_hex()`.
+  Both are hex strings in `value` / `iv`.
 - `Encryption(key, mode=E_Mode.AES256CBC)`.
 - `encrypt(path, target="")` prepares `path` → `target`, by default `path + ".crypt"`;
   `decrypt(path, target="")` prepares the reverse (by default it strips the last extension).

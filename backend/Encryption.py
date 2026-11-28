@@ -1,9 +1,9 @@
 import json
 import re
+import secrets
 from enum import Enum
 
 from backend.Command import Command
-from backend.Job import Job
 
 class KeyLength(Enum):
     # aes does not allow larger keys
@@ -20,34 +20,20 @@ class Key:
         self.length: KeyLength = length
 
         if empty:
-            self.cmd = Command("")
             self.value: str = ""
             self.iv: str = ""
             return
 
         if value:
-            self.cmd = Command("")      # nothing was run, the pair comes from the TOC
-            self.value: str = value
+            self.value: str = value     # the pair comes from the TOC
             self.iv: str = iv
             # It comes from a tape and ends up in a command: nothing but hex digits is accepted
             if not self._isHex(self.value, self.length.value) or not self._isHex(self.iv, 16):
                 raise ValueError("[ERROR] Key or IV from the TOC is not valid")
             return
 
-        # Generate Key
-        self.cmd = Job.Run(Command("openssl rand " + str(length.value), raw=True))
-        self.value = self.cmd.stdout[0] if self.cmd.stdout else ""
-
-        if len(self.value) != self.length.value * 2:
-            self.iv = "CRASHED"
-            print(self)
-            raise SystemError("[ERROR] Keylength wrong, check logs!")
-
-        # Generate Init. Vektor
-        self.cmd = Job.Run(Command("openssl rand 16", raw=True))
-        self.iv = self.cmd.stdout[0] if self.cmd.stdout else "CRASHED"
-        if not self._isHex(self.iv, 16):
-            raise SystemError("[ERROR] No IV, check logs!")
+        self.value = secrets.token_hex(length.value)
+        self.iv = secrets.token_hex(16)
 
     @staticmethod
     def _isHex(text: str, size: int) -> bool:
@@ -58,8 +44,7 @@ class Key:
         data = {
             "length": self.length.name,
             "value": self.value,
-            "iv": self.iv,
-            "cmd": self.cmd._asdict()
+            "iv": self.iv
         }
         return data
 
