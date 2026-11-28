@@ -380,7 +380,8 @@ print(job)       # state and the state of every file
 ```
 
 - `WriteJob(inputDir, tapeDrive, passphrase, spoolMount, tocDir="", checksum=SHA256,
-  encryption=AES256CBC, eject=False, unencrypted=False)`.
+  encryption=AES256CBC, eject=False, unencrypted=False, fingerprint="")`. `fingerprint` is the one in the
+  cartridge memory of the tape; without one a new one is made.
 - No passphrase is refused ("Passphrase for encryption required") unless `unencrypted=True`; then
   the TOC removes all encryption and a passphrase is refused as well (they exclude each other).
   `encryption=NONE` without `unencrypted` is refused too.
@@ -421,7 +422,8 @@ job.wait()                    # then job.state: COMPLETED only if every file is 
 ### write_folder_to_tape.py
 
 Command line wrapper around one `WriteJob`, from a sprint. It goes away once the REST API can do
-the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for.
+the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for. The fingerprint of the tape is read from
+its cartridge memory (a tape without one gets a new fingerprint in the TOC only, the chip stays as it is).
 
 ```
 TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /stornvme

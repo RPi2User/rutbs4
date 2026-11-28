@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Write a folder to tape: one WriteJob (every file checksummed, rewind, first TOC, every file encrypted with
+Write a folder to tape: one WriteJob (the fingerprint of the tape comes from its cartridge memory, every file checksummed, rewind, first TOC, every file encrypted with
 its own key and written, last TOC, rewind). The passphrase comes from TBKD_PASSPHRASE or is
 asked for; with --encryption none there is no passphrase and the TOC is plain. The tape is NOT ejected unless --eject is given.
 
@@ -47,6 +47,19 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def cartridgeFingerprint(td) -> str:
+    """The identity of the tape is the fingerprint in its cartridge memory. "" if it has none (or none can be read): the job makes a new one."""
+    try:
+        memory = td.tape.cartridgeMemory
+        Job.Wait([memory.read()], 60)
+    except (ValueError, RuntimeError) as e:
+        print(f"[WARNING] Cartridge memory not read: {e}", file=sys.stderr)
+        return ""
+    if memory.error:
+        print(f"[WARNING] {memory.error}", file=sys.stderr)
+    return memory.fingerprint
+
+
 def main() -> int:
     args = parse_args()
     Job.KillAtExit()
@@ -63,16 +76,18 @@ def main() -> int:
         return 1
     td = drives[0]
 
+    fingerprint: str = cartridgeFingerprint(td)
     try:
         job = WriteJob(args.dir, td, passphrase, args.spool, tocDir=args.toc_dir,
                        checksum=CHECKSUM_MAP[args.checksum], encryption=ENCRYPTION_MAP[args.encryption], eject=args.eject,
-                       unencrypted=unencrypted)
+                       unencrypted=unencrypted, fingerprint=fingerprint)
         job.queue()
     except (ValueError, SystemError, OSError) as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 1
 
-    print(f"Writing {len(job.folder.files)} files from {args.dir} to {td.id}, tape fingerprint {job.toc.header.fingerprint}")
+    print(f"Writing {len(job.folder.files)} files from {args.dir} to {td.id}, tape fingerprint {job.toc.header.fingerprint}" +
+          (" (from the cartridge memory)" if fingerprint else " (new, the cartridge memory has none)"))
     job.wait()
     print(job)
     return 0 if job.state == "COMPLETED" else 1

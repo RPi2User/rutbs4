@@ -30,6 +30,7 @@ class UT_WriteJob(unittest.TestCase):
         - G: no passphrase needs unencrypted=True, and unencrypted excludes a passphrase
         - H: unencrypted: plain files on the tape, plain TOC without keys, no spool
         - I: the spool never holds more than SPOOL_FILES encrypted copies, however many files there are
+        - J: the fingerprint of the tape (from its cartridge memory) is the one of the TOCs and of the spool
     The fake tape is truncated by every write, so only the last tape file (the last TOC) is left on it.
     Depdencies:
     - openssl, a mount point for the spool: /dev/shm, or TBKD_TEST_MOUNT=<mount point>
@@ -298,6 +299,22 @@ class UT_WriteJob(unittest.TestCase):
             self.assertGreater(most, 0)                                 # it was looked at while it ran
             self.assertLessEqual(most, Folder.SPOOL_FILES)
         print("I_SPOOL_STAYS_SMALL")
+
+    def test_J_fingerprintFromTheCartridge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            src: str = self._input(tmp)
+            job: WriteJob = WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint="cm-fingerprint")
+            self.assertEqual(job.toc.header.fingerprint, "cm-fingerprint")
+            self.assertTrue(job.spool.path.endswith("_cm-fingerprint"))
+            job.queue()
+            self.assertTrue(job.wait(60))
+            with open(td.path) as f:
+                self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "cm-fingerprint")
+
+            other: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT)
+            self.assertNotEqual(other.toc.header.fingerprint, "cm-fingerprint")       # without one it makes its own
+        print("J_FINGERPRINT_FROM_THE_CARTRIDGE")
 
 
 if __name__ == "__main__":
