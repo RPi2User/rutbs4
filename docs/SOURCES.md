@@ -26,7 +26,7 @@ There are two generations of code in the repository:
 | Status | Files |
 |--------|-------|
 | **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Spool`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py` |
-| **To be ported**, not importable | `Host`, `rbs_backend.py` — the REST layer. Still written against the package `tbk`, which no longer exists. `Response` belongs to it. |
+| **Archived** in `rest/`, unchanged, not importable | `Host`, `Response`, `rbs_backend.py`, `UT_Host.py` — the REST layer. Still written against the package `tbk`, which no longer exists. It will be used again. |
 
 Conventions used by all current classes:
 
@@ -316,11 +316,11 @@ One mounted file system from `findmnt`: `filesystem`, `fstype`, `size`, `used`, 
 `mountpoint`. `Mount.list()` returns all, `Mount.of(path)` the one that holds an existing
 path (`None` otherwise). Used by `Spool`; `Host` will use it for its status.
 
-### Response.py
+### rest/Response.py
 
 `flask.Response` with `_asdict()` / `__str__()`. Used by `Host`.
 
-### Host.py — to be ported
+### rest/Host.py — archived
 
 Host status (CPU, memory, load, drives, mounts via `psutil`, `df`), the thread limit, and
 the logic behind the REST API. Still written against the old `tbk` drive class; not
@@ -430,7 +430,7 @@ tries) or takes `RUTBS_PASSPHRASE`. The tape is rewound, never ejected.
 python3 read_tape_to_folder.py --target /data/restore --spool /stornvme --toc-dir /data/tocs
 ```
 
-### rbs_backend.py — to be ported
+### rest/rbs_backend.py — archived
 
 Flask REST API (port 5533, Swagger via flasgger) with `/host/...` and `/drive/<alias>/...`
 endpoints. Depends on `Host` and `tbk`; not importable. `docs/sequenceDiagrams.md`
@@ -484,7 +484,7 @@ design and disappear with the steps listed in [DESIGN.md](DESIGN.md).
    taken it (only the clean-up at the end does). `WriteJob` refuses a request whose input is
    larger than the free space of the spool mount.
 4. The drive is not asked whether it can take a step; `TapeDrive` only knows its own Job entries.
-5. `Host` and `rbs_backend.py` cannot be imported.
+5. `rest/` (`Host`, `Response`, `rbs_backend.py`) cannot be imported.
 6. `docs/classDiagram.md`, `docs/sequenceDiagrams.md`, `docs/JOB.MD` and `docs/todo.md`
    describe older designs and no longer match the code.
 
