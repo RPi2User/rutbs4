@@ -18,7 +18,7 @@ from tests.fixtures import FakeTapeDrive
 class UT_File(unittest.TestCase):
 
     """_summary_
-    Tests A: sanity, touch, remove, append (fixtures made at run time)
+    Tests A: sanity, touch, remove, size (fixtures made at run time)
     Tests B: the phases (Validate, Encrypt, Write, Read, Decrypt) against a fake tape
         - BA: the state is derived from the Job entries
         - BB: phases with nothing to do pass the chain on
@@ -118,25 +118,24 @@ class UT_File(unittest.TestCase):
 
         print("D_DELETE")
 
-    def test_AE_Append(self) -> None:
+    def test_AE_ReadSize(self) -> None:
         """
-        This tests File.append(str). During this test a append.txt will be created on FS.
-        One Pangram (the quick brown fox...) and a "TESTSTRING".
-        This tests validates 
-        - file-size change after appending
-        - no errors occur during append
-
+        A file that grew behind the back of the File: readSize() takes the new size over.
         """
         f: File = File(1, self.AE_APPEND, self.CONTEXT, True)
 
         try:
             self.assertEqual(f.size, 0)
-            f.append(self.FOX)
+            with open(self.AE_APPEND, "a") as written:
+                written.write(self.FOX)
+            f.readSize()
 
             self.assertEqual(f.size, len(self.FOX))
             self.assertEqual(f.state, FileState.IDLE)
 
-            f.append("\nTESTSTRING")
+            with open(self.AE_APPEND, "a") as written:
+                written.write("\nTESTSTRING")
+            f.readSize()
             self.assertEqual(f.size, len(self.FOX) + 11)
 
             f.remove()

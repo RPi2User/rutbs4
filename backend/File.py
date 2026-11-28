@@ -314,13 +314,6 @@ class File:
         self.state = FileState.REMOVED
         self.size = -1
 
-    def append(self, text: str):
-        if self.state in {FileState.IDLE}:
-            with open(self.path.path, "a") as file:
-                file.write(text)
-
-            self.readSize()
-
     def readSize(self) -> None:
         # Never guess: a file of unknown size is not an empty one, that would not be written to the tape at all (see onTape)
         self.cmd = Job.Run(Command("stat -c %s " + Command.quote(self.path.path)), self.SIZE_DEADLINE_MS)

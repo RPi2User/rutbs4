@@ -128,7 +128,7 @@ One file on disk, which goes through all phases itself.
   the results of finished phases, so nothing is stale.
 - `path` stays the original file; `cryptPath` is the encrypted copy, `where` the plain file
   `Validate()` looks at (the original, or the restored one).
-- File system: `touch()`, `remove()`, `append(text)`, `readSize()`. They are instant and need
+- File system: `touch()`, `remove()`, `readSize()`. They are instant and need
   no Job.
 
 Notes:
@@ -447,7 +447,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 |------|--------|-------|
 | `UT_Version.py` | 16 bit version value | — |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
-| `UT_File.py` | create, touch, remove, append; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
+| `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |
 | `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
 | `UT_AsDict.py` | the `_asdict()` / `__str__()` rule: JSON, snake_case keys, no envelopes, the static classes | — |
@@ -487,7 +487,7 @@ design and disappear with the steps listed in [DESIGN.md](DESIGN.md).
    larger than the free space of the spool mount.
 4. The drive is not asked whether it can take a step; `TapeDrive` only knows its own Job entries.
 5. `rest/` (`Host`, `Response`, `rbs_backend.py`) cannot be imported.
-6. `docs/classDiagram.md`, `docs/sequenceDiagrams.md`, `docs/JOB.MD` and `docs/todo.md`
+6. `docs/sequenceDiagrams.md`, `docs/JOB.MD` and `docs/todo.md`
    describe older designs and no longer match the code.
 
 Changed on 2026-11-19: the first and the last TOC are equivalent. The drive idles until every

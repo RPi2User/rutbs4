@@ -4,10 +4,10 @@ from enum import Enum
 from backend.Command import Command
 
 class ChecksumState(Enum):
-    CREATE = 1,     # when a new checksum shall be calculated
-    VALIDATE = 2,   # when cross-checking the file integrity
-    IDLE = 3,       # when ALL_OKAY
-    ERROR = 4,      # when Checksum.cmd.exitCode != 0
+    CREATE = 1      # when a new checksum shall be calculated
+    VALIDATE = 2    # when cross-checking the file integrity
+    IDLE = 3        # when ALL_OKAY
+    ERROR = 4       # when Checksum.cmd.exitCode != 0
     MISMATCH = 5    # when VALIDATING -> IDLE (but with cksum_old != cksum_current)
 
 class ChecksumType(Enum):
@@ -39,22 +39,19 @@ class Checksum:
     Checksum validation. Raises a SystemError when target checksum value is empty.
     """
 
-    def __init__(self, file_path: str, type: ChecksumType = ChecksumType.SHA256, value: str = "", target_value: str = ""): # BUG If init with sha256 cant change to md5
+    def __init__(self, file_path: str, type: ChecksumType = ChecksumType.SHA256, value: str = "", target_value: str = ""):
         self.file_path: str = file_path
         self.value: str = value
         self.validation_target: str = target_value
 
-        # Set type and finish init.
-        self.setType(type)
+        self.type: ChecksumType = type
+        self.cmd: Command = Command("")     # create() and validate() make the Command that runs
         self.state : ChecksumState = ChecksumState.IDLE
 
     # --- PUBLIC FUNCTIONS ----------------------------------------------------
 
     def setType(self, target_type: ChecksumType) -> None:
         self.type = target_type
-        if not hasattr(self, "cmd"):
-            self.cmd: Command = Command("openssl " + self.type.name.lower() + " -r " + Command.quote(self.file_path))
-            return
 
     def create(self):
         if self.state not in {ChecksumState.IDLE, ChecksumState.MISMATCH} or self.type is ChecksumType.NONE:

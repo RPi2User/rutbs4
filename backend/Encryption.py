@@ -52,9 +52,9 @@ class Key:
         return json.dumps(self._asdict(), indent=2)
 
 class E_State(Enum):
-    IDLE = 0,
-    ENCRYPT = 1,
-    DECRYPT = 2,
+    IDLE = 0
+    ENCRYPT = 1
+    DECRYPT = 2
     ERROR = 3
 
 class E_Mode(Enum):

@@ -1,66 +1,124 @@
+Classes of `backend/` (state of the refactoring round tbkd). `Host` is archived in `rest/`.
+
 ```mermaid
 classDiagram
 
+WriteJob --> Folder
+WriteJob --> TableOfContent
+WriteJob --> TapeDrive
+WriteJob --> Spool
+ReadJob --> TapeDrive
+ReadJob --> Spool
+BlockSizeBenchmark --> TapeDrive
+TableOfContent --> Folder
+TableOfContent --> TOC_Header
+TOC_Header ..> TapeDrive : vendor, model, serial, tape
+Folder "1" --> "*" File
+File --> FilePath
+File --> Checksum
+File --> Encryption
+Encryption --> Key
+TapeDrive --> Tape
+Tape --> TapeType
+Tape --> CartridgeMemory
+TD_Pool "1" --> "*" TapeDrive
+Spool --> Mount
+Job "1" --> "*" Entry
+Entry --> Command
+File ..> Job : phases are Entries
+TapeDrive ..> Job : steps are Entries
 
-Host <|-- TapeDrive
-Host <|-- TableOfContent
-TapeDrive <|-- TableOfContent
-TableOfContent <|-- File
+class Job{
+    <<static>>
+    + Add()
+    + Run()
+    + Refresh()
+    + Wait()
+    + Flush()
+    + _asdict()
+}
 
-class Host{
-    + hostname : str
-    + ip_addr: str
-    + uptime: int
-    + CPUbyCore: dict
-    + mem : dict
-    + load : tuple
+class Entry{
+    + id : str
+    + state : EntryState
+    + tape : str
+    + dependsOn : str
+    + runlist : str
+}
 
-    + get_drives()
-    + get_host_status()
-    + get_mounts()
+class Command{
+    + cmd : str
+    + env : dict
+    + exitCode : int
+    + stdout : list
 }
 
 class TapeDrive{
     + path : str
-    + ltoVersion : int
-    + status : int
-    + blockSize : str
-    + bsy : bool
+    + generic_path : str
+    + wwid : str
+    + state : TD_State
+    + Rewind()
+    + Eject()
+    + Write()
+    + Read()
+    + refreshTape()
+    + tapeOverride()
+}
 
-    + eject()
-    + write()
-    + read()
-    + readToc()
-    + writeToc()
-    + getStatus()
+class Tape{
+    + type : TapeType
+    + state : E_Tape
+    + write_protect : bool
+    + begin_of_tape : bool
+}
+
+class TapeType{
+    + type : E_TapeType
+    + native_capacity : int
+    + native_rate : int
+    + density : int
+    + of()
+    + detect()
+}
+
+class CartridgeMemory{
+    + appName : str
+    + version : str
+    + fingerprint : str
 }
 
 class Mount{
-    + filesystem: str
-    + fstype : str
-    + size : int
-    + used : int
     + mountpoint : str
+    + size : int
+    + avail : int
 }
 
-class TableOfContent{
-    + files: list[File]
-    + ltoV : int
-    + bs: str
-    + tape_size : str
-    + tbkV : str
-    + last_mod : str
+class Folder{
+    + path : str
+    + files : list
 }
 
 class File{
-    + id: int
+    + id : int
     + size : int
-    + name : str
-    + path : str
-    + cksum : str
-    + cksum_type : str = "MD5"
-
-    + CreateChecksum()
+    + state : FileState
+    + Validate()
+    + Encrypt()
+    + Write()
+    + Read()
+    + Decrypt()
 }
 
+class Key{
+    + value : str
+    + iv : str
+}
+
+class Version{
+    <<static>>
+    + NAME : str
+    + text()
+    + word()
+}
 ```
