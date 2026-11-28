@@ -61,7 +61,7 @@ class E_LTO_Density(Enum):
     LTO_5 = 0x58
     LTO_6 = 0x5A
     LTO_7 = 0x5C
-    LTO_7 = 0x5D    # todo add LTO7_M8
+    LTO_7_M8 = 0x5D
     LTO_8 = 0x5E
     LTO_9 = 0x60
 
