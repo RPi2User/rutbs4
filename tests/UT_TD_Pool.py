@@ -5,6 +5,7 @@ from typing import List
 
 # Module imports
 from backend.TapeDrive import TapeDrive
+from tests.fixtures import FakeTapeDrive
 from backend.TD_Pool import TD_Pool
 
 
@@ -86,7 +87,7 @@ class UT_TD_Pool(unittest.TestCase):
 
     def test_C_gatherDrives(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pool: TD_Pool = TD_Pool(self._host(tmp), "/dev", drive_override=True)
+            pool: TD_Pool = TD_Pool(self._host(tmp), "/dev", FakeTapeDrive)
             drives = pool.gatherDrives()
 
             self.assertEqual(len(drives), 5)
@@ -97,7 +98,7 @@ class UT_TD_Pool(unittest.TestCase):
             self.assertEqual(a.vendor, "IBM")
 
             # the same drive reached over its second cable has the same id: Job runs one command at a time on it
-            other: TapeDrive = TapeDrive("/dev/nst1", "/dev/sg2", drive_override=True, wwid=a.wwid)
+            other: TapeDrive = FakeTapeDrive("/dev/nst1", "/dev/sg2", wwid=a.wwid)
             self.assertEqual(other.id, a.id)
             self.assertEqual(a._asdict()["environment"]["paths"][1], {"path": "/dev/nst1", "generic_path": "/dev/sg2"})
         print("C_GATHER")
@@ -109,7 +110,7 @@ class UT_TD_Pool(unittest.TestCase):
             self.assertEqual(TapeDrive.sysfsRead("/dev/nst4", "wwid", os.path.join(root, "scsi_tape")), "")      # kernel says nothing
             self.assertEqual(TapeDrive.sysfsRead("", "wwid", os.path.join(root, "scsi_tape")), "")
 
-            plain: TapeDrive = TapeDrive("/tmp/faketape", "", drive_override=True)   # no sg device: the path identifies it
+            plain: TapeDrive = FakeTapeDrive("/tmp/faketape", "")   # no sg device: the path identifies it
             self.assertEqual(plain.id, "/tmp/faketape")
         print("D_OWN_WWID")
 

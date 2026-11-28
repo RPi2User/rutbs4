@@ -16,10 +16,11 @@ from backend.Command import Command
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive, TD_State
+from tests.fixtures import FakeTapeDrive
 from backend.WriteJob import WriteJob
 
 
-class FakeTape(TapeDrive):
+class FakeTape(FakeTapeDrive):
 
     """
     A tape as a directory: every tape file is a file `<n>`, in the order it was queued since the last rewind. The
@@ -27,7 +28,7 @@ class FakeTape(TapeDrive):
     """
 
     def __init__(self, directory: str) -> None:
-        super().__init__(os.path.join(directory, "x"), "", drive_override=True, wwid="fake")     # one id for all paths
+        super().__init__(os.path.join(directory, "x"), "", wwid="fake")     # one id for all paths
         self.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
         self.rewindCommand = Command("true")
         self.directory: str = directory
@@ -109,7 +110,7 @@ class UT_ReadJob(unittest.TestCase):
     def _fakeDrive(self):
         from backend.Tape import Tape
         from backend.TapeDrive import TapeDrive
-        td: TapeDrive = TapeDrive("/dev/null", "", drive_override=True)
+        td: TapeDrive = FakeTapeDrive("/dev/null", "")
         td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
         return td
 

@@ -32,10 +32,10 @@ class TD_Pool:
 
     SYSFS: str = "/sys/class"       # with scsi_tape and, optional, scsi_generic below
 
-    def __init__(self, sysfs: str = SYSFS, dev: str = "/dev", drive_override: bool = False):
+    def __init__(self, sysfs: str = SYSFS, dev: str = "/dev", driveClass: type[TapeDrive] = TapeDrive):
         self.sysfs: str = sysfs
         self.dev: str = dev
-        self.drive_override: bool = drive_override  # no SCSI commands at all, for tests
+        self.driveClass: type[TapeDrive] = driveClass       # the tests make fakes
         self.drives: List[TapeDrive] = []
         self.messages: List[str] = []
 
@@ -111,8 +111,7 @@ class TD_Pool:
         self.drives = []
         for info in self.scan():
             first = info["paths"][0]
-            drive: TapeDrive = TapeDrive(path=first[0], generic_path=first[1], drive_override=self.drive_override,
-                                         paths=info["paths"], wwid=info["wwid"])
+            drive: TapeDrive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"])
             drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
             drive.model = drive.model or info["model"]
             self.drives.append(drive)

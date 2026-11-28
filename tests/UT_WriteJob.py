@@ -11,6 +11,7 @@ from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TableOfContent import TableOfContent
 from backend.TapeDrive import TapeDrive
+from tests.fixtures import FakeTapeDrive
 from backend.WriteJob import WriteJob
 
 
@@ -47,7 +48,7 @@ class UT_WriteJob(unittest.TestCase):
         Job.limit = Job.DEFAULT_THREADLIMIT
 
     def _drive(self, tmp: str, tape: Tape | None = None) -> TapeDrive:
-        td: TapeDrive = TapeDrive(os.path.join(tmp, "fake.bin"), "", drive_override=True)
+        td: TapeDrive = FakeTapeDrive(os.path.join(tmp, "fake.bin"), "")
         open(td.path, "wb").close()
         td.tapeOverride(tape or Tape(TapeType.of(E_TapeType.LTO_8)))
         log: str = os.path.join(tmp, "log")

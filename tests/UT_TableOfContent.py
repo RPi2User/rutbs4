@@ -11,6 +11,7 @@ from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State, TOC_Wr
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
+from tests.fixtures import FakeTapeDrive
 from backend.Version import Version
 
 
@@ -44,7 +45,7 @@ class UT_TableOfContent(unittest.TestCase):
     def _drive(self, tmp: str) -> TapeDrive:
         tape_path: str = os.path.join(tmp, "faketape.bin")
         open(tape_path, "wb").close()
-        td: TapeDrive = TapeDrive(path=tape_path, generic_path="", drive_override=True)
+        td: TapeDrive = FakeTapeDrive(path=tape_path, generic_path="")
         td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
         return td
 

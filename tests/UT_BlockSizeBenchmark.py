@@ -9,6 +9,7 @@ from backend.Job import Job
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
+from tests.fixtures import FakeTapeDrive
 
 KiB: int = 1024
 MiB: int = 1024 * 1024
@@ -45,7 +46,7 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
         Job.limit = Job.DEFAULT_THREADLIMIT
 
     def _drive(self, tmp: str, tape: Tape | None = None) -> TapeDrive:
-        td: TapeDrive = TapeDrive(os.path.join(tmp, "fake.bin"), "", drive_override=True)
+        td: TapeDrive = FakeTapeDrive(os.path.join(tmp, "fake.bin"), "")
         open(td.path, "wb").close()
         td.tapeOverride(tape or Tape(TapeType.of(E_TapeType.LTO_3)))
         td.rewindCommand = Command("sh -c 'echo rewind >> " + os.path.join(tmp, "log") + "'")

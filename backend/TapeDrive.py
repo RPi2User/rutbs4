@@ -90,17 +90,10 @@ class TapeDrive:
     The two paths of a drive with two cables are in `paths`, the first one is used (see TD_Pool).
     `id` is the key the Job uses, one step at a time runs per id.
 
-    Without SCSI tooling or hardware: `drive_override=True`, then set `rewindCommand` /
-    `ejectCommand` (their command line is used for every step) and call `tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))`.
-    `path` may then be a regular file, it has to exist. A regular file is truncated by every `Write()`, so only one
-    tape file fits.
+    A drive that cannot tell what tape it holds can be told: `tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))`.
 
-        >>> open("/tmp/fake", "ab").close()
-        >>> td = TapeDrive("/tmp/fake", "", drive_override=True)
-        >>> td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8))); td.rewindCommand = Command("true")
-        >>> step = td.Rewind()
-        >>> step = td.Write("/tmp/some_file", dependsOn=step)
-        >>> Job.Wait([step])
+    Without hardware only the tests go (`FakeTapeDrive` in `tests/fixtures.py`): a regular file as device, rewind and eject
+    are commands, nobody is asked.
     """
 
     # System parameters (public)
@@ -111,11 +104,7 @@ class TapeDrive:
     wwid: str = ""                  # kernel's id of the logical unit, the same on every path of one drive
     paths: List[Tuple[str, str]]    # all (nst, sg) device pairs of this drive, the first one is used
 
-    rewindCommand: Command = None
-    ejectCommand: Command = None
-
     # Internal variables, do not edit!
-    drive_override: bool = False
     tape: Tape                      # per instance, see __init__
     tape_override: bool = False
     path: str = ""
@@ -141,21 +130,19 @@ class TapeDrive:
         except OSError:
             return ""
 
-    def __init__(self, path: str, generic_path: str, drive_override: bool = False, blocksize: str = "128K",
+    def __init__(self, path: str, generic_path: str, blocksize: str = "128K",
                  paths: List[Tuple[str, str]] | None = None, wwid: str = ""):
         self.path = path
         self.generic_path = generic_path
         self.paths = paths or [(path, generic_path)]
         self.wwid = wwid or self.sysfsRead(path, "wwid")
         self.tape = Tape()
-        self.drive_override = drive_override
         self.blocksize = blocksize
         self.entries: List[Tuple[TD_State, str]] = []   # (step, Job entry id), in the order added
         self._taken: set = set()                        # entries whose result is already taken over
         self._state: TD_State = TD_State.IDLE
-        if not drive_override:
-            self.refreshDrive()
-            self.refreshTape()
+        self.refreshDrive()
+        self.refreshTape()
 
     @property
     def id(self) -> str:
@@ -174,11 +161,11 @@ class TapeDrive:
     # === THE FOUR STEPS ======================================================
 
     def Rewind(self, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None) -> str:
-        cmd: Command = self._like(self.rewindCommand) or self._ioctl("rewind")
+        cmd: Command = self._ioctl("rewind")
         return self._queue(TD_State.REWIND, cmd, runlist, dependsOn, always, prepare)
 
     def Eject(self, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None) -> str:
-        cmd: Command = self._like(self.ejectCommand) or self._ioctl("eject")
+        cmd: Command = self._ioctl("eject")
         return self._queue(TD_State.EJECT, cmd, runlist, dependsOn, always, prepare)
 
     def _ioctl(self, operation: str) -> Command:
@@ -239,11 +226,6 @@ class TapeDrive:
         return TapeDrive.READ_BLOCK
 
     # === STATE ===============================================================
-
-    @staticmethod
-    def _like(template: Command | None) -> Command | None:
-        """An override is a template: every step needs its own Command, Job refuses the same object twice."""
-        return None if template is None else Command(template.cmd, template.filesize, template.raw, dict(template.env))
 
     def _queue(self, step: TD_State, cmd: Command, runlist: str, dependsOn: str, always: bool, prepare) -> str:
         entry: str = Job.Add(cmd, tape=self.id, dependsOn=dependsOn, runlist=runlist, always=always, prepare=prepare)
@@ -347,7 +329,7 @@ class TapeDrive:
         What tape is in the drive (MTIOCGET). `UNKNOWN` if the drive does not tell (it is busy, or it is no real
         drive), `NO_TAPE` if the driver says so. An unknown density is a tape of an unknown LTO version.
         """
-        if self.tape_override or self.drive_override:
+        if self.tape_override:
             return
         status: dict | None = self._ask(lambda: TapeIoctl.status(self.path))
         if status is None:              # keep what is known
@@ -380,16 +362,6 @@ class TapeDrive:
     # === SYSTEM ==============================================================
 
     def _asdict(self) -> dict:
-        override: dict = {
-            "active": self.drive_override
-        }
-
-        if self.rewindCommand is not None:
-            override.update({"rewindCommand": self.rewindCommand._asdict()})
-
-        if self.ejectCommand is not None:
-            override.update({"ejectCommand" : self.ejectCommand._asdict()})
-
         data = {
             "environment": {
                 "path": self.path,
@@ -400,7 +372,7 @@ class TapeDrive:
                 "vendor": self.vendor,
                 "model": self.model,
                 "serial": self.serial },
-            "override": override,
+            "tape_override": self.tape_override,
             "state": self.state.name,
             "error": self.error,
             "blocksize": self.blocksize,

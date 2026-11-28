@@ -14,6 +14,7 @@ from backend.Job import EntryState, Job
 from backend.Tape import Tape, E_Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive, TD_State
+from tests.fixtures import FakeTapeDrive
 
 
 class UT_TapeDrive(unittest.TestCase):
@@ -32,7 +33,7 @@ class UT_TapeDrive(unittest.TestCase):
         - J: a drive that hangs or is busy
         - K: what goes into the ioctls
     Depdencies:
-    - none (no drive is asked: drive_override, fake ioctls)
+    - none (no drive is asked: FakeTapeDrive, fake ioctls)
     """
 
     def setUp(self) -> None:
@@ -43,13 +44,13 @@ class UT_TapeDrive(unittest.TestCase):
         Job.Flush()
 
     def _drive(self, tmp: str) -> TapeDrive:
-        td: TapeDrive = TapeDrive(os.path.join(tmp, "fake.bin"), "/dev/sg99", drive_override=True)
+        td: TapeDrive = FakeTapeDrive(os.path.join(tmp, "fake.bin"), "/dev/sg99")
         open(td.path, "wb").close()
         td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
         return td
 
     def test_A_commands(self) -> None:
-        td: TapeDrive = TapeDrive("/dev/nst0", "/dev/sg12", drive_override=True, blocksize="384K")
+        td: TapeDrive = FakeTapeDrive("/dev/nst0", "/dev/sg12", blocksize="384K")
         td.Rewind(); td.Eject(); td.Write("/in/some file", 11); td.Read("/out/x", 11)
         td.Read("/out/toc", count=4096)
         commands: list = [Job.Get(e).command.cmd for _, e in td.entries]
@@ -70,7 +71,7 @@ class UT_TapeDrive(unittest.TestCase):
     def test_AB_neverCreatesTheDevice(self) -> None:
         """The drive is gone: dd must fail and not make a regular file of its name"""
         with tempfile.TemporaryDirectory() as tmp:
-            td: TapeDrive = TapeDrive(os.path.join(tmp, "nst_gone"), "", drive_override=True)
+            td: TapeDrive = FakeTapeDrive(os.path.join(tmp, "nst_gone"), "")
             td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_8)))
             entries: list = [td.Write("/etc/hostname"), td.WriteRandom(1 << 20, 1 << 17)]
             self.assertTrue(Job.Wait(entries, 20))

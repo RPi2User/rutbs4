@@ -6,10 +6,6 @@ asked for; with --encryption none there is no passphrase and the TOC is plain. T
 
 Example (real LTO drive, the first drive found):
     TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder --spool /stornvme
-
-Example (no SCSI tooling / no hardware, a regular file as tape):
-    TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder --spool /mnt/data \\
-        --tape /tmp/faketape.bin --rewind-cmd true --eject-cmd true
 """
 
 import argparse
@@ -18,12 +14,8 @@ import os
 import sys
 
 from backend.Checksum import ChecksumType
-from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.Job import Job
-from backend.Tape import Tape
-from backend.TapeType import E_TapeType, TapeType
-from backend.TapeDrive import TapeDrive
 from backend.TD_Pool import TD_Pool
 from backend.WriteJob import WriteJob
 
@@ -52,10 +44,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--encryption", choices=sorted(ENCRYPTION_MAP), default="aes256cbc")
     parser.add_argument("--threads", type=int, default=4, help="Thread limit of the Job queue")
     parser.add_argument("--eject", action="store_true", help="Eject the tape after a successful write (off by default)")
-    parser.add_argument("--tape", default="", help="A regular file instead of the first drive found, for local testing")
-    parser.add_argument("--rewind-cmd", default="", help="Rewind command of the fake tape")
-    parser.add_argument("--eject-cmd", default="", help="Eject command of the fake tape")
-    parser.add_argument("--lto-version", default="8", help="LTO version of the fake tape")
     return parser.parse_args()
 
 
@@ -66,21 +54,14 @@ def main() -> int:
     passphrase = "" if unencrypted else os.environ.get("TBKD_PASSPHRASE") or getpass.getpass("Passphrase for this tape: ")
     Job.limit = args.threads
 
-    if args.tape:
-        open(args.tape, "ab").close()      # Write() never creates its target
-        td = TapeDrive(args.tape, "", drive_override=True)
-        td.tapeOverride(Tape(TapeType.of(E_TapeType["LTO_" + args.lto_version])))
-        td.rewindCommand = Command(args.rewind_cmd or "true")
-        td.ejectCommand = Command(args.eject_cmd or "true")
-    else:
-        pool = TD_Pool()
-        drives = pool.gatherDrives()
-        for message in pool.messages:
-            print(message, file=sys.stderr)
-        if not drives:
-            print("[ERROR] No tape drive found", file=sys.stderr)
-            return 1
-        td = drives[0]
+    pool = TD_Pool()
+    drives = pool.gatherDrives()
+    for message in pool.messages:
+        print(message, file=sys.stderr)
+    if not drives:
+        print("[ERROR] No tape drive found", file=sys.stderr)
+        return 1
+    td = drives[0]
 
     try:
         job = WriteJob(args.dir, td, passphrase, args.spool, tocDir=args.toc_dir,

@@ -13,6 +13,7 @@ from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
 from tests import fixtures
+from tests.fixtures import FakeTapeDrive
 
 class UT_File(unittest.TestCase):
 
@@ -36,7 +37,7 @@ class UT_File(unittest.TestCase):
     def _tape(self, tmp: str) -> TapeDrive:
         path: str = os.path.join(tmp, "faketape.bin")
         open(path, "wb").close()
-        td: TapeDrive = TapeDrive(path=path, generic_path="", drive_override=True)
+        td: TapeDrive = FakeTapeDrive(path=path, generic_path="")
         td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
         return td
 

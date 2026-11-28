@@ -222,7 +222,7 @@ id (pass it as `dependsOn`): `Rewind()` and `Eject()` (through the `st` driver, 
 next tape file); `WriteRandom(size, blocksize)` writes test data for the block size benchmark. There is no `mt` and no sg3_utils.
 The long comment at the top of the file explains the SCSI commands and is worth reading.
 
-- `TapeDrive(path, generic_path, drive_override=False, blocksize="128K", paths=None, wwid="")` —
+- `TapeDrive(path, generic_path, blocksize="128K", paths=None, wwid="")` —
   `path` is the non-rewinding device (`/dev/nst0`), `generic_path` the SCSI generic device
   (`/dev/sg0`), information only, nothing opens it. The constructor asks vendor / model (sysfs), the serial and the tape (ioctls).
   `wwid` is the id the kernel gives the logical unit (read from sysfs if not given), `paths` all
@@ -234,9 +234,9 @@ The long comment at the top of the file explains the SCSI commands and is worth 
 - `refreshTape()` asks again what tape is in the drive (`MTIOCGET`), the jobs do it before they start. If nobody answers (the drive is
   busy, hung, or no tape drive) what is known is kept and a tape is `E_Tape.UNKNOWN`; that is no reason to refuse a job.
 - `TapeDrive.blockBytes("256K")` validates a block size, it may come from the clear text header of a tape.
-- Without SCSI tooling or hardware: `drive_override=True`, set `rewindCommand` / `ejectCommand`
-  (their command line is the template for every step) and call `tapeOverride(Tape(...))`. `path`
-  may then be a regular file.
+- `tapeOverride(Tape(...))` tells a drive that cannot say what tape it holds. Without hardware only the tests go:
+  `FakeTapeDrive` (`tests/fixtures.py`) asks nobody, `path` is a regular file, `rewindCommand` / `ejectCommand`
+  (their command line is the template for every step) replace the ioctls.
 
 Notes:
 - **`Read()` must not use `dd iflag=fullblock`** and **nothing may read at the end of the data.**
@@ -301,7 +301,7 @@ Finds the tape drives, from the list of the `nst` devices (`/sys/class/scsi_tape
 shows up as two `nst` devices and is ONE drive: devices are grouped by the `wwid` the kernel publishes, not by the
 serial number. The `sg` device, the `wwid`, vendor and model are optional: without an `sg` driver the drives are still found.
 
-- `TD_Pool(sysfs=..., dev="/dev", drive_override=False)`.
+- `TD_Pool(sysfs=..., dev="/dev", driveClass=TapeDrive)`, the tests hand in `FakeTapeDrive`.
 - `scan()` reads sysfs only (no SCSI command) and returns one dict per drive: `wwid`,
   `vendor`, `model`, `paths` (`[(nst, sg), ...]`, sorted by nst number, `sg` is `""` if there is none).
 - `gatherDrives()` returns one `TapeDrive` per drive (it queries the drive) and keeps them
@@ -409,18 +409,15 @@ the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for.
 
 ```
 TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /stornvme
-TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /mnt/data \
-        --tape /tmp/faketape.bin --rewind-cmd true --eject-cmd true
 ```
 
 Options: `--checksum`, `--encryption`, `--threads` (default 4), `--toc-dir`, `--eject` (off by
-default), and for a regular file as tape `--tape`, `--rewind-cmd`, `--eject-cmd`, `--lto-version`.
+default). It always takes the first drive found.
 
 ### benchmark_tape.py
 
 Command line wrapper around one `BlockSizeBenchmark`; prints the table and the pick. **Overwrites the
-tape from its begin**, never ejects. `--seconds`, `--size`, `--blocksizes 256,384`, and for a regular
-file as tape `--tape`, `--rewind-cmd`, `--lto-version`.
+tape from its begin**, never ejects. `--seconds`, `--size`, `--blocksizes 256,384`. It always takes the first drive found.
 
 ### read_tape_to_folder.py
 

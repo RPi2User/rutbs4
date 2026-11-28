@@ -15,6 +15,7 @@ from backend.Spool import Spool
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
+from tests.fixtures import FakeTapeDrive
 
 
 class UT_Folder(unittest.TestCase):
@@ -24,7 +25,7 @@ class UT_Folder(unittest.TestCase):
         - AA-AC: File collection, own Key/IV and Command per File, odd file names
         - AD:    Sub directories are scanned, tape order = sorted relative paths, ids start at 1
         - AE:    Encrypted Files go to the spool, named after the tape file number
-        - B:     Single File end-to-end via Job against a drive_override TapeDrive
+        - B:     Single File end-to-end via Job against a FakeTapeDrive
         - C:     Job-chain structure for checksum -> encrypt -> write, and NONE/NONE
         - D:     A failing File aborts the rest of the write
     Depdencies:
@@ -45,7 +46,7 @@ class UT_Folder(unittest.TestCase):
     def _fakeTape(self, tmp: str) -> TapeDrive:
         tape_path: str = os.path.join(tmp, "faketape.bin")
         open(tape_path, "wb").close()
-        td: TapeDrive = TapeDrive(path=tape_path, generic_path="", drive_override=True)
+        td: TapeDrive = FakeTapeDrive(path=tape_path, generic_path="")
         td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))  # LTO-3, no write protect
         return td
 

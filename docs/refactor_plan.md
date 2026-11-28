@@ -38,8 +38,8 @@ Decided 2026-11-26/28. One commit per step, the tests run after every step.
 | 1 | Tests → `tests/`, runtime fixtures, exit code | done (`c545f21`, `729d219`) |
 | 2 | Archive REST into `rest/` (with `UT_Host.py`) | done (`ce0a22d`) |
 | 3 | Rename rutbs → tbkd (`Version.NAME`, TOC format, CM, env vars, paths, docs, tests) | done |
-| 4 | `TapeType` | done |
-| 5 | Overrides into the tests, `tapeOverride()` stays | open |
+| 4 | `TapeType` | done (`571e41c`) |
+| 5 | Overrides into the tests (`FakeTapeDrive` in `tests/fixtures.py`), `tapeOverride()` stays; the scripts lose `--tape`, `--rewind-cmd`, `--eject-cmd`, `--lto-version` | done |
 | 6 | `Key` via `secrets` | open |
 | 7 | `_asdict()`/`__str__()` rule: `Spool` crash, no envelopes (`{"FILE": …}`, `{"Entry": …}`), static `_asdict()` for `Job`, `Version`, `JobScheduler`, snake_case | open |
 | 8 | Small things: tuple values of `ChecksumState`/`E_State`, `Checksum.setType` bug, dead code in `Tape`, `File.append()`, `classDiagram.md` | open |
