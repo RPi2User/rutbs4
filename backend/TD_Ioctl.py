@@ -36,7 +36,7 @@ when it is taken out, `04/01` for the 9 s of loading after it is put in again.
 The device is opened with O_NONBLOCK: a normal open waits 2 minutes for a tape if there is none (`dd` does, too).
 So a rewind answers at once and is the way to ask the drive whether it can take an order.
 
-TOOD: mt-st does block until ejecting / rewinding is complete. Why does mt-st "know" that rewind/eject is complete?
+TODO: mt-st does block until ejecting / rewinding is complete. Why does mt-st "know" that rewind/eject is complete?
 
 A rewind also switches the drive to variable block mode (MTSETBLK 0): then every write of `dd` is one block on the tape
 and the last block of a file may be shorter. In a fixed mode (`mt setblk 512`, `/etc/stinit.def`, another program) the
