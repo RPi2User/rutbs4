@@ -19,12 +19,12 @@ class TD_State(Enum):
     EJECT = 3
     WRITE = 4
     READ = 5
+    LOAD = 6        # a cartridge is loaded
     ERROR = -1      # the last finished order failed
     NO_TAPE = -2    # the last rewind / eject found no tape
     BUSY = -3       # the last rewind / eject found the device opened by somebody else
     NOT_READY = -4  # the last rewind found the drive loading or unloading a tape
     UNLOADED = -5   # the last rewind found a cartridge in the drive that is not loaded
-    LOAD = 6        # a cartridge is loaded
 
 class TapeDrive:
 
