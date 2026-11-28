@@ -11,6 +11,7 @@ import unittest
 # Module imports
 import backend.TD_Ioctl
 from backend.TD_Ioctl import TD_Ioctl, TD_Error
+from backend.CallCommand import CallCommand
 from backend.Command import Command
 from backend.Job import EntryState, Job
 from backend.Tape import Tape, E_Tape
@@ -57,9 +58,8 @@ class UT_TapeDrive(unittest.TestCase):
         td.Read("/out/toc", count=4096)
         commands: list = [Job.Get(e).command.cmd for _, e in td.entries]
 
-        ioctl: str = "'" + sys.executable + "' '" + backend.TD_Ioctl.__file__ + "' "
-        self.assertEqual(commands[0], ioctl + "rewind '/dev/nst0'")
-        self.assertEqual(commands[1], ioctl + "eject '/dev/nst0'")
+        self.assertEqual(commands[0], "TD_Ioctl.rewind('/dev/nst0')")
+        self.assertEqual(commands[1], "TD_Ioctl.eject('/dev/nst0')")
         self.assertEqual(commands[2], "dd if='/in/some file' of='/dev/nst0' iflag=fullblock conv=nocreat status=none bs=384K")
         self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=256K")                # no fullblock, see TapeDrive
         self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=256K count=4096")
@@ -159,6 +159,30 @@ class UT_TapeDrive(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(TapeDrive._failure(TD_State.WRITE, TD_Ioctl.BUSY), TD_State.ERROR)
         print("G_REWIND_ANSWERS")
+
+    def test_GB_rewindIsACall(self) -> None:
+        "Rewind and eject are calls of TD_Ioctl in the queue, what the driver refuses is the state of the drive"
+        real = (TD_Ioctl.rewind, TD_Ioctl.eject)
+        called: list = []
+        try:
+            TD_Ioctl.rewind = lambda device: called.append(("rewind", device))             # type: ignore
+            def refuse(device):
+                raise TD_Error(TD_Ioctl.NO_MEDIUM, "eject " + device + ": ENOMEDIUM")
+            TD_Ioctl.eject = refuse                                                         # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
+            entry: str = td.Rewind()
+            self.assertIsInstance(Job.Get(entry).command, CallCommand)
+            self.assertTrue(Job.Wait([entry], 10))
+            self.assertEqual((called, td.state, td.tape.begin_of_tape), ([("rewind", "/dev/null")], TD_State.IDLE, True))
+
+            entry = td.Eject()
+            self.assertTrue(Job.Wait([entry], 10))
+            self.assertEqual((td.state, td.tape.state), (TD_State.NO_TAPE, E_Tape.NO_TAPE))
+            self.assertEqual(Job.Get(entry).command.stderr, ["eject /dev/null: ENOMEDIUM"])
+        finally:
+            TD_Ioctl.rewind, TD_Ioctl.eject = real
+        print("GB_REWIND_IS_A_CALL")
 
     def test_H_ioctlHelper(self) -> None:
         import errno

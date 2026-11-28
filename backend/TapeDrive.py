@@ -6,10 +6,10 @@ import threading
 from typing import List, Tuple
 from enum import Enum
 
+from backend.CallCommand import CallCommand
 from backend.Command import Command
 from backend.Job import EntryState, Job
 
-import backend.TD_Ioctl
 from backend.TD_Ioctl import TD_Ioctl
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Tape import Tape, E_Tape
@@ -170,7 +170,7 @@ class TapeDrive:
         return self._queue(TD_State.EJECT, cmd, runlist, dependsOn, always, prepare)
 
     def _ioctl(self, operation: str) -> Command:
-        return Command(Command.quote(sys.executable) + " " + Command.quote(backend.TD_Ioctl.__file__) + " " + operation + " " + Command.quote(self.path))
+        return CallCommand(getattr(TD_Ioctl, operation), self.path)
 
     def Write(self, source: str, size: int = -1, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None,
               blocksize: str = "") -> str:
