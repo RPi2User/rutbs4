@@ -10,7 +10,9 @@ asked at once, they do not move the tape and never wait for long, see `TapeDrive
 |-----------------------------------|----------------------------------------------------------------------|
 | `rewind(device)`                  | Rewind and variable block mode, returns when the tape is at its begin |
 | `eject(device)`                   | Rewind and unload                                                    |
+| `load(device)`                    | Loads a cartridge that sits in the drive but is unloaded             |
 | `status(device)`                  | MTIOCGET: tape, write protect, begin of tape, density                |
+| `ready(device)`                   | TEST UNIT READY, and the sense of a drive that is not                |
 | `serial(device)`                  | INQUIRY, VPD page 0x80                                               |
 | `readAttributes(device)`          | The cartridge memory, the raw answer                                 |
 | `writeAttributes(device, values)` | The cartridge memory: name, version, label                           |
@@ -21,8 +23,14 @@ Every function raises `TD_Error` (an `OSError`) if the driver refuses. Its `exit
 |-----------------|---------------------------------------------------------------|
 | `NO_MEDIUM` 10  | no tape in the drive (ENOMEDIUM)                              |
 | `BUSY` 11       | somebody else has the device open, e.g. a running dd (EBUSY)  |
-| `NOT_READY` 12  | the drive loads or unloads a tape right now (EIO, and neither ready nor empty) |
+| `NOT_READY` 12  | the drive loads or unloads a tape right now                   |
+| `UNLOADED` 13   | a cartridge is in the drive, but unloaded (after an eject, until it is taken out) |
 | 1               | everything else                                               |
+
+What a drive says is a help, never the truth: `TapeDrive` keeps the state in software. Where a drive says nothing useful
+(`ready()` fails, or answers something unknown) a rewind that is refused with EIO is `NOT_READY`, as it was before.
+Measured on an LTO-3 (IBM ULTRIUM-TD3), TEST UNIT READY after an eject: `04/02` while the cartridge is still in the drive, `3A/00`
+when it is taken out, `04/01` for the 9 s of loading after it is put in again.
 
 The device is opened with O_NONBLOCK: a normal open waits 2 minutes for a tape if there is none (`dd` does, too).
 So a rewind answers at once and is the way to ask the drive whether it can take an order.
@@ -55,6 +63,14 @@ class SG_Header(ctypes.Structure):
                 ("info", ctypes.c_uint)]
 
 
+class SCSI_Refused(OSError):
+    "A SCSI command that the drive, the HBA or the kernel refused; `sense` is what the drive said, if anything."
+
+    def __init__(self, message: str, sense: bytes = b"") -> None:
+        super().__init__(errno.EIO, message)
+        self.sense: bytes = sense
+
+
 class TD_Error(OSError):
     "The driver refused. `exitCode` is the answer of a step, see `TD_Ioctl`."
 
@@ -70,8 +86,9 @@ class TD_Ioctl:
     MTIOCGET: int = 0x80306D02      # _IOR('m', 2, struct mtget)
     MTREW: int = 6
     MTOFFL: int = 7                 # rewind and unload
+    MTLOAD: int = 30
     MTSETBLK: int = 20
-    OPERATIONS: dict = {"rewind": [(MTREW, 1), (MTSETBLK, 0)], "eject": [(MTOFFL, 1)]}      # (operation, count)
+    OPERATIONS: dict = {"rewind": [(MTREW, 1), (MTSETBLK, 0)], "eject": [(MTOFFL, 1)], "load": [(MTLOAD, 1)]}      # (operation, count)
     GMT_BOT: int = 0x40000000
     GMT_WR_PROT: int = 0x04000000
     GMT_ONLINE: int = 0x01000000
@@ -79,6 +96,7 @@ class TD_Ioctl:
     NO_MEDIUM: int = 10
     BUSY: int = 11
     NOT_READY: int = 12
+    UNLOADED: int = 13
 
     # SG_IO, linux/sg.h
     SG_Header = SG_Header
@@ -102,6 +120,10 @@ class TD_Ioctl:
     def eject(device: str) -> None:
         TD_Ioctl._guarded("eject", device, lambda: TD_Ioctl._operate("eject", device))
 
+    @staticmethod
+    def load(device: str) -> None:
+        TD_Ioctl._guarded("load", device, lambda: TD_Ioctl._operate("load", device))
+
 # --- THE QUESTIONS -------------------------------------------------------------------------------
 
     @staticmethod
@@ -111,6 +133,22 @@ class TD_Ioctl:
         SCSI density code of the medium, e.g. 0x44), `blocksize` (0 = variable). EBUSY if the drive works.
         """
         return TD_Ioctl._guarded("status", device, lambda: TD_Ioctl._status(device))
+
+    @staticmethod
+    def ready(device: str) -> dict:
+        """
+        TEST UNIT READY: `{"ready": True}`, or why the drive is not: `{"ready": False, "sense_key": 2, "asc": 0x3A, "ascq": 0}`.
+        TD_Error if the drive does not answer with a sense (a drive may say nothing, do not rely on it).
+        """
+        def ask() -> dict:
+            try:
+                TD_Ioctl._scsi(device, bytes(6), 0, timeoutMs=2000)
+            except SCSI_Refused as e:
+                if len(e.sense) < 14:
+                    raise
+                return {"ready": False, "sense_key": e.sense[2] & 0x0F, "asc": e.sense[12], "ascq": e.sense[13]}
+            return {"ready": True}
+        return TD_Ioctl._guarded("ready", device, ask)
 
     @staticmethod
     def serial(device: str) -> str:
@@ -156,8 +194,8 @@ class TD_Ioctl:
             return work()
         except OSError as e:
             code: int = TD_Ioctl.exitCode(e.errno or 0)
-            if operation == "rewind" and e.errno == errno.EIO and TD_Ioctl._notReady(device):
-                code = TD_Ioctl.NOT_READY
+            if operation == "rewind" and e.errno == errno.EIO:
+                code = TD_Ioctl._whyNotReady(device) or code
             raise TD_Error(code, operation + " " + device + ": " + errno.errorcode.get(e.errno or 0, "") + " " + str(e.strerror or e)) from e
         except ValueError as e:
             raise TD_Error(1, operation + " " + device + ": " + str(e)) from e
@@ -194,13 +232,30 @@ class TD_Ioctl:
         }
 
     @staticmethod
-    def _notReady(device: str) -> bool:
-        """The driver answers neither "ready" nor "no tape": the drive loads or unloads (measured: 10 s and 6 s on an LTO-3)."""
+    def _whyNotReady(device: str) -> int:
+        """
+        The exit code for a rewind that was refused with EIO, 0 if it is an ordinary error. The sense of the drive decides if it has
+        one we know. If it says nothing, the driver answers neither "ready" nor "no tape" while the drive loads or unloads (measured:
+        10 s and 6 s on an LTO-3): that is `NOT_READY`.
+        """
         try:
-            answer: dict = TD_Ioctl._status(device)
+            answer: dict = TD_Ioctl.ready(device)
         except OSError:
-            return False
-        return not answer["online"] and not answer["noTape"]
+            answer = {}
+        if answer.get("sense_key") == 2:
+            if answer["asc"] == 0x3A:
+                return TD_Ioctl.NO_MEDIUM
+            if (answer["asc"], answer["ascq"]) == (0x04, 0x02):
+                return TD_Ioctl.UNLOADED
+            if answer["asc"] == 0x04:
+                return TD_Ioctl.NOT_READY
+        if answer.get("ready"):
+            return 0
+        try:
+            status: dict = TD_Ioctl._status(device)
+        except OSError:
+            return 0
+        return TD_Ioctl.NOT_READY if not status["online"] and not status["noTape"] else 0
 
     @staticmethod
     def _scsi(device: str, cdb: bytes, size: int = 0, data: bytes = b"", timeoutMs: int = TIMEOUT_MS) -> bytes:
@@ -221,7 +276,8 @@ class TD_Ioctl:
         finally:
             os.close(fd)
         if header.status or header.host_status or header.driver_status & 0x0F:
-            raise OSError(errno.EIO, "SCSI command 0x%02x refused: status 0x%02x, host 0x%02x, driver 0x%02x, sense %s" %
-                          (cdb[0], header.status, header.host_status, header.driver_status, sense.raw[:header.sb_len_wr].hex()))
+            raise SCSI_Refused("SCSI command 0x%02x refused: status 0x%02x, host 0x%02x, driver 0x%02x, sense %s" %
+                               (cdb[0], header.status, header.host_status, header.driver_status, sense.raw[:header.sb_len_wr].hex()),
+                               sense.raw[:header.sb_len_wr])
         return buffer.raw[:size - header.resid] if size else b""
 

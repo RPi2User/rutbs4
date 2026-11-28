@@ -10,7 +10,7 @@ import unittest
 
 # Module imports
 import backend.TD_Ioctl
-from backend.TD_Ioctl import TD_Ioctl, TD_Error
+from backend.TD_Ioctl import SCSI_Refused, TD_Ioctl, TD_Error
 from backend.CallCommand import CallCommand
 from backend.Command import Command
 from backend.Job import EntryState, Job
@@ -184,6 +184,50 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl.rewind, TD_Ioctl.eject = real
         print("GB_REWIND_IS_A_CALL")
 
+    @staticmethod
+    def _sense(key: int, asc: int, ascq: int) -> bytes:
+        "Fixed format sense data, as the LTO-3 sent it (18 bytes and the vendor's padding)"
+        return bytes([0x70, 0, key, 0, 0, 0, 0, 0x58, 0, 0, 0, 0, asc, ascq, 0x30, 0, 0x10, 0x12]) + bytes(8)
+
+    def test_GC_senseOfAnEmptyDrive(self) -> None:
+        "What TEST UNIT READY says (measured on an LTO-3) tells a drive without a cartridge from one that loads, and the rewind answers it"
+        import errno
+        real = (TD_Ioctl._scsi, TD_Ioctl._operate, TD_Ioctl._status)
+        try:
+            def refused(sense: bytes):
+                def scsi(device, cdb, size=0, data=b"", timeoutMs=0):
+                    raise SCSI_Refused("SCSI command 0x00 refused: status 0x02, host 0x00, driver 0x08, sense " + sense.hex(), sense)
+                return scsi
+            def eio(operation, device):
+                raise OSError(errno.EIO, "Input/output error")
+            TD_Ioctl._operate = eio                                                         # type: ignore
+            TD_Ioctl._status = lambda device: {"online": False, "noTape": False}            # type: ignore
+
+            for (key, asc, ascq), code in (((2, 0x3A, 0), TD_Ioctl.NO_MEDIUM), ((2, 0x04, 0x02), TD_Ioctl.UNLOADED),
+                                           ((2, 0x04, 0x01), TD_Ioctl.NOT_READY), ((2, 0x04, 0x00), TD_Ioctl.NOT_READY),
+                                           ((3, 0x11, 0), TD_Ioctl.NOT_READY)):         # a sense we do not know: the software fallback
+                TD_Ioctl._scsi = refused(self._sense(key, asc, ascq))                       # type: ignore
+                self.assertEqual(TD_Ioctl.ready("/dev/x"), {"ready": False, "sense_key": key, "asc": asc, "ascq": ascq})
+                with self.assertRaises(TD_Error) as e:
+                    TD_Ioctl.rewind("/dev/x")
+                self.assertEqual(e.exception.exitCode, code, (key, asc, ascq))
+
+            TD_Ioctl._scsi = lambda *a, **k: b""                                            # type: ignore
+            self.assertEqual(TD_Ioctl.ready("/dev/x"), {"ready": True})
+            with self.assertRaises(TD_Error) as e:                                          # ready, so EIO is an ordinary error
+                TD_Ioctl.rewind("/dev/x")
+            self.assertEqual(e.exception.exitCode, 1)
+
+            TD_Ioctl._scsi = refused(b"")                                                   # the drive says nothing
+            with self.assertRaises(TD_Error):
+                TD_Ioctl.ready("/dev/x")
+            with self.assertRaises(TD_Error) as e:
+                TD_Ioctl.rewind("/dev/x")
+            self.assertEqual(e.exception.exitCode, TD_Ioctl.NOT_READY)                      # as before: neither ready nor empty
+        finally:
+            TD_Ioctl._scsi, TD_Ioctl._operate, TD_Ioctl._status = real
+        print("GC_SENSE")
+
     def test_H_ioctlHelper(self) -> None:
         import errno
         self.assertEqual([TD_Ioctl.exitCode(n) for n in (errno.ENOMEDIUM, errno.EBUSY, errno.EIO)], [10, 11, 1])
@@ -192,20 +236,24 @@ class UT_TapeDrive(unittest.TestCase):
             open(plain, "wb").close()
             # a rewind also switches to variable block mode, after the rewind; an eject does not
             real = fcntl.ioctl
-            realStatus = TD_Ioctl._status
+            realStatus, realReady = TD_Ioctl._status, TD_Ioctl.ready
             calls: list = []
             try:
                 fcntl.ioctl = lambda fd, request, data: calls.append((request, data))      # type: ignore
                 TD_Ioctl.rewind(plain)
                 TD_Ioctl.eject(plain)
-                self.assertEqual(calls, [(TD_Ioctl.MTIOCTOP, struct.pack("hi", op, count)) for op, count in ((6, 1), (20, 0), (7, 1))])
+                TD_Ioctl.load(plain)
+                self.assertEqual(calls, [(TD_Ioctl.MTIOCTOP, struct.pack("hi", op, count)) for op, count in ((6, 1), (20, 0), (7, 1), (30, 1))])
 
                 def refusing(fd, request, data):        # the drive takes the rewind but not the mode
                     if struct.unpack("hi", data)[0] == TD_Ioctl.MTSETBLK:
                         raise OSError(errno.EIO, "refused")
                 fcntl.ioctl = refusing        # type: ignore
 
-                # EIO of a rewind: loading or unloading (neither ready nor empty), or an ordinary error
+                # EIO of a rewind, a drive that says nothing: loading or unloading (neither ready nor empty), or an ordinary error
+                def silent(device):
+                    raise TD_Error(1, "no sense")
+                TD_Ioctl.ready = silent                                                         # type: ignore
                 for online, noTape, code in ((False, False, TD_Ioctl.NOT_READY), (True, False, 1), (False, True, 1)):
                     TD_Ioctl._status = lambda device: {"online": online, "noTape": noTape}      # type: ignore
                     with self.assertRaisesRegex(TD_Error, "rewind .*EIO") as refused:
@@ -220,7 +268,7 @@ class UT_TapeDrive(unittest.TestCase):
                 self.assertEqual(refused.exception.exitCode, TD_Ioctl.BUSY)
             finally:
                 fcntl.ioctl = real
-                TD_Ioctl._status = realStatus
+                TD_Ioctl._status, TD_Ioctl.ready = realStatus, realReady
         print("H_IOCTL_HELPER")
 
     def test_I_whatIsInTheDrive(self) -> None:
