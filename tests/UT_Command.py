@@ -6,6 +6,7 @@ from time import sleep, time
 # Module imports
 from backend.Command import Command
 from backend.Job import EntryState, Job
+from tests import fixtures
 
 
 class UT_Command(unittest.TestCase):
@@ -24,9 +25,17 @@ class UT_Command(unittest.TestCase):
     AL_HEXOUT: str = "dd if=/dev/urandom bs=512 count=1 2>/dev/null"
     AN_CLEANUP: str = "echo 0"
     AN_CLEANUP1: str = "echo the quick brown fox jumps over the lazy dog"
-    AO_RAW_NL: str = "cat /mnt/daten/testfiles/rutbs4/cmd/00_0f.txt" 
-    AP_RAW_EXTREME: str = "cat /mnt/daten/testfiles/rutbs4/cmd/00_ff.txt"
-    AR_RAW_ALLERR: str = ">&2 cat /mnt/daten/testfiles/rutbs4/cmd/00_ff.txt"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        "The bytes 00..0f and 00..ff, as files"
+        path: str = fixtures.tempdir(cls)
+        for name, count in (("00_0f", 16), ("00_ff", 256)):
+            with open(os.path.join(path, name + ".bin"), "wb") as f:
+                f.write(bytes(range(count)))
+        cls.AO_RAW_NL = "cat " + os.path.join(path, "00_0f.bin")
+        cls.AP_RAW_EXTREME = "cat " + os.path.join(path, "00_ff.bin")
+        cls.AR_RAW_ALLERR = ">&2 cat " + os.path.join(path, "00_ff.bin")
 
     RUN_MS: int = 60000     # deadline for tests whose runtime does not matter
 
@@ -37,6 +46,7 @@ class UT_Command(unittest.TestCase):
     - ping
     - dd
     - printf
+    - cat
     """
 
     def test_AA_create(self) -> None:

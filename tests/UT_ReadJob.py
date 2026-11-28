@@ -68,11 +68,11 @@ class UT_ReadJob(unittest.TestCase):
         - E: (real drive) write a folder, read it back: files identical, TOCs compared, tape rewound, NOT ejected
         - F: (real drive) a wrong passphrase queues nothing
     Depdencies:
-    - openssl, /mnt/daten as a mount point (spool)
+    - openssl, a mount point for the spool (/dev/shm or RUTBS_TEST_MOUNT)
     - E and F write to the FIRST tape drive from its begin: only with RUTBS_TEST_TAPE=1 (RUTBS_TEST_MOUNT=<mount point>)
     """
 
-    MOUNT: str = os.environ.get("RUTBS_TEST_MOUNT", "/mnt/daten")      # a mount point for the spool and the files
+    MOUNT: str = os.environ.get("RUTBS_TEST_MOUNT", "/dev/shm")      # a mount point for the spool and the files
     PASSPHRASE: str = "passphrase"
 
     def setUp(self) -> None:

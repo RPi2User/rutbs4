@@ -1,4 +1,6 @@
 import os
+import shutil
+import tempfile
 import unittest
 
 # Module imports
@@ -10,19 +12,21 @@ class UT_Spool(unittest.TestCase):
 
     """_summary_
     Tests A:
-        - A:  Mount.of() and Mount.list() find /mnt/daten as a mount
+        - A:  Mount.of() and Mount.list() find the mount
         - B:  Spool is created on the mount, with the expected name and mode, and removed again
         - C:  Only mount points are accepted, a spool is never shared
     Depdencies:
-    - /mnt/daten is a mount (absolute path, like the fixtures)
+    - a mount point: /dev/shm, or RUTBS_TEST_MOUNT=<mount point>
     - findmnt
     """
 
-    MOUNT: str = "/mnt/daten"
+    MOUNT: str = os.environ.get("RUTBS_TEST_MOUNT", "/dev/shm")
 
     def setUp(self) -> None:
         if not os.path.ismount(self.MOUNT):
             self.skipTest(self.MOUNT + " is not a mount")
+        self.directory: str = tempfile.mkdtemp(prefix="tbkd-ut-", dir=self.MOUNT)    # a directory on the mount, not a mount point
+        self.addCleanup(shutil.rmtree, self.directory, True)
 
     def test_A_mountIsRecognised(self) -> None:
         mount: Mount = Mount.of(self.MOUNT)     # type: ignore
@@ -31,14 +35,14 @@ class UT_Spool(unittest.TestCase):
         self.assertGreater(mount.avail, 0)
 
         # a path below the mount belongs to the same mount
-        self.assertEqual(Mount.of(self.MOUNT + "/testfiles").mountpoint, self.MOUNT)    # type: ignore
+        self.assertEqual(Mount.of(self.directory).mountpoint, self.MOUNT)    # type: ignore
         self.assertIsNone(Mount.of(self.MOUNT + "/does/not/exist"))
         self.assertIn(self.MOUNT, [m.mountpoint for m in Mount.list()])
 
     def test_B_createAndRemove(self) -> None:
         spool: Spool = Spool(self.MOUNT, "ut-spool", epoch=1234)
-        self.assertEqual(spool.path, "/mnt/daten/rutbs-spool/1234_ut-spool")
-        self.assertEqual(spool.file(7), "/mnt/daten/rutbs-spool/1234_ut-spool/0007.crypt")
+        self.assertEqual(spool.path, os.path.join(self.MOUNT, "rutbs-spool/1234_ut-spool"))
+        self.assertEqual(spool.file(7), os.path.join(self.MOUNT, "rutbs-spool/1234_ut-spool/0007.crypt"))
 
         try:
             spool.create()
@@ -55,7 +59,7 @@ class UT_Spool(unittest.TestCase):
 
     def test_C_rejects(self) -> None:
         with self.assertRaises(ValueError):
-            Spool(self.MOUNT + "/testfiles", "ut-spool")   # a directory, not a mount point
+            Spool(self.directory, "ut-spool")   # a directory, not a mount point
 
         spool: Spool = Spool(self.MOUNT, "ut-spool-twice", epoch=1)
         try:
@@ -65,7 +69,7 @@ class UT_Spool(unittest.TestCase):
         finally:
             spool.remove()
 
-        spool.path = "/mnt/daten/testfiles"
+        spool.path = self.directory
         with self.assertRaises(ValueError):
             spool.remove()      # refuses to delete anything that is not a spool
 

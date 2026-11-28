@@ -446,26 +446,24 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | File | Covers | Needs |
 |------|--------|-------|
 | `UT_Version.py` | 16 bit version value | — |
-| `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, fixtures `cmd/` |
-| `UT_File.py` | create, touch, remove, append; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | fixtures `file/`, `openssl` |
-| `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | fixtures `cksum/` |
-| `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | fixtures `encryption/` |
+| `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
+| `UT_File.py` | create, touch, remove, append; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
+| `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |
+| `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
 | `UT_Tape.py` | hardware id parsing | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
-| `UT_Spool.py` | `/mnt/daten` is found as mount, spool create / remove, refusals | `findmnt`, `/mnt/daten` as mount |
+| `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
 | `UT_Job.py` | dependencies, failure propagation, priorities, tape order, runlist abort, `waitFor`, scheduler thread, `prepare`, `Failed()` | — |
 | `UT_TapeDrive.py` | the commands of the steps (incl. seeking), derived state, override template, error cleared by the next good step, block sizes, answers of a rewind, the ioctl helper, an unknown tape | — |
 | `UT_BlockSizeBenchmark.py` | the pick rule (incl. the warning and the default), the run list on a fake drive, a failing candidate stops nothing | `openssl`, `dd` |
-| `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file, spool gone); **on the real drive** (`RUTBS_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, `/mnt/daten` (or `RUTBS_TEST_MOUNT`) |
-| `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, both TOCs equivalent, an unreadable file leaves the tape alone | `openssl`, `/mnt/daten` as mount (or `RUTBS_TEST_MOUNT`) |
-| `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, spool, abort | `openssl`, `/mnt/daten` as mount |
+| `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file, spool gone); **on the real drive** (`RUTBS_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
+| `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, both TOCs equivalent, an unreadable file leaves the tape alone | `openssl`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
+| `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, spool, abort | `openssl`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
 | `UT_TableOfContent.py` | header, seal / open round trip, wrong passphrase, TOC directory | `openssl` |
 
-- Fixtures live in `/mnt/daten/testfiles/rutbs4` (absolute path, outside the repository).
-- `UT_File` creates and deletes files in its fixture folder while running; `UT_Encryption` leaves the fixture as it was (it writes `.crypt` / `.restored` next to it and removes them).
+- Fixtures are made at run time in a temporary directory (`tests/fixtures.py`, seeded, so the same bytes every time) and removed after the test class.
 - Verified on 2026-11-18: all fourteen test files pass; `UT_ReadJob` also on the real LTO-8.
-- Verified on 2026-11-22: 165 tests. 16 of `UT_Checksum` and `UT_Encryption` could not be checked, the fixtures `test100.raw` were not at hand
-  (they fail with any other content); 6 skipped (3 need a real drive, `RUTBS_TEST_TAPE=1`, and 3 need flask). The rest passes.
+- Verified on 2026-11-28 (host without a drive): 165 tests, 6 skipped (3 need a real drive, `RUTBS_TEST_TAPE=1`, and 3 need flask).
 - `UT_TableOfContent.G` fails in about one of four runs, since before 2026-11-22: right after the start `/proc/<pid>/io` may not be readable yet,
   and the message about it is part of the text that is compared.
 

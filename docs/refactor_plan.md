@@ -35,7 +35,7 @@ Decided 2026-11-26/28. One commit per step, the tests run after every step.
 | # | Step | State |
 |---|------|-------|
 | 0 | Import crash: duplicate `LTO_7` in `E_LTO_Density` → `LTO_7_M8` | done (`775ebd9`) |
-| 1 | Tests → `tests/`, runtime fixtures, exit code | open |
+| 1 | Tests → `tests/`, runtime fixtures, exit code | done (`c545f21`, fixtures next commit) |
 | 2 | Archive REST into `rest/` | open |
 | 3 | Rename rutbs → tbkd (`Version.NAME`, TOC format, CM, env vars, paths, docs, tests) | open |
 | 4 | `TapeType` | open |

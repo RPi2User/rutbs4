@@ -4,6 +4,7 @@ import unittest
 from backend.Checksum import ChecksumState, ChecksumType
 from backend.File import File, FileState
 from backend.Job import Job
+from tests import fixtures
 
 class UT_Checksum(unittest.TestCase):
 
@@ -14,19 +15,21 @@ class UT_Checksum(unittest.TestCase):
         - D-F: compare to the stored value, match
         - G-I: compare to a spoiled value, mismatch
     Depdencies:
-    - openssl, fixture cksum/test100.raw
+    - openssl; the fixture is made at run time
     """
 
-    MD5: str            = "07f9b8f14c23725624cb0745e24e1f98"
-    MD5_SPOILED: str    = "07f9b8f14c23725624cb0745e24e1___"
-    SHA256: str         = "41057efcb2dd05930ca173d1fcd68ad43c60d5936527e01f8f43c62e184072a0"
-    SHA256_SPOILED: str = "41057efcb2dd05930ca173d1fcd68ad43c60d5936527e01f8f43c62e18407___"
-    SHA512: str         = "bfbce2b251d7c0718f69dfc9693999c5095d23a8e4fed0370673031c563a46deafe02822e22631edcf15fcbbb8861989ed95e3e73d112e3a7f63d828b8aba3f9"
-    SHA512_SPOILED: str = "bfbce2b251d7c0718f69dfc9693999c5095d23a8e4fed0370673031c563a46deafe02822e22631edcf15fcbbb8861989ed95e3e73d112e3a7f63d828b8aba___"
+    SIZE: int = 16 * 1024 * 1024
 
-    PATH: str = "/mnt/daten/testfiles/rutbs4/cksum/test100.raw"
-    CONTEXT: str = "/mnt/daten/testfiles/rutbs4"
-    SIZE: int = 104857600
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.CONTEXT = fixtures.tempdir(cls)
+        cls.PATH = fixtures.raw(cls.CONTEXT + "/cksum/test.raw", cls.SIZE)
+        cls.MD5 = fixtures.digest(cls.PATH, "md5")
+        cls.SHA256 = fixtures.digest(cls.PATH, "sha256")
+        cls.SHA512 = fixtures.digest(cls.PATH, "sha512")
+        cls.MD5_SPOILED = cls.MD5[:-3] + "___"
+        cls.SHA256_SPOILED = cls.SHA256[:-3] + "___"
+        cls.SHA512_SPOILED = cls.SHA512[:-3] + "___"
 
     def setUp(self) -> None:
         Job.Stop()

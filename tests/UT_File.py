@@ -11,12 +11,13 @@ from backend.File import File, FileState, FilePath
 from backend.Job import Job
 from backend.Tape import Tape
 from backend.TapeDrive import TapeDrive
+from tests import fixtures
 
 class UT_File(unittest.TestCase):
 
     """_summary_
-    Tests A: sanity, touch, remove, append (fixtures)
-    Tests B: the phases (Validate, Encrypt, Write, Read, Decrypt) against a fake tape, no fixtures
+    Tests A: sanity, touch, remove, append (fixtures made at run time)
+    Tests B: the phases (Validate, Encrypt, Write, Read, Decrypt) against a fake tape
         - BA: the state is derived from the Job entries
         - BB: phases with nothing to do pass the chain on
         - BC: a File goes onto the tape and comes back
@@ -46,16 +47,15 @@ class UT_File(unittest.TestCase):
         file.encryption_scheme.mode = mode
         return file
 
-    CONTEXT: str = "/mnt/daten/testfiles/rutbs4"
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.CONTEXT = fixtures.tempdir(cls)
+        cls.AA_PATH = fixtures.raw(cls.CONTEXT + "/file/2mib.file", 2 * 1024 * 1024)
+        cls.AB_TOUCH = cls.CONTEXT + "/file/delete.me"
+        cls.AC_TOUCHFAIL = cls.CONTEXT + "/invalid_dir/invalid_file_name"
+        cls.AD_DELETE = cls.AB_TOUCH
+        cls.AE_APPEND = cls.CONTEXT + "/file/append.txt"
 
-    AA_PATH: str = "/mnt/daten/testfiles/rutbs4/file/2mib.file"
-    AB_TOUCH: str = "/mnt/daten/testfiles/rutbs4/file/delete.me"
-
-    AC_TOUCHFAIL: str = "/mnt/daten/testfiles/rutbs/invalid_dir/invalid_file_name.ee4097576b5b6fbace743b2532eda18b0fe08763ce3611c535534ac3a9208ddc"
-    AD_DELETE: str = AB_TOUCH
-    AE_APPEND: str = CONTEXT + "/file/append.txt"
-
-    SHA256: str = "ee4097576b5b6fbace743b2532eda18b0fe08763ce3611c535534ac3a9208ddc"
     FOX: str = "The quick brown fox jumps over the lazy dog"
 
     def test_AA_sanity(self)-> None:
@@ -66,10 +66,10 @@ class UT_File(unittest.TestCase):
             self.assertEqual(f.size, 2097152)
             self.assertEqual(f.state, FileState.IDLE)
             self.assertEqual(len(f.state_msg), 0)
-            self.assertEqual(f.path.path, "/mnt/daten/testfiles/rutbs4/file/2mib.file")
+            self.assertEqual(f.path.path, self.CONTEXT + "/file/2mib.file")
             self.assertEqual(f.path.name, "2mib.file")
             self.assertEqual(f.path.context, self.CONTEXT)
-            self.assertEqual(f.path.parent, "/mnt/daten/testfiles/rutbs4/file")
+            self.assertEqual(f.path.parent, self.CONTEXT + "/file")
 
             self.assertIsInstance(f.path, FilePath)
             self.assertIsInstance(f.cksum, Checksum)

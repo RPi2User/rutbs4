@@ -6,6 +6,7 @@ from backend.Encryption import *
 from backend.File import File, FileState
 from backend.Checksum import *
 from backend.Job import Job
+from tests import fixtures
 
 class UT_Encryption(unittest.TestCase):
 
@@ -17,7 +18,7 @@ class UT_Encryption(unittest.TestCase):
         - DA-DB: wrong key shows as a mismatch (CTR) or as an error (CBC)
     The original is never touched: Encrypt() writes `<path>.crypt`, Decrypt() writes `<path>.restored`.
     Depdencies:
-    - openssl, fixture encryption/test100.raw
+    - openssl; the fixture is made at run time
     """
 
     def setUp(self) -> None:
@@ -33,9 +34,11 @@ class UT_Encryption(unittest.TestCase):
     def _wait(self, *entries: str) -> None:
         self.assertTrue(Job.Wait([e for e in entries if e], 120))      # "" = a phase that had nothing to do
 
-    SHA256: str =   "ceba3a61162967a79033e029e24b19f21a5ebeff6b512ac9847cf13f7dc56669"
-    PATH: str =     "/mnt/daten/testfiles/rutbs4/encryption/test100.raw"
-    CONTEXT: str =  "/mnt/daten/testfiles/rutbs4"
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.CONTEXT = fixtures.tempdir(cls)
+        cls.PATH = fixtures.raw(cls.CONTEXT + "/encryption/test.raw", 16 * 1024 * 1024)
+        cls.SHA256 = fixtures.digest(cls.PATH, "sha256")
 
     KEY_SHORT: str =    "7b3cb4de93854612e9b376bad4911832"
     KEY_MEDIUM: str =   "9b406f953ba4591ce394f6a88b4bf365cf521b27db932a8fd07231a2a2b2b9be"
