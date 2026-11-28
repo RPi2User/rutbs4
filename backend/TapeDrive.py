@@ -294,7 +294,7 @@ class TapeDrive:
     def _takeOver(self, step: TD_State) -> None:
         match step:
             case TD_State.REWIND | TD_State.LOAD:
-                self.tape.begin_of_tape = True
+                self.tape.begin_of_tape = step is TD_State.REWIND       # only a rewind puts the tape at its begin (a load leaves the driver unsure, measured)
                 if self.tape.state in {E_Tape.UNKNOWN, E_Tape.NO_TAPE, E_Tape.NOT_READY, E_Tape.UNLOADED}:    # it can be rewound or loaded, so there is a tape
                     self.tape.state = E_Tape.ONLINE
             case TD_State.WRITE | TD_State.READ:

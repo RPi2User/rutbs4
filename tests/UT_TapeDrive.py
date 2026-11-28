@@ -261,7 +261,7 @@ class UT_TapeDrive(unittest.TestCase):
             called: list = []
             TD_Ioctl.load = lambda device: called.append(device)                            # type: ignore
             self.assertTrue(Job.Wait([td.Load()], 10))
-            self.assertEqual((called, td.state, td.tape.state, td.tape.begin_of_tape), (["/dev/null"], TD_State.IDLE, E_Tape.ONLINE, True))
+            self.assertEqual((called, td.state, td.tape.state, td.tape.begin_of_tape), (["/dev/null"], TD_State.IDLE, E_Tape.ONLINE, False))      # only a rewind says: begin of tape
 
             def refuse(device):
                 raise TD_Error(TD_Ioctl.UNLOADED, "load " + device + ": EIO")
