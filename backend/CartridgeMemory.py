@@ -1,10 +1,9 @@
 import json
-import sys
 import uuid
-from typing import Dict, List
+from typing import Any, Dict, List
 
-import backend.TD_Ioctl
-from backend.Command import Command
+from backend.CallCommand import CallCommand
+from backend.TD_Ioctl import TD_Ioctl
 from backend.Job import Job
 from backend.Version import Version
 
@@ -49,11 +48,11 @@ class CartridgeMemory:
     ID_LABEL: int = 0x0803
     APP_NAME: str = Version.NAME
 
-    def __init__(self, device: str = "", drive: str = "", tool: str = "") -> None:
+    def __init__(self, device: str = "", drive: str = "", ioctl: Any = TD_Ioctl) -> None:
         self.device: str = device               # non-rewinding device of the drive, e.g. /dev/nst0
         self.drive: str = drive or device       # TapeDrive.id, the queue of the drive
-        self.tool: str = tool or Command.quote(sys.executable) + " " + Command.quote(backend.TD_Ioctl.__file__)
-        self.cmd: Command | None = None
+        self.ioctl: Any = ioctl                # what answers: TD_Ioctl, the tests hand in a fake
+        self.cmd: CallCommand | None = None
         self.entry: str = ""
         self._appName: str = ""
         self._version: str = Version.text()
@@ -83,38 +82,34 @@ class CartridgeMemory:
         self._refresh()
         return self._error
 
-    def _add(self, command: str, pending: Dict[str, str]) -> str:
+    def _add(self, call: CallCommand, pending: Dict[str, str]) -> str:
         self._refresh()
         if self._pending is not None:
             raise RuntimeError("ERROR: A step on the cartridge memory is still running")
         if not self.device:
             raise ValueError("ERROR: No device for the cartridge memory")
-        self.cmd = Command(self.tool + " " + command)
+        self.cmd = call
         self.entry = Job.Add(self.cmd, tape=self.drive)
         self._pending = pending
         return self.entry
 
     def read(self) -> str:
         """Queues the reading, returns the entry id. The fields follow when it succeeded."""
-        return self._add("readattr " + Command.quote(self.device), {})
+        return self._add(CallCommand(self.ioctl.readAttributes, self.device), {})
 
     def format(self) -> str:
         """Always makes a new fingerprint. Queues the writing, returns the entry id; the fields follow when it succeeded."""
         pending: Dict[str, str] = {"appName": self.APP_NAME, "version": Version.text(), "fingerprint": str(uuid.uuid4())}
-        return self._add("writeattr " + Command.quote(self.device) + " " + pending["appName"] + " " + "%04x" % Version.word() +
-                         " " + pending["fingerprint"], pending)
+        return self._add(CallCommand(self.ioctl.writeAttributes, self.device,
+                                     [pending["appName"], "%04x" % Version.word(), pending["fingerprint"]]), pending)
 
     @staticmethod
-    def parse(lines: List[str]) -> Dict[int, str]:  # TODO when TD_Ioctl is static, use it properly
+    def parse(data: bytes) -> Dict[int, str]:
         """
-        The hex dump of `TD_Ioctl.py readattr`: an offset, then the bytes of the answer. The answer is
-        4 bytes with the length of the rest, then per attribute id (2), format (1), length (2), value.
+        The answer of `TD_Ioctl.readAttributes()`: 4 bytes with the length of the rest, then per attribute id (2),
+        format (1), length (2), value.
         Format 0 binary, 1 ASCII, 2 text; only the last two are returned, as text without padding.
         """
-        data: bytearray = bytearray()
-        for line in lines:
-            for token in line.split()[1:]:
-                data.append(int(token, 16))
         if len(data) < 4:
             raise ValueError("no answer")
         end: int = 4 + int.from_bytes(data[:4], "big")
@@ -163,7 +158,7 @@ class CartridgeMemory:
     def _takeOver(self) -> None:
         self._appName = self._version = self._fingerprint = ""
         try:
-            attributes: Dict[int, str] = self.parse(self.cmd.stdout)      # type: ignore
+            attributes: Dict[int, str] = self.parse(self.cmd.result)      # type: ignore
         except ValueError as ex:
             self._error = "READ ATTRIBUTE answer not readable: " + str(ex)
             return

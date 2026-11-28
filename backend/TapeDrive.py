@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import sys
 import threading
 from typing import List, Tuple
 from enum import Enum

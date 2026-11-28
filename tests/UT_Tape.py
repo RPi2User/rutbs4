@@ -1,21 +1,46 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 
 # Module imports
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Job import Job
+from backend.TD_Ioctl import TD_Error
 from backend.TD_Pool import TD_Pool
 from backend.Tape import E_Tape, Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.Version import Version
 
+class FakeChip:
+
+    "Answers like TD_Ioctl for the cartridge memory: a fixed answer, or a refusal, after `delay` seconds"
+
+    def __init__(self, answer: bytes = b"", fail: str = "", delay: float = 0) -> None:
+        self.answer, self.fail, self.delay = answer, fail, delay
+        self.asked: list = []
+        self.written: list = []
+
+    def readAttributes(self, device: str) -> bytes:
+        time.sleep(self.delay)
+        if self.fail:
+            raise TD_Error(1, self.fail)
+        self.asked.append(device)
+        return self.answer
+
+    def writeAttributes(self, device: str, values: list) -> None:
+        time.sleep(self.delay)
+        if self.fail:
+            raise TD_Error(1, self.fail)
+        self.written.append((device, values))
+
+
 class UT_Tape(unittest.TestCase):
 
     """_summary_
     Tests A to E: the Tape itself.
-    Tests E to J: its CartridgeMemory (the chip), with small scripts in place of TapeIoctl.py:
+    Tests E to J: its CartridgeMemory (the chip), with a fake in place of TD_Ioctl:
         - E: parsing the hex dump of an answer: ASCII and text attributes, padding, binary ones ignored
         - F: a chip without our attributes, a cut-off answer
         - G: reading through the tool; a failing tool leaves the fields empty and sets the error
@@ -109,17 +134,10 @@ class UT_Tape(unittest.TestCase):
     def _attr(attrId: int, fmt: int, value: bytes) -> bytes:
         return attrId.to_bytes(2, "big") + bytes([fmt]) + len(value).to_bytes(2, "big") + value
 
-    @classmethod
-    def _dump(cls, attributes: bytes, cut: int = 0) -> str:
-        """An answer of READ ATTRIBUTE as `sg_read_attr -H` prints it: offset, 16 bytes a line, a gap after 8."""
-        data: bytes = len(attributes).to_bytes(4, "big") + attributes
-        data = data[:len(data) - cut]
-        lines: list = []
-        for off in range(0, len(data), 16):
-            row: bytes = data[off:off + 16]
-            cells: str = " ".join("%02x" % b for b in row[:8]) + ("  " + " ".join("%02x" % b for b in row[8:]) if len(row) > 8 else "")
-            lines.append(" %02x     %s" % (off, cells))
-        return "\n".join(lines) + "\n"
+    @staticmethod
+    def _answer(attributes: bytes, cut: int = 0) -> bytes:
+        """An answer of READ ATTRIBUTE: the length of the rest, then the attributes."""
+        return (len(attributes).to_bytes(4, "big") + attributes)[:4 + len(attributes) - cut]
 
     def _chip(self, fingerprint: str = "11111111-2222-3333-4444-555555555555") -> bytes:
         """What a drive answers: a read-only binary attribute, then ours padded like the drive pads them."""
@@ -129,16 +147,9 @@ class UT_Tape(unittest.TestCase):
                 self._attr(0x0802, 0x01, b"4000".ljust(8)) +
                 self._attr(0x0803, 0x02, fingerprint.encode().ljust(160, b"\0")))
 
-    def _tool(self, directory: str, name: str, script: str) -> str:
-        path: str = os.path.join(directory, name)
-        with open(path, "w") as f:
-            f.write("#!/bin/sh\n" + script + "\n")
-        os.chmod(path, 0o755)
-        return path
-
     def test_EA_ParseAnswer(self) -> None:
         "ASCII and text attributes lose their padding, binary ones and the drive's own are not returned"
-        attrs: dict = CartridgeMemory.parse(self._dump(self._chip()).splitlines())
+        attrs: dict = CartridgeMemory.parse(self._answer(self._chip()))
         self.assertEqual(attrs[0x0801], "tbkd")
         self.assertEqual(attrs[0x0802], "4000")
         self.assertEqual(attrs[0x0803], "11111111-2222-3333-4444-555555555555")
@@ -147,88 +158,80 @@ class UT_Tape(unittest.TestCase):
 
     def test_FA_EmptyAndCutOff(self) -> None:
         "A chip without our attributes gives empty fields; a cut-off answer is an error, not wrong data"
-        with tempfile.TemporaryDirectory() as d:
-            fixture: str = os.path.join(d, "answer")
-            with open(fixture, "w") as f:
-                f.write(self._dump(self._attr(0x0401, 0x81, b"SERIAL".ljust(32))))
-            cm: CartridgeMemory = CartridgeMemory("/dev/null", tool=self._tool(d, "read", "cat " + fixture))
-            Job.Wait([cm.read()])
-            self.assertEqual((cm.appName, cm.version, cm.fingerprint, cm.error), ("", "", "", ""))
+        ioctl: FakeChip = FakeChip(self._answer(self._attr(0x0401, 0x81, b"SERIAL".ljust(32))))
+        cm: CartridgeMemory = CartridgeMemory("/dev/null", ioctl=ioctl)
+        Job.Wait([cm.read()])
+        self.assertEqual((cm.appName, cm.version, cm.fingerprint, cm.error), ("", "", "", ""))
 
-            with open(fixture, "w") as f:
-                f.write(self._dump(self._chip(), cut=20))
-            Job.Wait([cm.read()])
-            self.assertEqual(cm.fingerprint, "")
-            self.assertIn("cut off", cm.error)
+        ioctl.answer = self._answer(self._chip(), cut=20)
+        Job.Wait([cm.read()])
+        self.assertEqual(cm.fingerprint, "")
+        self.assertIn("cut off", cm.error)
         print("FA_EMPTY_CUTOFF")
 
     def test_GA_Read(self) -> None:
         "Reading is a step of the queue of the drive, not urgent; a failing one (the HBA refuses it) leaves the fields empty"
-        with tempfile.TemporaryDirectory() as d:
-            fixture: str = os.path.join(d, "answer")
-            with open(fixture, "w") as f:
-                f.write(self._dump(self._chip()))
-            cm: CartridgeMemory = CartridgeMemory("/dev/null", "drive-1", tool=self._tool(d, "read", '[ "$1" = readattr ] && [ "$2" = /dev/null ] && cat ' + fixture))
-            self.assertEqual((cm.fingerprint, cm.entry), ("", ""))       # nothing is read by itself
-            entry: str = cm.read()
-            self.assertEqual((Job.Get(entry).tape, Job.Get(entry).urgent), ("drive-1", False))
-            self.assertRaises(RuntimeError, cm.read)                    # one step at a time
-            Job.Wait([entry])
-            self.assertEqual(cm.appName, "tbkd")
-            self.assertEqual(cm.version, "4.0.0")
-            self.assertEqual(cm.fingerprint, "11111111-2222-3333-4444-555555555555")
-            self.assertEqual(cm.error, "")
+        ioctl: FakeChip = FakeChip(self._answer(self._chip()), delay=0.2)
+        cm: CartridgeMemory = CartridgeMemory("/dev/null", "drive-1", ioctl=ioctl)
+        self.assertEqual((cm.fingerprint, cm.entry), ("", ""))       # nothing is read by itself
+        entry: str = cm.read()
+        self.assertEqual((Job.Get(entry).tape, Job.Get(entry).urgent), ("drive-1", False))
+        self.assertRaises(RuntimeError, cm.read)                    # one step at a time
+        Job.Wait([entry])
+        self.assertEqual(cm.appName, "tbkd")
+        self.assertEqual(cm.version, "4.0.0")
+        self.assertEqual(cm.fingerprint, "11111111-2222-3333-4444-555555555555")
+        self.assertEqual(cm.error, "")
+        self.assertEqual(ioctl.asked, ["/dev/null"])
 
-            cm.tool = self._tool(d, "broken", "echo 'SCSI command 0x8c refused' >&2; exit 1")
-            Job.Wait([cm.read()])
-            self.assertEqual(cm.fingerprint, "")
-            self.assertIn("0x8c refused", cm.error)
-            self.assertRaises(ValueError, CartridgeMemory().read)       # no device
+        ioctl.fail = "SCSI command 0x8c refused"
+        Job.Wait([cm.read()])
+        self.assertEqual(cm.fingerprint, "")
+        self.assertIn("0x8c refused", cm.error)
+        self.assertRaises(ValueError, CartridgeMemory().read)       # no device
         print("GA_READ")
 
     def test_HA_Format(self) -> None:
         "format() writes name, version and a NEW fingerprint every time; the fields follow the finished write"
-        with tempfile.TemporaryDirectory() as d:
-            record: str = os.path.join(d, "args")
-            cm: CartridgeMemory = CartridgeMemory(tool=self._tool(d, "write", 'sleep 0.3; printf "%s\\n" "$@" > ' + record))
-            self.assertRaises(ValueError, cm.format)       # no device
-            cm.device = cm.drive = "/dev/nstX"
+        ioctl: FakeChip = FakeChip(delay=0.3)
+        cm: CartridgeMemory = CartridgeMemory(ioctl=ioctl)
+        self.assertRaises(ValueError, cm.format)       # no device
+        cm.device = cm.drive = "/dev/nstX"
 
-            cm.format()
-            self.assertEqual(cm.fingerprint, "")           # still writing
-            self.assertRaises(RuntimeError, cm.format)
-            Job.Wait([cm.entry])
+        cm.format()
+        self.assertEqual(cm.fingerprint, "")           # still writing
+        self.assertRaises(RuntimeError, cm.format)
+        Job.Wait([cm.entry])
 
-            with open(record) as f:
-                args: list = f.read().split()
-            self.assertEqual(args[:4], ["writeattr", "/dev/nstX", "tbkd", "%04x" % Version.word()])
-            first: str = cm.fingerprint
-            self.assertEqual(args[4], first)
-            self.assertRegex(first, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-            self.assertEqual((cm.appName, cm.version, cm.error), ("tbkd", Version.text(), ""))
+        device, args = ioctl.written[0]
+        self.assertEqual((device, args[:2]), ("/dev/nstX", ["tbkd", "%04x" % Version.word()]))
+        first: str = cm.fingerprint
+        self.assertEqual(args[2], first)
+        self.assertRegex(first, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+        self.assertEqual((cm.appName, cm.version, cm.error), ("tbkd", Version.text(), ""))
 
-            cm.format()
-            Job.Wait([cm.entry])
-            self.assertNotEqual(cm.fingerprint, first)
+        cm.format()
+        Job.Wait([cm.entry])
+        self.assertNotEqual(cm.fingerprint, first)
 
-            out: dict = json.loads(str(cm))
-            self.assertEqual(set(out), {"app_name", "version", "fingerprint", "error"})
-            self.assertEqual(out["fingerprint"], cm.fingerprint)
-            print(cm)
+        out: dict = json.loads(str(cm))
+        self.assertEqual(set(out), {"app_name", "version", "fingerprint", "error"})
+        self.assertEqual(out["fingerprint"], cm.fingerprint)
+        print(cm)
         print("HA_FORMAT")
 
     def test_IA_FormatFails(self) -> None:
         "A failed write keeps the old values and says why"
-        with tempfile.TemporaryDirectory() as d:
-            cm: CartridgeMemory = CartridgeMemory("/dev/nstX", tool=self._tool(d, "write", "exit 0"))
-            Job.Wait([cm.format()])
-            old: str = cm.fingerprint
-            self.assertNotEqual(old, "")
+        ioctl: FakeChip = FakeChip()
+        cm: CartridgeMemory = CartridgeMemory("/dev/nstX", ioctl=ioctl)
+        Job.Wait([cm.format()])
+        old: str = cm.fingerprint
+        self.assertNotEqual(old, "")
 
-            cm.tool = self._tool(d, "failing", "echo 'Write attribute: Medium error' >&2; exit 1")
-            Job.Wait([cm.format()])
-            self.assertEqual(cm.fingerprint, old)
-            self.assertIn("Medium error", cm.error)
+        ioctl.fail = "Write attribute: Medium error"
+        Job.Wait([cm.format()])
+        self.assertEqual(cm.fingerprint, old)
+        self.assertIn("Medium error", cm.error)
         print("IA_FORMAT_FAILS")
 
     def test_EB_NothingIsAskedByItself(self) -> None:
