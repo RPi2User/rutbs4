@@ -37,16 +37,16 @@ Decided 2026-11-26/28. One commit per step, the tests run after every step.
 | 0 | Import crash: duplicate `LTO_7` in `E_LTO_Density` → `LTO_7_M8` | done (`775ebd9`) |
 | 1 | Tests → `tests/`, runtime fixtures, exit code | done (`c545f21`, `729d219`) |
 | 2 | Archive REST into `rest/` (with `UT_Host.py`) | done (`ce0a22d`) |
-| 3 | Rename rutbs → tbkd (`Version.NAME`, TOC format, CM, env vars, paths, docs, tests) | done |
+| 3 | Rename rutbs → tbkd (`Version.NAME`, TOC format, CM, env vars, paths, docs, tests) | done (`3f68551`) |
 | 4 | `TapeType` | done (`571e41c`) |
 | 5 | Overrides into the tests (`FakeTapeDrive` in `tests/fixtures.py`), `tapeOverride()` stays; the scripts lose `--tape`, `--rewind-cmd`, `--eject-cmd`, `--lto-version` | done (`6257b6b`) |
 | 6 | `Key` via `secrets`, `Key.cmd` gone (not in the TOC any more) | done (`558d0f5`) |
 | 7 | `_asdict()`/`__str__()` rule: `Spool` crash, no envelopes (`{"FILE": …}`, `{"Entry": …}`), static `_asdict()` for `Job`, `Version`, snake_case (`JobScheduler` is an object: instance methods) | done (`cfd175a`) |
-| 8 | Small things: tuple values of `ChecksumState`/`E_State`, `Checksum.setType` bug, dead code in `Tape` (went with step 4), `File.append()`, `classDiagram.md` | done |
+| 8 | Small things: tuple values of `ChecksumState`/`E_State`, `Checksum.setType` bug, dead code in `Tape` (went with step 4), `File.append()`, `classDiagram.md` | done (`d50d2c5`) |
 
 ## State (host without a drive)
 
-After step 7: 172 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TAPE=1`).
+After step 8: 172 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TAPE=1`).
 `UT_TableOfContent` G is intermittent, known (`/proc/<pid>/io`).
 
 ## Design round, later
