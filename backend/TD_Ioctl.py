@@ -40,7 +40,6 @@ import errno
 import fcntl
 import os
 import struct
-import sys
 from typing import List
 
 
@@ -226,28 +225,3 @@ class TD_Ioctl:
                           (cdb[0], header.status, header.host_status, header.driver_status, sense.raw[:header.sb_len_wr].hex()))
         return buffer.raw[:size - header.resid] if size else b""
 
-
-def main(args: list) -> int:
-    "The command line of the first steps; the Job queue does not use it any more once every caller calls the class"
-    usage: dict = {"rewind": 2, "eject": 2, "readattr": 2, "writeattr": 5}
-    if len(args) < 2 or args[0] not in usage or len(args) != usage[args[0]]:
-        print("Usage: TD_Ioctl.py rewind|eject|readattr <device>, writeattr <device> <name> <version> <label>", file=sys.stderr)
-        return 2
-    operation, device = args[0], args[1]
-    try:
-        if operation == "readattr":
-            answer: bytes = TD_Ioctl.readAttributes(device)
-            for n in range(0, len(answer), 16):
-                print(" %02x    %s" % (n, " ".join("%02x" % b for b in answer[n:n + 16])))
-        elif operation == "writeattr":
-            TD_Ioctl.writeAttributes(device, args[2:])
-        else:
-            getattr(TD_Ioctl, operation)(device)
-    except TD_Error as e:
-        print(e, file=sys.stderr)
-        return e.exitCode
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

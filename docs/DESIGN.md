@@ -275,7 +275,7 @@ There is no second, blocking way to run a phase. The phases are implemented in
   (`tapeOverride()`). A tape the drive does not describe is `UNKNOWN`, and that is no reason to refuse a job.
 - A `TapeDrive` does four things, as steps in the Job queue: `Rewind()`, `Eject()`, `Write()` (a
   data stream with `dd`), `Read()` (a data stream with `dd`). Eject happens on request only and is never part of a test run.
-- **Rewind and eject go through the `st` driver** (`backend/TapeIoctl.py`, ioctl on `nstX` opened with `O_NONBLOCK`), not through
+- **Rewind and eject go through the `st` driver** (`backend/TD_Ioctl.py`, ioctl on `nstX` opened with `O_NONBLOCK`), not through
   `sg_raw` (decided 2026-11-22, it replaces "SCSI only"). `mt` is not used. Reasons, measured on an LTO-3:
   one read at the end of the data makes the driver (`st`) answer every later read with an I/O error; its own rewind clears that, a rewind
   with `sg_raw` does not. And a rewind answers at once, so it is **the query of the state machine**:

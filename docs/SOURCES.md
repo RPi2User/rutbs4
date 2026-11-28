@@ -6,7 +6,7 @@ State: working tree of 2026-11-18. Where the project is heading: [DESIGN.md](DES
 ## Big picture
 
 tbkd writes files to LTO tape. Everything is done by shelling out to standard tools
-(`dd`, `openssl`, `find`, `stat`) and ioctls on the tape device (`TapeIoctl.py`); Python only builds the command strings and
+(`dd`, `openssl`, `find`, `stat`) and ioctls on the tape device (`TD_Ioctl.py`); Python only builds the command strings and
 tracks their state.
 
 ```
@@ -218,7 +218,7 @@ written, `Tape(TapeType.detect(0x5E), write_protect=True)` one that cannot.
 ### TapeDrive.py
 
 One tape drive. It does four things, each one a step in the Job queue that returns the entry
-id (pass it as `dependsOn`): `Rewind()` and `Eject()` (through the `st` driver, see `TapeIoctl.py`), `Write(source, blocksize="")`
+id (pass it as `dependsOn`): `Rewind()` and `Eject()` (through the `st` driver, see `TD_Ioctl.py`), `Write(source, blocksize="")`
 (`dd` to the `nst` device, one tape file) and `Read(target, blocksize="")` (`dd` from the `nst` device, the
 next tape file); `WriteRandom(size, blocksize)` writes test data for the block size benchmark. There is no `mt` and no sg3_utils.
 The long comment at the top of the file explains the SCSI commands and is worth reading.
@@ -249,14 +249,22 @@ Notes:
 - A regular file as tape is truncated by every `Write()`.
 - `Eject()` exists and is never part of a test run on the real drive.
 
-### TapeIoctl.py
+### CallCommand.py
 
-All ioctls on the tape device. As a command (a step of the queue, run by `Job`): `python3 TapeIoctl.py rewind|eject|readattr|writeattr /dev/nst0 ...`,
-exit code 0, 10 (no tape), 11 (busy), 12 (it loads or unloads) or 1 (everything else, the reason on stderr). As functions, in the process: `status()`
-(`MTIOCGET`), `serial()` and `scsi()` (`SG_IO`).
+A function as a `Command`: `CallCommand(TD_Ioctl.rewind, "/dev/nst0")`. `Job` treats it like a process: `Job.Add()`, `Job.Run()`, dependencies,
+runlists, the queue of a drive. The function runs in a thread, its return value is `result`, an exception is `stderr` and the exit code (the
+`exitCode` of the exception, else 1). A function cannot be interrupted: `kill()` only notes it, `Job` gives the call up (`KILLED`) and the
+thread ends when the function returns.
+
+### TD_Ioctl.py
+
+A static class, the library for everything on the tape device: `rewind()`, `eject()`, `status()` (`MTIOCGET`), `serial()`,
+`readAttributes()`, `writeAttributes()` (`SG_IO`). A refusal is a `TD_Error` (an `OSError`) with the exit code of a step: 10 (no tape),
+11 (busy), 12 (it loads or unloads) or 1 (everything else). No command line any more: the steps are `CallCommand`s, and `TapeDrive` asks
+`status()` and `serial()` as urgent calls of `Job` (deadline `ASK_TIMEOUT`).
 
 Notes:
-- `readattr` / `writeattr` are the cartridge memory. Both work on the LTO-8 (2026-11-22); on an `aic79xx` HBA the kernel refuses commands of 16
+- `readAttributes()` / `writeAttributes()` are the cartridge memory. Both work on the LTO-8 (2026-11-22); on an `aic79xx` HBA the kernel refuses commands of 16
   bytes (`command too long`), READ ATTRIBUTE there ends with host status 0x05.
 
 ### TableOfContent.py
@@ -452,7 +460,8 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
 | `UT_AsDict.py` | the `_asdict()` / `__str__()` rule: JSON, snake_case keys, no envelopes, the static classes | — |
 | `UT_TapeType.py` | prepared data, detect by density, custom | — |
-| `UT_Tape.py` | the tape and its JSON; the cartridge memory | — |
+| `UT_Tape.py` | the tape and its JSON; the cartridge memory (with a fake in place of `TD_Ioctl`) | — |
+| `UT_CallCommand.py` | a function as a Command: result, exit code, queue, given up, JSON | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
 | `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_Job.py` | dependencies, failure propagation, priorities, tape order, runlist abort, `waitFor`, scheduler thread, `prepare`, `Failed()` | — |

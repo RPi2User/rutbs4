@@ -190,11 +190,6 @@ class UT_TapeDrive(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             plain: str = os.path.join(tmp, "not a tape")
             open(plain, "wb").close()
-            for args, code in ((["rewind", plain], 1), (["rewind", plain + "x"], 1), (["format", plain], 2), ([], 2)):
-                done = subprocess.run([sys.executable, backend.TD_Ioctl.__file__] + args, capture_output=True, text=True)
-                self.assertEqual(done.returncode, code, done.stderr)
-                self.assertTrue(done.stderr)
-
             # a rewind also switches to variable block mode, after the rewind; an eject does not
             real = fcntl.ioctl
             realStatus = TD_Ioctl._status

@@ -49,9 +49,12 @@ Decided 2026-11-26/28. One commit per step, the tests run after every step.
 After step 8: 172 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TAPE=1`).
 `UT_TableOfContent` G is intermittent, known (`/proc/<pid>/io`).
 
-## Design round, later
+## Design round: ioctl through the Job system (branch `refactor/td-ioctl`)
 
-- `TapeIoctl` → static class `TD_Ioctl`. Tape steps block as long as they need; the Job entry runs a "Command" that goes
-  to the ioctl instead of a shell. Open: kill and timeout (a hung ioctl in a thread cannot be killed, a subprocess can
-  at least be given up), common base class for shell and ioctl steps.
+- `CallCommand`: a function is a `Command` (thread, `result`, exit code). Job, Entry and TapeDrive are unchanged.
+- `TD_Ioctl`: static class, `TD_Error(exitCode)`. No command line. `Rewind()`/`Eject()` are `CallCommand`s, `CartridgeMemory` reads and
+  writes through `CallCommand` (the tests hand in a fake), `status()`/`serial()` are urgent calls of `Job` (the hand made thread in
+  `TapeDrive._ask` is gone).
+- Open: progress (bytes from `/proc/<pid>/io` is a placeholder; time-based `expected_ms` for rewind/eject), a deadline for queued
+  steps, common base class for `Command` and `CallCommand` once progress is designed.
 - Context through inheritance instead of copies (Folder → File → Checksum / Encryption).
