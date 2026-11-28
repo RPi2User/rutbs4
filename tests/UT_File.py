@@ -8,7 +8,7 @@ from backend.Checksum import Checksum, ChecksumType
 from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.File import File, FileState, FilePath
-from backend.Job import Job
+from backend.Job import EntryState, Job
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
@@ -25,6 +25,7 @@ class UT_File(unittest.TestCase):
         - BC: a File goes onto the tape and comes back
         - BD: a damaged tape is noticed by the last Validate()
         - BE: refused phases
+        - BG: Write() removes the encrypted copy, never the original
     """
 
     def setUp(self) -> None:
@@ -219,6 +220,22 @@ class UT_File(unittest.TestCase):
                 file: File = self._writeAndRestore(tmp, mode, damage=True)
                 self.assertEqual(file.state, FileState.MISMATCH, mode.name)
         print("BD_DAMAGED_TAPE")
+
+    def test_BG_copyGoesOriginalStays(self) -> None:
+        for mode in [E_Mode.NONE, E_Mode.AES256CBC]:
+            with tempfile.TemporaryDirectory() as tmp:
+                td: TapeDrive = self._tape(tmp)
+                file: File = self._source(tmp, b"data", mode)
+                step: str = file.Encrypt(runlist="write", dependsOn=file.Validate(runlist="write"))
+                step = file.Write(td, runlist="write", dependsOn=step)
+                self.assertTrue(Job.Wait([step], 30), mode.name)
+                self.assertEqual(Job.Get(step).state, EntryState.COMPLETED, mode.name)
+                self.assertTrue(os.path.exists(file.path.path), mode.name)      # the original stays
+                self.assertEqual(sorted(os.listdir(tmp)), ["faketape.bin", "payload.bin"], mode.name)   # the copy is gone
+                self.assertGreater(os.path.getsize(td.path), 0)
+                self.assertEqual(Job.Get(step).command.cmd.startswith("rm -- "), mode is not E_Mode.NONE)
+                self.assertEqual(file.state, FileState.IDLE, mode.name)         # the copy is not a phase of the File
+        print("BG_COPY_GOES_ORIGINAL_STAYS")
 
     def test_BF_unknownSize(self) -> None:
         """A file whose size is unknown must not become an empty one, which has no tape file at all"""

@@ -42,7 +42,8 @@ class WriteJob:
 
     `queue()` refuses the request up front if the folder is empty, the tape is missing or write
     protected, the files do not fit the native capacity of the tape, or the spool mount has less
-    free space than the input (the spool holds all encrypted files until the end).
+    free space than the biggest `Folder.SPOOL_FILES` files in a row (the spool holds the encrypted copies that
+    the drive has not taken yet, each is removed after its write, see `Folder.queueWrite()`).
     `tocDir` is where a copy of the last TOC is kept (optional).
 
     Without a passphrase the request is refused ("Passphrase for encryption required"), unless
@@ -85,8 +86,12 @@ class WriteJob:
             raise ValueError("The tape is write protected")
         if tape.type.native_capacity and total > tape.type.native_capacity:
             raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.type.native_capacity) + " bytes)")
-        if self.folder.encMode is not E_Mode.NONE and total > self.spool.mount.avail:
-            raise ValueError("The spool mount has " + str(self.spool.mount.avail) + " bytes free, the input is " + str(total) + " bytes")
+        if self.folder.encMode is not E_Mode.NONE:
+            sizes: List[int] = [f.size for f in self.folder.files]
+            most: int = max(sum(sizes[i:i + Folder.SPOOL_FILES]) for i in range(len(sizes)))     # the spool holds that many in a row
+            if most > self.spool.mount.avail:
+                raise ValueError("The spool mount has " + str(self.spool.mount.avail) + " bytes free, " + str(Folder.SPOOL_FILES) +
+                                 " files in a row need up to " + str(most) + " bytes")
 
     def _write(self, name: str, text: str) -> str:
         path: str = os.path.join(self.spool.path, name)

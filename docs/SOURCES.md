@@ -118,6 +118,8 @@ One file on disk, which goes through all phases itself.
   does not exist. Reads the size and creates a default `Checksum` (SHA256) and `Encryption`.
 - Phases: `Validate()`, `Encrypt(target="")`, `Write(tapeDrive)`, `Read(tapeDrive, target)`,
   `Decrypt(target)`. Each builds one `Command`, hands it to `Job` and returns the entry id;
+  `Write()` of an encrypted file adds a last entry that removes the encrypted copy (a closing step, the
+  original stays) and returns its id; `Encrypt()` also takes `waitFor`;
   pass it as `dependsOn` to the next phase. All take `runlist` and `dependsOn`. A phase with
   nothing to do (checksum NONE, encryption NONE) returns `dependsOn`.
 - `Validate()` creates the checksum if there is none yet, else it compares to the stored one.
@@ -156,13 +158,14 @@ is the TOC.
 - `queueWrite(tapeDrive, runlist="", spool=None, checksums=None)` queues, per file, the phases
   `Validate()` → `Encrypt()` → `Write()` (with `checksums` from `queueChecksums()` the first one is
   queued already) and returns the ids of the tape-write entries. Nothing is started here.
-  With a runlist id, a failing file stops the files after it. With a spool, the encrypted
+  `Encrypt()` of a file waits for the removal of the copy of the file `Folder.SPOOL_FILES` (2) before it,
+  so the spool holds two encrypted files at most. With a runlist id, a failing file stops the files after it. With a spool, the encrypted
   files go there (`0001.crypt`), else next to the originals.
 
 Notes:
 - Raises `SystemError` if `find` could not read everything: the tape would be incomplete without a word.
 - The checksum is taken from the plain file, before encryption.
-- Without a spool the `.crypt` files are created next to the originals and not removed.
+- Without a spool the `.crypt` files are created next to the originals; they are removed after the write too.
 
 ### Job.py
 
@@ -389,7 +392,7 @@ print(job)       # state and the state of every file
   one is on the tape), only the closing rewind runs. After a later failure no further file is
   written, the last TOC and the rewind still run, the eject does not. A copy of the last TOC goes to `tocDir`.
 - `queue()` refuses: no files, no tape, write protected tape, files larger than the native
-  capacity, spool mount with less free space than the input.
+  capacity, spool mount with less free space than the two biggest files in a row.
 - The spool directory is removed at the end.
 - `eject=True` is the only way a WriteJob ejects.
 
@@ -494,10 +497,9 @@ design and disappear with the steps listed in [DESIGN.md](DESIGN.md).
    the restore runs.
 2. With a regular file as fake tape, each `dd` truncates the file: only the last file
    written remains (the last TOC). Tests without hardware can therefore not read back several files.
-3. **The spool needs as much free space as the whole input.** Nothing holds back the
-   encryption while the tape is slower, and a spool file is not deleted after the drive has
-   taken it (only the clean-up at the end does). `WriteJob` refuses a request whose input is
-   larger than the free space of the spool mount.
+3. **The spool needs room for the two biggest files in a row** (`Folder.SPOOL_FILES`), not for the whole
+   input: the encryption waits for the drive and the encrypted copy is removed after its write. The
+   restore still keeps everything in the spool until the end.
 4. The drive is not asked whether it can take a step; `TapeDrive` only knows its own Job entries.
 5. `rest/` (`Host`, `Response`, `rbs_backend.py`) cannot be imported.
 6. `docs/sequenceDiagrams.md`, `docs/JOB.MD` and `docs/todo.md`
