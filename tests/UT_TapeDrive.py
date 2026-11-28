@@ -25,7 +25,7 @@ class UT_TapeDrive(unittest.TestCase):
     """_summary_
     A tape drive does four things (and seeks), each one a step in the Job queue.
     Tests A:
-        - A: the commands of the steps (real drive: the st driver via TapeIoctl, dd on the nst device)
+        - A: the commands of the steps (real drive: the st driver via TD_Ioctl, dd on the nst device)
         - B: state and tape position are derived from the Job entries
         - C: an override is a template, every step gets its own Command
         - D: the last finished step failed -> ERROR, the next good one clears it
