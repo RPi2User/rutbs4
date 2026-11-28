@@ -10,6 +10,7 @@ class E_Tape(Enum):
     ONLINE = 2
     UNKNOWN = 3         # the drive does not tell, a rewind will (see TapeDrive)
     NOT_READY = 4       # the drive loads or unloads a tape right now
+    UNLOADED = 5        # a cartridge is in the drive, but unloaded (after an eject, until it is taken out): `TapeDrive.Load()`
 
 class Tape():
 

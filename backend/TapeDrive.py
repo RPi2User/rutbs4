@@ -53,6 +53,8 @@ class TD_State(Enum):
     NO_TAPE = -2    # the last rewind / eject found no tape
     BUSY = -3       # the last rewind / eject found the device opened by somebody else
     NOT_READY = -4  # the last rewind found the drive loading or unloading a tape
+    UNLOADED = -5   # the last rewind found a cartridge in the drive that is not loaded
+    LOAD = 6        # a cartridge is loaded
 
 class TapeDrive:
 
@@ -84,7 +86,7 @@ class TapeDrive:
 
     Vendor, model (sysfs), serial and the tape (ioctls, see `refreshTape()`) are asked when it is created, not
     through `Job`. `state` is derived from the Job entries of the drive: `IDLE`, `QUEUED`, the running
-    step (`REWIND`, `EJECT`, `WRITE`, `READ`), or if the last finished step failed `ERROR`, `NO_TAPE`, `BUSY` or `NOT_READY` (it loads or unloads).
+    step (`REWIND`, `EJECT`, `LOAD`, `WRITE`, `READ`), or if the last finished step failed `ERROR`, `NO_TAPE`, `BUSY`, `NOT_READY` (it loads or unloads) or `UNLOADED` (the cartridge is in, but not loaded).
 
     The two paths of a drive with two cables are in `paths`, the first one is used (see TD_Pool).
     `id` is the key the Job uses, one step at a time runs per id.
@@ -166,6 +168,11 @@ class TapeDrive:
     def Eject(self, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None) -> str:
         cmd: Command = self._ioctl("eject")
         return self._queue(TD_State.EJECT, cmd, runlist, dependsOn, always, prepare)
+
+    def Load(self, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None) -> str:
+        "Loads a cartridge that sits in the drive but is not loaded. A drive that loads by itself does not need it."
+        cmd: Command = self._ioctl("load")
+        return self._queue(TD_State.LOAD, cmd, runlist, dependsOn, always, prepare)
 
     def _ioctl(self, operation: str) -> Command:
         return CallCommand(getattr(TD_Ioctl, operation), self.path)
@@ -274,8 +281,9 @@ class TapeDrive:
 
     @staticmethod
     def _failure(step: TD_State, exitCode: int) -> TD_State:
-        if step in {TD_State.REWIND, TD_State.EJECT}:
-            return {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY, TD_Ioctl.NOT_READY: TD_State.NOT_READY}.get(exitCode, TD_State.ERROR)
+        if step in {TD_State.REWIND, TD_State.EJECT, TD_State.LOAD}:
+            return {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY, TD_Ioctl.NOT_READY: TD_State.NOT_READY,
+                    TD_Ioctl.UNLOADED: TD_State.UNLOADED}.get(exitCode, TD_State.ERROR)
         return TD_State.ERROR
 
     def _noTape(self) -> None:
@@ -285,9 +293,9 @@ class TapeDrive:
 
     def _takeOver(self, step: TD_State) -> None:
         match step:
-            case TD_State.REWIND:
+            case TD_State.REWIND | TD_State.LOAD:
                 self.tape.begin_of_tape = True
-                if self.tape.state in {E_Tape.UNKNOWN, E_Tape.NO_TAPE, E_Tape.NOT_READY}:    # it can be rewound, so there is a tape
+                if self.tape.state in {E_Tape.UNKNOWN, E_Tape.NO_TAPE, E_Tape.NOT_READY, E_Tape.UNLOADED}:    # it can be rewound or loaded, so there is a tape
                     self.tape.state = E_Tape.ONLINE
             case TD_State.WRITE | TD_State.READ:
                 self.tape.begin_of_tape = False
@@ -298,12 +306,13 @@ class TapeDrive:
     # Nothing here moves the tape, so it does not wait in the queue of the drive: an urgent call of Job, with a deadline.
     # A hung drive can not hang the caller: after ASK_TIMEOUT the call is given up (its thread ends when the drive answers).
 
-    def _ask(self, question):
-        """The answer of `question(path)`, None and a reason in `error` if it failed or took too long."""
+    def _ask(self, question, report: bool = True):
+        """The answer of `question(path)`, None if it failed or took too long (and, with `report`, the reason in `error`)."""
         call: CallCommand = Job.Run(CallCommand(question, self.path), int(self.ASK_TIMEOUT * 1000))     # type: ignore
         if call.exitCode == 0:
             return call.result
-        self.error = " ".join(call.stderr) or "no answer within " + str(self.ASK_TIMEOUT) + " s"
+        if report:
+            self.error = " ".join(call.stderr) or "no answer within " + str(self.ASK_TIMEOUT) + " s"
         return None
 
     def refreshDrive(self) -> None:
@@ -329,7 +338,9 @@ class TapeDrive:
             return
         if not status["online"]:        # neither ready nor empty: it loads or unloads, what it says about the tape means nothing
             self.tape = Tape()
-            self.tape.state = E_Tape.NOT_READY
+            # the sense tells more, if the drive has one: a drive that says nothing is not ready, and that is all we know
+            code: int = TD_Ioctl.explain(self._ask(TD_Ioctl.ready, report=False) or {})
+            self.tape.state = {TD_Ioctl.NO_MEDIUM: E_Tape.NO_TAPE, TD_Ioctl.UNLOADED: E_Tape.UNLOADED}.get(code, E_Tape.NOT_READY)
             return
         self.tape = Tape(TapeType.detect(status["density"]), status["writeProtect"])
         self.tape.begin_of_tape = status["beginOfTape"]
@@ -342,6 +353,8 @@ class TapeDrive:
             raise ValueError("No tape in the drive")
         if self.tape.state is E_Tape.NOT_READY:
             raise ValueError("The drive is loading or unloading a tape")
+        if self.tape.state is E_Tape.UNLOADED:
+            raise ValueError("The cartridge in the drive is not loaded")
 
     def tapeOverride(self, _tape: Tape) -> None:
         self.tape_override = True

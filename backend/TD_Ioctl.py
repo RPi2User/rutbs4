@@ -13,6 +13,7 @@ asked at once, they do not move the tape and never wait for long, see `TapeDrive
 | `load(device)`                    | Loads a cartridge that sits in the drive but is unloaded             |
 | `status(device)`                  | MTIOCGET: tape, write protect, begin of tape, density                |
 | `ready(device)`                   | TEST UNIT READY, and the sense of a drive that is not                |
+| `explain(answer)`                 | An answer of `ready()` as exit code: 10, 12, 13, or 0 if unknown     |
 | `serial(device)`                  | INQUIRY, VPD page 0x80                                               |
 | `readAttributes(device)`          | The cartridge memory, the raw answer                                 |
 | `writeAttributes(device, values)` | The cartridge memory: name, version, label                           |
@@ -151,6 +152,18 @@ class TD_Ioctl:
         return TD_Ioctl._guarded("ready", device, ask)
 
     @staticmethod
+    def explain(answer: dict) -> int:
+        """What an answer of `ready()` means as exit code of a step: `NO_MEDIUM`, `UNLOADED` or `NOT_READY`, 0 if it says nothing we know."""
+        if answer.get("sense_key") == 2:
+            if answer["asc"] == 0x3A:
+                return TD_Ioctl.NO_MEDIUM
+            if (answer["asc"], answer["ascq"]) == (0x04, 0x02):
+                return TD_Ioctl.UNLOADED
+            if answer["asc"] == 0x04:
+                return TD_Ioctl.NOT_READY
+        return 0
+
+    @staticmethod
     def serial(device: str) -> str:
         """INQUIRY, VPD page 0x80 (unit serial number)."""
         def ask() -> str:
@@ -242,15 +255,9 @@ class TD_Ioctl:
             answer: dict = TD_Ioctl.ready(device)
         except OSError:
             answer = {}
-        if answer.get("sense_key") == 2:
-            if answer["asc"] == 0x3A:
-                return TD_Ioctl.NO_MEDIUM
-            if (answer["asc"], answer["ascq"]) == (0x04, 0x02):
-                return TD_Ioctl.UNLOADED
-            if answer["asc"] == 0x04:
-                return TD_Ioctl.NOT_READY
-        if answer.get("ready"):
-            return 0
+        code: int = TD_Ioctl.explain(answer)
+        if code or answer.get("ready"):
+            return code
         try:
             status: dict = TD_Ioctl._status(device)
         except OSError:

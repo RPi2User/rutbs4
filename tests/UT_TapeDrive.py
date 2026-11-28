@@ -228,6 +228,50 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl._scsi, TD_Ioctl._operate, TD_Ioctl._status = real
         print("GC_SENSE")
 
+    def test_GD_unloadedAndLoad(self) -> None:
+        "A cartridge in the drive that is not loaded is told from an empty drive and from one that loads; Load() brings it up"
+        base: dict = {"noTape": False, "writeProtect": False, "beginOfTape": False, "online": False, "density": 0, "blocksize": 0}
+        real = (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load)
+        answer: dict = {}
+        try:
+            TD_Ioctl.status = lambda device: dict(base)                                     # type: ignore
+            TD_Ioctl.serial = lambda device: ""                                             # type: ignore
+            def ready(device):
+                if not answer:
+                    raise TD_Error(1, "no sense")
+                return answer
+            TD_Ioctl.ready = ready                                                          # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            for sense, state in (({"ready": False, "sense_key": 2, "asc": 0x04, "ascq": 0x02}, E_Tape.UNLOADED),
+                                 ({"ready": False, "sense_key": 2, "asc": 0x04, "ascq": 0x01}, E_Tape.NOT_READY),
+                                 ({"ready": False, "sense_key": 2, "asc": 0x3A, "ascq": 0}, E_Tape.NO_TAPE),
+                                 ({}, E_Tape.NOT_READY)):                                   # a drive that says nothing: not ready, as before
+                answer.clear(); answer.update(sense)
+                td.error = ""
+                td.refreshTape()
+                self.assertEqual(td.tape.state, state, sense)
+                self.assertEqual(td.error, "")                                              # the sense is a help, its failure no error
+
+            answer.update({"ready": False, "sense_key": 2, "asc": 0x04, "ascq": 0x02})
+            td.refreshTape()
+            td.refreshTape = lambda: None                                                   # type: ignore
+            with self.assertRaisesRegex(ValueError, "not loaded"):
+                td.requireTape()
+
+            called: list = []
+            TD_Ioctl.load = lambda device: called.append(device)                            # type: ignore
+            self.assertTrue(Job.Wait([td.Load()], 10))
+            self.assertEqual((called, td.state, td.tape.state, td.tape.begin_of_tape), (["/dev/null"], TD_State.IDLE, E_Tape.ONLINE, True))
+
+            def refuse(device):
+                raise TD_Error(TD_Ioctl.UNLOADED, "load " + device + ": EIO")
+            TD_Ioctl.load = refuse                                                          # type: ignore
+            self.assertTrue(Job.Wait([td.Load()], 10))
+            self.assertEqual(td.state, TD_State.UNLOADED)
+        finally:
+            TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load = real
+        print("GD_UNLOADED_AND_LOAD")
+
     def test_H_ioctlHelper(self) -> None:
         import errno
         self.assertEqual([TD_Ioctl.exitCode(n) for n in (errno.ENOMEDIUM, errno.EBUSY, errno.EIO)], [10, 11, 1])

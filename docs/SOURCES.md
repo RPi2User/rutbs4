@@ -212,13 +212,13 @@ the type by the density code of `MTIOCGET`, `TapeType.custom(capacity, rate)` ma
 Describes the inserted tape: its `TapeType` and its state. `Tape()` is no tape, `Tape(TapeType.of(E_TapeType.LTO_3))` a tape that can be
 written, `Tape(TapeType.detect(0x5E), write_protect=True)` one that cannot.
 
-- Fields: `type` (`TapeType`), `write_protect`, `begin_of_tape`, `state` (`NO_TAPE`, `WRITE_PROTECT`, `ONLINE`, `UNKNOWN`, `NOT_READY`),
+- Fields: `type` (`TapeType`), `write_protect`, `begin_of_tape`, `state` (`NO_TAPE`, `WRITE_PROTECT`, `ONLINE`, `UNKNOWN`, `NOT_READY`, `UNLOADED`),
   `blocksize`, `cartridgeMemory`.
 
 ### TapeDrive.py
 
 One tape drive. It does four things, each one a step in the Job queue that returns the entry
-id (pass it as `dependsOn`): `Rewind()` and `Eject()` (through the `st` driver, see `TD_Ioctl.py`), `Write(source, blocksize="")`
+id (pass it as `dependsOn`): `Rewind()`, `Eject()` and `Load()` (through the `st` driver, see `TD_Ioctl.py`), `Write(source, blocksize="")`
 (`dd` to the `nst` device, one tape file) and `Read(target, blocksize="")` (`dd` from the `nst` device, the
 next tape file); `WriteRandom(size, blocksize)` writes test data for the block size benchmark. There is no `mt` and no sg3_utils.
 The long comment at the top of the file explains the SCSI commands and is worth reading.
@@ -230,7 +230,7 @@ The long comment at the top of the file explains the SCSI commands and is worth 
   `(nst, sg)` pairs of a drive with several cables, `id` the key for the Job (`wwid`, else the path).
 - All steps take `runlist`, `dependsOn`, `always` and `prepare` (see Job).
 - `state` (`TD_State`) is derived from the Job entries: `IDLE`, `QUEUED`, the running step, or if the last finished step
-  failed `ERROR`, `NO_TAPE`, `BUSY` or `NOT_READY` (the last three from a rewind or an eject); the next good step clears it.
+  failed `ERROR`, `NO_TAPE`, `BUSY`, `NOT_READY` or `UNLOADED` (the last four from a rewind, an eject or a load); the next good step clears it.
   `tape.begin_of_tape` follows the steps. A good rewind turns an `UNKNOWN` tape into `ONLINE`.
 - `refreshTape()` asks again what tape is in the drive (`MTIOCGET`), the jobs do it before they start. If nobody answers (the drive is
   busy, hung, or no tape drive) what is known is kept and a tape is `E_Tape.UNKNOWN`; that is no reason to refuse a job.
@@ -259,8 +259,10 @@ thread ends when the function returns.
 ### TD_Ioctl.py
 
 A static class, the library for everything on the tape device: `rewind()`, `eject()`, `status()` (`MTIOCGET`), `serial()`,
-`readAttributes()`, `writeAttributes()` (`SG_IO`). A refusal is a `TD_Error` (an `OSError`) with the exit code of a step: 10 (no tape),
-11 (busy), 12 (it loads or unloads) or 1 (everything else). No command line any more: the steps are `CallCommand`s, and `TapeDrive` asks
+`readAttributes()`, `writeAttributes()` (`SG_IO`), `load()`, `ready()` (TEST UNIT READY and its sense). A refusal is a `TD_Error` (an `OSError`) with
+the exit code of a step: 10 (no tape), 11 (busy), 12 (it loads or unloads), 13 (a cartridge is in, but not loaded) or 1 (everything else).
+The sense only helps to tell 10, 12 and 13 apart; a drive that says nothing is treated as before (neither ready nor empty = 12). The state is kept
+in software, `TapeDrive` does not depend on what a drive answers. No command line any more: the steps are `CallCommand`s, and `TapeDrive` asks
 `status()` and `serial()` as urgent calls of `Job` (deadline `ASK_TIMEOUT`).
 
 Notes:
