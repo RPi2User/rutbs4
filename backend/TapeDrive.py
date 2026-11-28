@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import threading
 from typing import List, Tuple
 from enum import Enum
 
@@ -296,33 +295,22 @@ class TapeDrive:
                 self._noTape()
 
     # === ASKING THE DRIVE ====================================================
-    # In the process itself and not through Job: nothing here moves the tape, and Job's urgent commands stay with
-    # the disks. A hung drive can not hang the caller: the ioctl runs in a thread that is given up after ASK_TIMEOUT.
+    # Nothing here moves the tape, so it does not wait in the queue of the drive: an urgent call of Job, with a deadline.
+    # A hung drive can not hang the caller: after ASK_TIMEOUT the call is given up (its thread ends when the drive answers).
 
     def _ask(self, question):
-        """The answer of `question()`, None and a reason in `error` if it failed or took too long."""
-        answer: list = []
-        failure: list = []
-
-        def run() -> None:
-            try:
-                answer.append(question())
-            except Exception as ex:     # OSError: EBUSY while somebody else has the device, EIO if the drive refuses
-                failure.append(str(ex))
-
-        thread = threading.Thread(target=run, daemon=True)
-        thread.start()
-        thread.join(self.ASK_TIMEOUT)
-        if answer:
-            return answer[0]
-        self.error = failure[0] if failure else "no answer within " + str(self.ASK_TIMEOUT) + " s"
+        """The answer of `question(path)`, None and a reason in `error` if it failed or took too long."""
+        call: CallCommand = Job.Run(CallCommand(question, self.path), int(self.ASK_TIMEOUT * 1000))     # type: ignore
+        if call.exitCode == 0:
+            return call.result
+        self.error = " ".join(call.stderr) or "no answer within " + str(self.ASK_TIMEOUT) + " s"
         return None
 
     def refreshDrive(self) -> None:
         """Vendor, model and serial. The drive works without them."""
         self.vendor = self.sysfsRead(self.path, "vendor") or self.vendor
         self.model = self.sysfsRead(self.path, "model") or self.model
-        self.serial = self._ask(lambda: TD_Ioctl.serial(self.path)) or ""
+        self.serial = self._ask(TD_Ioctl.serial) or ""
 
     def refreshTape(self) -> None:
         """
@@ -331,7 +319,7 @@ class TapeDrive:
         """
         if self.tape_override:
             return
-        status: dict | None = self._ask(lambda: TD_Ioctl.status(self.path))
+        status: dict | None = self._ask(TD_Ioctl.status)
         if status is None:              # keep what is known
             if self.tape.state is E_Tape.NO_TAPE:
                 self.tape.state = E_Tape.UNKNOWN
