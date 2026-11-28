@@ -260,11 +260,11 @@ class UT_TapeDrive(unittest.TestCase):
         "What goes into the ioctls: the layout of struct mtget and sg_io_hdr, the commands of the cartridge memory"
         import ctypes
         self.assertEqual(ctypes.sizeof(TapeIoctl.SG_Header), 88 if ctypes.sizeof(ctypes.c_void_p) == 8 else 64)
-        data: bytes = TapeIoctl.attributeData(["rutbs", "4000", "fingerprint"])
+        data: bytes = TapeIoctl.attributeData(["tbkd", "4000", "fingerprint"])
         self.assertEqual(len(data), 4 + 3 * 5 + 32 + 8 + 160)
         self.assertEqual(data[:4], struct.pack(">I", len(data) - 4))
         self.assertEqual(data[4:9], bytes([0x08, 0x01, 1, 0, 32]))
-        self.assertEqual(data[9:41], b"rutbs".ljust(32))
+        self.assertEqual(data[9:41], b"tbkd".ljust(32))
         self.assertTrue(data.endswith(b"fingerprint".ljust(160, b"\0")))
         with self.assertRaises(ValueError):
             TapeIoctl.attributeData(["x" * 33, "4000", "f"])
@@ -285,7 +285,7 @@ class UT_TapeDrive(unittest.TestCase):
             try:
                 self.assertEqual(TapeIoctl.serial(plain), "1210173183")
                 self.assertEqual(TapeIoctl.readAttributes(plain), struct.pack(">I", 0))
-                TapeIoctl.writeAttributes(plain, ["rutbs", "4000", "fp"])
+                TapeIoctl.writeAttributes(plain, ["tbkd", "4000", "fp"])
                 def refused(fd, request, argument):
                     argument.host_status = 5
                 TapeIoctl.fcntl.ioctl = refused                             # type: ignore

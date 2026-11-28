@@ -14,10 +14,13 @@ class Version:
 
     | `Version.`           | Description                                  |
     |----------------------|----------------------------------------------|
+    | `Version.NAME`       | "tbkd", the TOC `format` and the application name in the chip |
     | `Version.text()`     | "4.0.0"                                      |
     | `Version.word()`     | 16 bit value, stored on tape / in the chip   |
     | `Version.fromWord()` | 16 bit value -> "4.0.0"                      |
     """
+
+    NAME: str = "tbkd"
 
     MAJOR: int = 4
     MINOR: int = 0

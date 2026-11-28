@@ -5,7 +5,7 @@ State: working tree of 2026-11-18. Where the project is heading: [DESIGN.md](DES
 
 ## Big picture
 
-rutbs4 writes files to LTO tape. Everything is done by shelling out to standard tools
+tbkd writes files to LTO tape. Everything is done by shelling out to standard tools
 (`dd`, `openssl`, `find`, `stat`) and ioctls on the tape device (`TapeIoctl.py`); Python only builds the command strings and
 tracks their state.
 
@@ -103,7 +103,7 @@ File encryption via `openssl aes-{128,256}-{cbc,ctr} -pbkdf2`.
 - `E_Mode.NONE` turns both into no-ops. States (`E_State`): `IDLE`, `ENCRYPT`, `DECRYPT`, `ERROR`.
 
 Notes:
-- The key is used as a passphrase (`-pass env:RUTBS_KEY`), not as raw key. openssl derives
+- The key is used as a passphrase (`-pass env:TBKD_KEY`), not as raw key. openssl derives
   the real AES key from it, so `KeyLength` does not have to match the AES mode.
 - The key is not on the command line, but `Key._asdict()` still prints key and IV.
 
@@ -285,13 +285,13 @@ Notes:
 
 ### Spool.py
 
-The spool directory of one job: `<mount>/rutbs-spool/<epoch>_<fingerprint>/`.
+The spool directory of one job: `<mount>/tbkd-spool/<epoch>_<fingerprint>/`.
 
 - `Spool(mountpoint, fingerprint)` — raises `ValueError` unless `mountpoint` is a mount
   point. `create()` makes the directory (mode 0700, `FileExistsError` if it exists),
   `file(id)` is the path `0001.crypt` of a tape file number, `remove()` deletes the
-  directory (and `rutbs-spool` if it is empty). `remove()` refuses paths that are not below
-  `rutbs-spool`.
+  directory (and `tbkd-spool` if it is empty). `remove()` refuses paths that are not below
+  `tbkd-spool`.
 
 ### TD_Pool.py
 
@@ -403,11 +403,11 @@ job.wait()                    # then job.state: COMPLETED only if every file is 
 ### write_folder_to_tape.py
 
 Command line wrapper around one `WriteJob`, from a sprint. It goes away once the REST API can do
-the same. The passphrase comes from `RUTBS_PASSPHRASE` or is asked for.
+the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for.
 
 ```
-RUTBS_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /stornvme
-RUTBS_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /mnt/data \
+TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /stornvme
+TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /mnt/data \
         --tape /tmp/faketape.bin --rewind-cmd true --eject-cmd true
 ```
 
@@ -424,7 +424,7 @@ file as tape `--tape`, `--rewind-cmd`, `--lto-version`.
 
 Command line wrapper around one `ReadJob`, goes away together with `write_folder_to_tape.py`. Shows
 the tape (fingerprint, date, host), then asks for the passphrase (three
-tries) or takes `RUTBS_PASSPHRASE`. The tape is rewound, never ejected.
+tries) or takes `TBKD_PASSPHRASE`. The tape is rewound, never ejected.
 
 ```
 python3 read_tape_to_folder.py --target /data/restore --spool /stornvme --toc-dir /data/tocs
@@ -452,18 +452,18 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
 | `UT_Tape.py` | hardware id parsing | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
-| `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
+| `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_Job.py` | dependencies, failure propagation, priorities, tape order, runlist abort, `waitFor`, scheduler thread, `prepare`, `Failed()` | — |
 | `UT_TapeDrive.py` | the commands of the steps (incl. seeking), derived state, override template, error cleared by the next good step, block sizes, answers of a rewind, the ioctl helper, an unknown tape | — |
 | `UT_BlockSizeBenchmark.py` | the pick rule (incl. the warning and the default), the run list on a fake drive, a failing candidate stops nothing | `openssl`, `dd` |
-| `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file, spool gone); **on the real drive** (`RUTBS_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
-| `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, both TOCs equivalent, an unreadable file leaves the tape alone | `openssl`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
-| `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, spool, abort | `openssl`, a mount point (`/dev/shm` or `RUTBS_TEST_MOUNT`) |
+| `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file, spool gone); **on the real drive** (`TBKD_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
+| `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, both TOCs equivalent, an unreadable file leaves the tape alone | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
+| `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, spool, abort | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_TableOfContent.py` | header, seal / open round trip, wrong passphrase, TOC directory | `openssl` |
 
 - Fixtures are made at run time in a temporary directory (`tests/fixtures.py`, seeded, so the same bytes every time) and removed after the test class.
 - Verified on 2026-11-18: all fourteen test files pass; `UT_ReadJob` also on the real LTO-8.
-- Verified on 2026-11-28 (host without a drive): 165 tests, 6 skipped (3 need a real drive, `RUTBS_TEST_TAPE=1`, and 3 need flask).
+- Verified on 2026-11-28 (host without a drive): 162 tests, 3 skipped (they need a real drive, `TBKD_TEST_TAPE=1`).
 - `UT_TableOfContent.G` fails in about one of four runs, since before 2026-11-22: right after the start `/proc/<pid>/io` may not be readable yet,
   and the message about it is part of the text that is compared.
 

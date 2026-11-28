@@ -1,6 +1,6 @@
 # Target Design
 
-What rutbs4 is supposed to become. Decisions are from the architecture review on
+What tbkd is supposed to become. Decisions are from the architecture review on
 2026-11-16; items marked **(proposal)** are not confirmed yet.
 For the current state of each source file see [SOURCES.md](SOURCES.md).
 
@@ -101,7 +101,7 @@ The Design aims to keep leading and trailing TOC identical. They differ by one c
   - If the chip already holds a fingerprint, the TOC uses that one, so the chip is not
     rewritten on every registration of the tape.
 - Attributes used on the chip (READ / WRITE ATTRIBUTE, ioctl `SG_IO` on `nstX`):
-  `0x0801` application name = `rutbs`, `0x0802` application version = version as hex,
+  `0x0801` application name = `tbkd`, `0x0802` application version = version as hex,
   `0x0803` user medium text label = fingerprint. Checked on the LTO-8 (2026-11-22): `format()` wrote and
   both paths read it back, the other 34 attributes of the chip stayed as they were. Open: is it still there after an eject and a new load?
 
@@ -134,7 +134,7 @@ the job; for every file it shows which step failed and why. Its size does not ma
   A wrong passphrase shows as a body that is not valid JSON.
 - The clear-text header must never contain key material. The drive snapshot in the header
   therefore must not carry the file the drive is working on.
-- Every final TOC is also stored in the TOC directory of the backend (default `/opt/rutbs`)
+- Every final TOC is also stored in the TOC directory of the backend (default `/opt/tbkd`)
   as `YYYYMMDD_hhmmss_<fingerprint>.json`. This loose collection answers which tape holds a
   file, and a passphrase can be tested against it without loading the tape.
 - **(proposal)** Container: `{"header": {…}, "body": "…"}` in one JSON document, see
@@ -232,7 +232,7 @@ There is no second, blocking way to run a phase. The phases are implemented in
 - Input and output path arrive with the API request. A request is answered with an error
   until it is complete; nothing is guessed.
 - Every job gets its own spool directory:
-  `<mount>/rutbs-spool/<epoch>_<fingerprint>/` with the TOC, the checksum list and the
+  `<mount>/tbkd-spool/<epoch>_<fingerprint>/` with the TOC, the checksum list and the
   encrypted files. It is removed when the job is done. The mount must be a real mount
   point (`backend/Mount.py` finds them with `findmnt`), a plain directory is refused.
 - Encrypted files in the spool are named after their tape file number (`0001.crypt`),
@@ -323,7 +323,7 @@ There is no second, blocking way to run a phase. The phases are implemented in
 
   | Argument | Default |
   |----------|---------|
-  | TOC directory | `/opt/rutbs` |
+  | TOC directory | `/opt/tbkd` |
   | machine id file | `/etc/machine-id` |
 - Configuration (paths, thread limit, …) is set at run time through the API and held in
   memory. The frontend is responsible for providing it.

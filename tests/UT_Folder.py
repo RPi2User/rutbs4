@@ -28,10 +28,10 @@ class UT_Folder(unittest.TestCase):
         - D:     A failing File aborts the rest of the write
     Depdencies:
     - openssl (to build the expected ciphertext for the roundtrip check)
-    - AE: a mount point, /dev/shm or RUTBS_TEST_MOUNT=<mount point>
+    - AE: a mount point, /dev/shm or TBKD_TEST_MOUNT=<mount point>
     """
 
-    MOUNT: str = os.environ.get("RUTBS_TEST_MOUNT", "/dev/shm")
+    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")
 
     def setUp(self) -> None:
         Job.Stop()
@@ -141,7 +141,7 @@ class UT_Folder(unittest.TestCase):
                     os.chmod(locked, 0o700)
         print("AF_INCOMPLETE_SCAN")
 
-    @unittest.skipUnless(os.path.ismount(MOUNT), "needs a mount point: /dev/shm or RUTBS_TEST_MOUNT")
+    @unittest.skipUnless(os.path.ismount(MOUNT), "needs a mount point: /dev/shm or TBKD_TEST_MOUNT")
     def test_AE_spool(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src: str = os.path.join(tmp, "src")

@@ -5,7 +5,7 @@ The pieces that exist today are `CartridgeMemory.format()` (writes a new fingerp
 and the default block size `128K` in `TapeDrive`. The result is not stored in the cartridge memory yet.
 
 A tape is **formatted** once, before its first use, and again whenever the operator wants. Formatting
-prepares the cartridge for rutbs: it gives the tape its identity and finds out how to write to it fast.
+prepares the cartridge for tbkd: it gives the tape its identity and finds out how to write to it fast.
 
 ## What a format does
 
@@ -87,7 +87,7 @@ A half height LTO-8 drive is slower than the table (300 instead of 360 MB/s, its
 
 | Attribute | Format | Content                                                                 |
 |-----------|--------|-------------------------------------------------------------------------|
-| `0x0801`  | ASCII  | application name, `rutbs`                                               |
+| `0x0801`  | ASCII  | application name, `tbkd`                                               |
 | `0x0802`  | ASCII  | application version, the backend version as 4 hex digits               |
 | `0x0803`  | text   | user medium text label, the fingerprint                                 |
 | `0x080B`  | ASCII  | application format version, 16 bytes, proposal: `bs=262144` (block size in bytes). To be checked on the drive |

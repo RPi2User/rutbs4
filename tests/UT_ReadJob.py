@@ -68,11 +68,11 @@ class UT_ReadJob(unittest.TestCase):
         - E: (real drive) write a folder, read it back: files identical, TOCs compared, tape rewound, NOT ejected
         - F: (real drive) a wrong passphrase queues nothing
     Depdencies:
-    - openssl, a mount point for the spool (/dev/shm or RUTBS_TEST_MOUNT)
-    - E and F write to the FIRST tape drive from its begin: only with RUTBS_TEST_TAPE=1 (RUTBS_TEST_MOUNT=<mount point>)
+    - openssl, a mount point for the spool (/dev/shm or TBKD_TEST_MOUNT)
+    - E and F write to the FIRST tape drive from its begin: only with TBKD_TEST_TAPE=1 (TBKD_TEST_MOUNT=<mount point>)
     """
 
-    MOUNT: str = os.environ.get("RUTBS_TEST_MOUNT", "/dev/shm")      # a mount point for the spool and the files
+    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")      # a mount point for the spool and the files
     PASSPHRASE: str = "passphrase"
 
     def setUp(self) -> None:
@@ -331,8 +331,8 @@ class UT_ReadJob(unittest.TestCase):
     # === REAL DRIVE ==========================================================
 
     def _realDrive(self):
-        if os.environ.get("RUTBS_TEST_TAPE") != "1":
-            self.skipTest("RUTBS_TEST_TAPE=1 is not set: this test overwrites the tape in the drive")
+        if os.environ.get("TBKD_TEST_TAPE") != "1":
+            self.skipTest("TBKD_TEST_TAPE=1 is not set: this test overwrites the tape in the drive")
         drives: list = TD_Pool().gatherDrives()
         if not drives:
             self.skipTest("no tape drive")

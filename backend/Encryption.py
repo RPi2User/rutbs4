@@ -81,7 +81,7 @@ class E_Mode(Enum):
 
 class Encryption:
 
-    KEY_ENV: str = "RUTBS_KEY"  # openssl reads the key from the environment, so it is not visible in `ps`
+    KEY_ENV: str = "TBKD_KEY"  # openssl reads the key from the environment, so it is not visible in `ps`
 
     MODE_CMD = {
         E_Mode.AES128CBC: "openssl aes-128-cbc -pbkdf2 ",

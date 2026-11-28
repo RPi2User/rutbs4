@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Restore a tape to a folder: one ReadJob (read the first TOC, ask for the passphrase, then every file is read,
-decrypted and checked against its checksum; the last TOC decides whether the tape is valid). The passphrase comes from RUTBS_PASSPHRASE or is asked for.
+decrypted and checked against its checksum; the last TOC decides whether the tape is valid). The passphrase comes from TBKD_PASSPHRASE or is asked for.
 The tape is rewound and NOT ejected.
 
 Example (real LTO drive, the first drive found):
@@ -52,7 +52,7 @@ def main() -> int:
 
     print(f"Tape {header['fingerprint']} written {header['created']} on {header['hostname']}")
 
-    given = os.environ.get("RUTBS_PASSPHRASE")
+    given = os.environ.get("TBKD_PASSPHRASE")
     plain = header["body_cipher"] == "NONE"      # nothing to ask for
     for attempt in range(1 if given or plain else 3):
         passphrase = "" if plain else given or getpass.getpass("Passphrase for this tape: ")

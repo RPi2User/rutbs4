@@ -25,7 +25,7 @@ note over Caller,Backend: Fetches the root endpoint of the backend
     activate Caller
         Caller ->> Backend: GET: {/}
         activate Backend
-            Backend ->> Caller: 200: {'THIS IS A RUTBS BACKEND'}
+            Backend ->> Caller: 200: {'THIS IS A TBKD BACKEND'}
         deactivate Backend
     deactivate Caller
     end

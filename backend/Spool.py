@@ -8,7 +8,7 @@ from backend.Mount import Mount
 class Spool:
 
     """
-    The spool directory of one job: `<mount>/rutbs-spool/<epoch>_<fingerprint>/`.
+    The spool directory of one job: `<mount>/tbkd-spool/<epoch>_<fingerprint>/`.
     It holds the encrypted files until the drive has taken them, named after their tape
     file number (`0001.crypt`) because two files in different directories may share a name.
 
@@ -17,10 +17,10 @@ class Spool:
     | `Spool(mountpoint, fingerprint)` | `mountpoint` must be a mount point, not just a directory |
     | `create()`         | Makes the directory (mode 0700) and returns its path         |
     | `file(id)`         | Path of the encrypted file with this tape file number        |
-    | `remove()`         | Deletes the directory with everything in it (and `rutbs-spool` if empty) |
+    | `remove()`         | Deletes the directory with everything in it (and `tbkd-spool` if empty) |
     """
 
-    DIR: str = "rutbs-spool"
+    DIR: str = "tbkd-spool"
 
     def __init__(self, mountpoint: str, fingerprint: str, epoch: int = 0):
         mount: Mount | None = Mount.of(mountpoint) # TODO We are the backend, under which scenario is typeOf(mount) == None?
@@ -43,7 +43,7 @@ class Spool:
             raise ValueError("Not a spool directory: " + self.path)
         shutil.rmtree(self.path, ignore_errors=True)
         try:
-            os.rmdir(os.path.dirname(self.path))    # the rutbs-spool directory, if no other job uses it
+            os.rmdir(os.path.dirname(self.path))    # the tbkd-spool directory, if no other job uses it
         except OSError:
             pass
 

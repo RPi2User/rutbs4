@@ -1,7 +1,7 @@
 {
   "_comment": "Example of the slim TOC proposal as it would be stored. The body is encrypted with the cipher named in header.body_cipher (openssl aes-256-ctr -pbkdf2); base64 is only the text form of the encrypted bytes, because JSON cannot hold binary data. Passphrase of this example: correct horse battery staple",
   "header": {
-    "format": "rutbs",
+    "format": "tbkd",
     "version": 16384,
     "fingerprint": "1f5585a4-95d6-4304-bd04-df67d5553521",
     "state": "IDLE",

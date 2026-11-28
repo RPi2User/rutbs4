@@ -19,7 +19,7 @@ class CartridgeMemory:
 
     | Attribute | Format | Bytes | Content                                          |
     |-----------|--------|-------|--------------------------------------------------|
-    | `0x0801`  | ASCII  | 32    | `appName`, always `rutbs`                        |
+    | `0x0801`  | ASCII  | 32    | `appName`, always `tbkd`                        |
     | `0x0802`  | ASCII  | 8     | `version`, the backend version as 4 hex digits   |
     | `0x0803`  | text   | 160   | `fingerprint`, a UUID                            |
 
@@ -47,7 +47,7 @@ class CartridgeMemory:
     ID_NAME: int = 0x0801
     ID_VERSION: int = 0x0802
     ID_LABEL: int = 0x0803
-    APP_NAME: str = "tbkd"
+    APP_NAME: str = Version.NAME
 
     def __init__(self, device: str = "", drive: str = "", tool: str = "") -> None:
         self.device: str = device               # non-rewinding device of the drive, e.g. /dev/nst0

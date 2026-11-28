@@ -1,10 +1,7 @@
 # Main TODO Scratchpad
 
-- Rename project from "rutbs" back to tbk
-  - rutbs contains tape-backup (tbk) in Version 4.0.0
-  - "the backend" is "tbkd" with it's first Version 4.0.0
-  - "the CLI" is "tbk" as successor to tbk-v3 with its init. Version 4.0.0
-  - "the GUI" will be "Manager for tbk / tbk-manager" with init. Version 4.0.0
+- Names: "the backend" is "tbkd" (done, Version 4.0.0), "the CLI" is "tbk" as successor to tbk-v3 with its init. Version 4.0.0,
+  "the GUI" will be "Manager for tbk / tbk-manager" with init. Version 4.0.0
 - Drive state machine: ask the drive for its state before every action except trivial ones (CM read, status). Find the SCSI query that shows "busy" while a write runs. See DESIGN.md, "Drives".
 - **At the drive, as soon as somebody can load a tape** (as of 2026-11-22):
   - LTO-8: is the fingerprint still in the chip after an eject and a new load?

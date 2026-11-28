@@ -85,7 +85,7 @@ class ReadJob:
                 text: str = f.read()
             TableOfContent.readHeader(text)
             return text
-        except (OSError, ValueError):      # not there, not text, not JSON, not a rutbs TOC
+        except (OSError, ValueError):      # not there, not text, not JSON, not a tbkd TOC
             return ""
 
     def open(self) -> dict:
@@ -108,7 +108,7 @@ class ReadJob:
         self.spool.remove()                 # the TOC is in memory now
 
         if not self._first:
-            why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a rutbs TOC"
+            why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a tbkd TOC"
             raise RuntimeError("Cannot read the first TOC: " + why)
         self._opened = True
         return TableOfContent.readHeader(self._first)
@@ -143,7 +143,7 @@ class ReadJob:
         try:
             text: str = self._text(self._lastPath)
             if not text:
-                raise RuntimeError("the last tape file is not a rutbs TOC")
+                raise RuntimeError("the last tape file is not a tbkd TOC")
             last: dict = TableOfContent.open(text, self._passphrase)
             differences: List[str] = TableOfContent.differences(self._plan, last)
             if differences:

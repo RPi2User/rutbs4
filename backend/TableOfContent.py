@@ -35,7 +35,7 @@ class TOC_Header:
     (TapeDrive._asdict() would carry the file the drive is working on).
     """
 
-    FORMAT: str = "rutbs"
+    FORMAT: str = Version.NAME
 
     def __init__(self, tapeDrive: TapeDrive, threadCount: int, fingerprint: str = "",
                  bodyCipher: E_Mode = E_Mode.AES256CTR):
@@ -184,7 +184,7 @@ class TableOfContent:
     def readHeader(text: str) -> dict:
         document: dict = json.loads(text)
         if document.get("header", {}).get("format") != TOC_Header.FORMAT:
-            raise ValueError("Not a rutbs TOC")
+            raise ValueError("Not a tbkd TOC")
         return document["header"]
 
     @staticmethod

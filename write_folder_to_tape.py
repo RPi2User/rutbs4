@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 Write a folder to tape: one WriteJob (every file checksummed, rewind, first TOC, every file encrypted with
-its own key and written, last TOC, rewind). The passphrase comes from RUTBS_PASSPHRASE or is
+its own key and written, last TOC, rewind). The passphrase comes from TBKD_PASSPHRASE or is
 asked for; with --encryption none there is no passphrase and the TOC is plain. The tape is NOT ejected unless --eject is given.
 
 Example (real LTO drive, the first drive found):
-    RUTBS_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder --spool /stornvme
+    TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder --spool /stornvme
 
 Example (no SCSI tooling / no hardware, a regular file as tape):
-    RUTBS_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder --spool /mnt/data \\
+    TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder --spool /mnt/data \\
         --tape /tmp/faketape.bin --rewind-cmd true --eject-cmd true
 """
 
@@ -62,7 +62,7 @@ def main() -> int:
     args = parse_args()
     Job.KillAtExit()
     unencrypted = args.encryption == "none"
-    passphrase = "" if unencrypted else os.environ.get("RUTBS_PASSPHRASE") or getpass.getpass("Passphrase for this tape: ")
+    passphrase = "" if unencrypted else os.environ.get("TBKD_PASSPHRASE") or getpass.getpass("Passphrase for this tape: ")
     Job.limit = args.threads
 
     if args.tape:

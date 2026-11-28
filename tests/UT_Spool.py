@@ -16,11 +16,11 @@ class UT_Spool(unittest.TestCase):
         - B:  Spool is created on the mount, with the expected name and mode, and removed again
         - C:  Only mount points are accepted, a spool is never shared
     Depdencies:
-    - a mount point: /dev/shm, or RUTBS_TEST_MOUNT=<mount point>
+    - a mount point: /dev/shm, or TBKD_TEST_MOUNT=<mount point>
     - findmnt
     """
 
-    MOUNT: str = os.environ.get("RUTBS_TEST_MOUNT", "/dev/shm")
+    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")
 
     def setUp(self) -> None:
         if not os.path.ismount(self.MOUNT):
@@ -41,8 +41,8 @@ class UT_Spool(unittest.TestCase):
 
     def test_B_createAndRemove(self) -> None:
         spool: Spool = Spool(self.MOUNT, "ut-spool", epoch=1234)
-        self.assertEqual(spool.path, os.path.join(self.MOUNT, "rutbs-spool/1234_ut-spool"))
-        self.assertEqual(spool.file(7), os.path.join(self.MOUNT, "rutbs-spool/1234_ut-spool/0007.crypt"))
+        self.assertEqual(spool.path, os.path.join(self.MOUNT, "tbkd-spool/1234_ut-spool"))
+        self.assertEqual(spool.file(7), os.path.join(self.MOUNT, "tbkd-spool/1234_ut-spool/0007.crypt"))
 
         try:
             spool.create()

@@ -51,7 +51,7 @@ class UT_TableOfContent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             header: dict = self._toc(tmp).header._asdict()
 
-            self.assertEqual(header["format"], "rutbs")
+            self.assertEqual(header["format"], "tbkd")
             self.assertEqual(header["version"], Version.word())
             self.assertEqual(header["state"], "IDLE")
             self.assertEqual(header["threadCount"], 2)

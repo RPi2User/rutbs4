@@ -202,9 +202,9 @@ class TapeDrive:
         per second the progress on stderr.
         """
         count: int = -(-size // blocksize)      # rounded up, the block size is what is tested
-        cmd: Command = Command("openssl enc -aes-128-ctr -pbkdf2 -pass env:RUTBS_BENCH_KEY < /dev/zero 2>/dev/null | " +
+        cmd: Command = Command("openssl enc -aes-128-ctr -pbkdf2 -pass env:TBKD_BENCH_KEY < /dev/zero 2>/dev/null | " +
                                "dd of=" + Command.quote(self.path) + " iflag=fullblock conv=nocreat status=progress bs=" + str(blocksize) + " count=" + str(count),
-                               filesize=count * blocksize, env={"RUTBS_BENCH_KEY": os.urandom(16).hex(), "LC_ALL": "C"})
+                               filesize=count * blocksize, env={"TBKD_BENCH_KEY": os.urandom(16).hex(), "LC_ALL": "C"})
         return self._queue(TD_State.WRITE, cmd, runlist, dependsOn, always, prepare)
 
     def Read(self, target: str, size: int = -1, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None,

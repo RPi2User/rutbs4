@@ -28,10 +28,10 @@ class UT_WriteJob(unittest.TestCase):
         - H: unencrypted: plain files on the tape, plain TOC without keys, no spool
     The fake tape is truncated by every write, so only the last tape file (the last TOC) is left on it.
     Depdencies:
-    - openssl, a mount point for the spool: /dev/shm, or RUTBS_TEST_MOUNT=<mount point>
+    - openssl, a mount point for the spool: /dev/shm, or TBKD_TEST_MOUNT=<mount point>
     """
 
-    MOUNT: str = os.environ.get("RUTBS_TEST_MOUNT", "/dev/shm")
+    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")
     PASSPHRASE: str = "passphrase"
 
     def setUp(self) -> None:

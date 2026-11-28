@@ -20,7 +20,7 @@ class UT_Tape(unittest.TestCase):
         - G: reading through the tool; a failing tool leaves the fields empty and sets the error
         - H: format() writes name, version and a NEW fingerprint, the fields follow when the write succeeded
         - I: a failed write keeps the old values
-        - J: (real drive) the chip of the loaded tape was read when the drive started, only with RUTBS_TEST_TAPE=1; never writes
+        - J: (real drive) the chip of the loaded tape was read when the drive started, only with TBKD_TEST_TAPE=1; never writes
         - EB: the tape keeps the generic device of its drive, only a loaded tape gets a chip to read
     """
 
@@ -127,7 +127,7 @@ class UT_Tape(unittest.TestCase):
         """What a drive answers: a read-only binary attribute, then ours padded like the drive pads them."""
         return (self._attr(0x0000, 0x80, (4096).to_bytes(8, "big")) +
                 self._attr(0x0401, 0x81, b"SERIAL".ljust(32)) +
-                self._attr(0x0801, 0x01, b"rutbs".ljust(32)) +
+                self._attr(0x0801, 0x01, b"tbkd".ljust(32)) +
                 self._attr(0x0802, 0x01, b"4000".ljust(8)) +
                 self._attr(0x0803, 0x02, fingerprint.encode().ljust(160, b"\0")))
 
@@ -141,7 +141,7 @@ class UT_Tape(unittest.TestCase):
     def test_EA_ParseAnswer(self) -> None:
         "ASCII and text attributes lose their padding, binary ones and the drive's own are not returned"
         attrs: dict = CartridgeMemory.parse(self._dump(self._chip()).splitlines())
-        self.assertEqual(attrs[0x0801], "rutbs")
+        self.assertEqual(attrs[0x0801], "tbkd")
         self.assertEqual(attrs[0x0802], "4000")
         self.assertEqual(attrs[0x0803], "11111111-2222-3333-4444-555555555555")
         self.assertNotIn(0x0000, attrs)
@@ -176,7 +176,7 @@ class UT_Tape(unittest.TestCase):
             self.assertEqual((Job.Get(entry).tape, Job.Get(entry).urgent), ("drive-1", False))
             self.assertRaises(RuntimeError, cm.read)                    # one step at a time
             Job.Wait([entry])
-            self.assertEqual(cm.appName, "rutbs")
+            self.assertEqual(cm.appName, "tbkd")
             self.assertEqual(cm.version, "4.0.0")
             self.assertEqual(cm.fingerprint, "11111111-2222-3333-4444-555555555555")
             self.assertEqual(cm.error, "")
@@ -203,11 +203,11 @@ class UT_Tape(unittest.TestCase):
 
             with open(record) as f:
                 args: list = f.read().split()
-            self.assertEqual(args[:4], ["writeattr", "/dev/nstX", "rutbs", "%04x" % Version.word()])
+            self.assertEqual(args[:4], ["writeattr", "/dev/nstX", "tbkd", "%04x" % Version.word()])
             first: str = cm.fingerprint
             self.assertEqual(args[4], first)
             self.assertRegex(first, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-            self.assertEqual((cm.appName, cm.version, cm.error), ("rutbs", Version.text(), ""))
+            self.assertEqual((cm.appName, cm.version, cm.error), ("tbkd", Version.text(), ""))
 
             cm.format()
             Job.Wait([cm.entry])
@@ -242,8 +242,8 @@ class UT_Tape(unittest.TestCase):
 
     def test_JA_RealDrive(self) -> None:
         "Reads the chip of the first drive, writes nothing. Both an answer and an error are a result"
-        if os.environ.get("RUTBS_TEST_TAPE") != "1":
-            self.skipTest("RUTBS_TEST_TAPE=1 is not set")
+        if os.environ.get("TBKD_TEST_TAPE") != "1":
+            self.skipTest("TBKD_TEST_TAPE=1 is not set")
         drives: list = TD_Pool().gatherDrives()
         if not drives:
             self.skipTest("no tape drive")
@@ -253,7 +253,7 @@ class UT_Tape(unittest.TestCase):
         cm: CartridgeMemory = tape.cartridgeMemory
         Job.Wait([cm.read()], 60)
         print(cm)
-        self.assertTrue(cm.error or cm.appName in ("", "rutbs"))
+        self.assertTrue(cm.error or cm.appName in ("", "tbkd"))
         print("JA_REAL_DRIVE")
 
 if __name__ == '__main__':
