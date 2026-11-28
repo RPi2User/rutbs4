@@ -30,8 +30,10 @@ Every function raises `TD_Error` (an `OSError`) if the driver refuses. Its `exit
 
 What a drive says is a help, never the truth: `TapeDrive` keeps the state in software. Where a drive says nothing useful
 (`ready()` fails, or answers something unknown) a rewind that is refused with EIO is `NOT_READY`, as it was before.
-Measured on an LTO-3 (IBM ULTRIUM-TD3), TEST UNIT READY after an eject: `04/02` while the cartridge is still in the drive, `3A/00`
-when it is taken out, `04/01` for the 9 s of loading after it is put in again.
+Measured on an LTO-3 (IBM ULTRIUM-TD3) and an LTO-8 (IBM ULT3580-HH8), TEST UNIT READY after an eject: `04/02` while the cartridge is
+still in the drive (`MTIOCGET`: not online, not "no tape"), `3A/00` when it is taken out (`noTape`), `04/01` while it loads after it is put in
+again (9 s on the LTO-3, 15 s on the LTO-8), then ready. `load()` brings a cartridge back that is still in the drive (14 s on both), nobody
+has to take it out. After a load the driver does not say begin of tape (`beginOfTape: False`), only a rewind does.
 
 The device is opened with O_NONBLOCK: a normal open waits 2 minutes for a tape if there is none (`dd` does, too).
 So a rewind answers at once and is the way to ask the drive whether it can take an order.
