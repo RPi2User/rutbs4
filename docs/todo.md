@@ -82,6 +82,13 @@
     "look in the trailer". So the tape can start as soon as the first file is encrypted, no barrier on all checksums.
     This replaces the rule "both TOCs are equivalent" (DESIGN.md) once it is built; the leading TOC then has the plan and
     the keys, not the checksums.
+  - **Seen 2026-11-29 (LTO-8, 227 files, 4 threads): the drive idles for the whole checksum phase** (43 min and 86 of 914 entries
+    later nothing is on the tape yet). The tape should start as soon as the checksum of the **first** file is done.
+  - **Order: the largest file first, then the next smaller one down to the smallest** (ties by relative path, so it is still fixed when the
+    job is created and does not depend on timing). Replaces "sorted by relative path" (DESIGN.md). The big checksum starts first, the
+    many small ones run while the drive writes the big ones, so the checksum threads stay ahead of the drive.
+  - Needs: the leading TOC without checksums (see above), and the `waitFor` of the first TOC on all checksums goes away; each write
+    waits for the checksum of its own file only. The trailing TOC still waits for all of them.
   - Every byte is read **at least twice**: (1) always, to make the checksum; (2) to write it, or to encrypt and write it.
     Reading twice is wanted: if the link to the SAN fails under the stress of the first read, a single pass would put
     corrupt data on the tape.
