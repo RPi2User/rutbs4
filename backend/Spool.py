@@ -1,3 +1,4 @@
+import atexit
 import json
 import os
 import shutil
@@ -18,6 +19,8 @@ class Spool:
     | `create()`         | Makes the directory (mode 0700) and returns its path         |
     | `file(id)`         | Path of the encrypted file with this tape file number        |
     | `remove()`         | Deletes the directory with everything in it (and `tbkd-spool` if empty) |
+
+    The spool is removed when the program ends, however it ends (Ctrl+C, SIGTERM, an exception): a queued closing step would never run then.
     """
 
     DIR: str = "tbkd-spool"
@@ -33,6 +36,7 @@ class Spool:
 
     def create(self) -> str:
         os.makedirs(self.path, mode=0o700)      # exists already -> FileExistsError, a spool is never shared
+        atexit.register(self.remove)
         return self.path
 
     def file(self, id: int) -> str:
@@ -41,6 +45,7 @@ class Spool:
     def remove(self) -> None:
         if os.path.basename(os.path.dirname(self.path)) != self.DIR:    # never delete anything else
             raise ValueError("Not a spool directory: " + self.path)
+        atexit.unregister(self.remove)
         shutil.rmtree(self.path, ignore_errors=True)
         try:
             os.rmdir(os.path.dirname(self.path))    # the tbkd-spool directory, if no other job uses it

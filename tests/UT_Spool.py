@@ -74,5 +74,22 @@ class UT_Spool(unittest.TestCase):
             spool.remove()      # refuses to delete anything that is not a spool
 
 
+    def test_C_removedWhenTheProgramEnds(self) -> None:
+        "Ctrl+C or SIGTERM must not leave the spool behind: a queued closing step does not run any more"
+        import signal
+        import subprocess
+        import sys
+        code: str = ("import sys, time\nfrom backend.Job import Job\nfrom backend.Spool import Spool\nJob.KillAtExit()\n"
+                     "s = Spool(sys.argv[1], 'ut-exit')\nprint(s.create(), flush=True)\ntime.sleep(60)\n")
+        for number in (signal.SIGINT, signal.SIGTERM):
+            child = subprocess.Popen([sys.executable, "-c", code, self.MOUNT], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                     cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            path: str = child.stdout.readline().strip()     # type: ignore
+            self.assertTrue(os.path.isdir(path), number.name)
+            child.send_signal(number)
+            child.wait(timeout=10)
+            self.assertFalse(os.path.exists(path), number.name + ": the spool is still there")
+        print("C_REMOVED_AT_EXIT")
+
 if __name__ == "__main__":
     unittest.main()
