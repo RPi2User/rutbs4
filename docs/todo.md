@@ -23,10 +23,8 @@
      `fixtures.raw()` (seeded, 16 MiB), nothing is searched on a disk. Remove the entry.
   4. *`UnitTest.sh` should end with an error if a test failed.* Obsolete: it is `exec python3 -m unittest ...`, the exit code is that of
      unittest (checked: 1 after a failing test). Remove the entry.
-  5. *DESIGN.md says the TOC takes the fingerprint of the chip if there is one.* True since `0a587c8` (`WriteJob(fingerprint=)`, the scripts
-     read it from the cartridge memory). Only the second half is open: a tape whose chip is refused (LTO-3 on the `aic79xx` HBA) gets a
-     new fingerprint every time it is written, so it is not the same tape for the TOC copies. Decide: accept (as now), or keep the
-     fingerprint of the first TOC on the tape and read it back when the tape is written again.
+  5. *Fingerprint:* decided and built 2026-11-29: the known one is always used, only an explicit format makes or changes it (DESIGN.md, `Fingerprint`, `format_tape.py`).
+     Still open: the block size benchmark overwrites the begin of the tape, so a tape without a chip needs a format afterwards.
 - **Benchmark:** the ideal rate of LTO-8 is that of a full height drive (360 MB/s), a half height one has 300; the warning always comes there.
 - **REST backend:** does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive` arguments), `Status` and `TableOfContent` are
   undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after".

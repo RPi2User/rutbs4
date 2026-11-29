@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Write a folder to tape: one WriteJob (the fingerprint of the tape comes from its cartridge memory, every file checksummed, rewind, first TOC, every file encrypted with
+Write a folder to tape: one WriteJob (the fingerprint of the tape is the known one: from its cartridge memory or its first TOC, a tape without one has to be formatted first with
+format_tape.py; every file checksummed, rewind, first TOC, every file encrypted with
 its own key and written, last TOC, rewind). The passphrase comes from TBKD_PASSPHRASE or is
 asked for; with --encryption none there is no passphrase and the TOC is plain. The tape is NOT ejected unless --eject is given.
 
@@ -16,6 +17,7 @@ import time
 
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
+from backend.Fingerprint import Fingerprint
 from backend.Job import EntryState, Job
 from backend.TD_Pool import TD_Pool
 from backend.WriteJob import WriteJob
@@ -49,20 +51,6 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def cartridgeFingerprint(td) -> str:
-    """The identity of the tape is the fingerprint in its cartridge memory. "" if it has none (or none can be read): the job makes a new one."""
-    try:
-        memory = td.tape.cartridgeMemory        # the drive queued the reading when it found the tape
-        if memory.entry:
-            Job.Wait([memory.entry], 60)
-    except LookupError as e:
-        print(f"[WARNING] Cartridge memory not read: {e}", file=sys.stderr)
-        return ""
-    if memory.error:
-        print(f"[WARNING] {memory.error}", file=sys.stderr)
-    return memory.fingerprint
-
-
 def showRunning(job: WriteJob) -> None:
     """One line of progress and the entries that run now (at most Job.limit of them, plus the one on the drive)."""
     entries = [Job.Get(e) for e in job.entries]
@@ -89,7 +77,14 @@ def main() -> int:
         return 1
     td = drives[0]
 
-    fingerprint: str = cartridgeFingerprint(td)
+    try:
+        fingerprint: str = Fingerprint.of(td, args.spool)
+    except (ValueError, RuntimeError) as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        return 1
+    if not fingerprint:
+        print("[ERROR] The tape has no fingerprint. Format it first (this destroys what is on it): python3 format_tape.py --spool " + args.spool, file=sys.stderr)
+        return 1
     try:
         job = WriteJob(args.dir, td, passphrase, args.spool, tocDir=args.toc_dir,
                        checksum=CHECKSUM_MAP[args.checksum], encryption=ENCRYPTION_MAP[args.encryption], eject=args.eject,
@@ -99,8 +94,7 @@ def main() -> int:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 1
 
-    print(f"Writing {len(job.folder.files)} files from {args.dir} to {td.id}, tape fingerprint {job.toc.header.fingerprint}" +
-          (" (from the cartridge memory)" if fingerprint else " (new, the cartridge memory has none)"))
+    print(f"Writing {len(job.folder.files)} files from {args.dir} to {td.id}, tape fingerprint {job.toc.header.fingerprint}")
     while not job.wait(args.interval):
         showRunning(job)
     job.wait()

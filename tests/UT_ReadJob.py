@@ -255,7 +255,7 @@ class UT_ReadJob(unittest.TestCase):
             self.skipTest(self.MOUNT + " is not a mount")
         os.makedirs(os.path.join(tmp, "tape"))
         td: FakeTape = FakeTape(os.path.join(tmp, "tape"))
-        write: WriteJob = WriteJob(self._input(tmp), td, "" if unencrypted else self.PASSPHRASE, self.MOUNT, unencrypted=unencrypted)
+        write: WriteJob = WriteJob(self._input(tmp), td, "" if unencrypted else self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", unencrypted=unencrypted)
         write.queue()
         self.assertTrue(write.wait(120))
         self.assertEqual(write.state, "COMPLETED", str(write))
@@ -373,7 +373,7 @@ class UT_ReadJob(unittest.TestCase):
             tocs: str = os.path.join(tmp, "tocs"); os.makedirs(tocs)
             target: str = os.path.join(tmp, "restored")
 
-            write: WriteJob = WriteJob(src, td, self.PASSPHRASE, self.MOUNT, tocDir=tocs)    # never ejects
+            write: WriteJob = WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", tocDir=tocs)    # never ejects
             write.queue()
             self.assertTrue(write.wait(600))
             self.assertEqual(write.state, "COMPLETED", str(write))

@@ -366,6 +366,13 @@ BlockSizeBenchmark.pick(results, ideal)  # the rule alone
 - `rate(stderr)` takes the speed from the middle of the run, without spin up and spin down.
 - Nothing is written to the cartridge memory yet.
 
+### Fingerprint.py
+
+The identity of a tape, see DESIGN.md: `Fingerprint.of(drive, spoolMount)` is the known one (chip, else first TOC, `""` if none),
+`Fingerprint.format(drive, spoolMount)` makes a new one for good (chip, else a `FORMATTED` TOC at the begin of the tape: destroys the data).
+`format_tape.py --spool <mount> [--yes]` does it from the command line and asks first. `WriteJob` needs the fingerprint and refuses without it;
+`ReadJob` refuses a `FORMATTED` tape ("formatted and holds no files"). `UT_Fingerprint.py` tests it on a fake tape.
+
 ### WriteJob.py
 
 The complete run list of one write request, queued in one go:

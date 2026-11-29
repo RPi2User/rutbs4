@@ -41,8 +41,8 @@ class WriteJob:
     protected, the files do not fit the native capacity of the tape, or the spool mount has less
     free space than the biggest `Folder.SPOOL_FILES` files in a row (the spool holds the encrypted copies that
     the drive has not taken yet, each is removed after its write, see `Folder.queueWrite()`).
-    `tocDir` is where a copy of the last TOC is kept (optional). `fingerprint` is the identity of the tape, as
-    it is in its cartridge memory (see `CartridgeMemory`); without one the job makes a new one.
+    `tocDir` is where a copy of the last TOC is kept (optional). `fingerprint` is the identity of the tape and required: it comes
+    from `Fingerprint.of()` (its cartridge memory, or its first TOC); a write never makes one, only `Fingerprint.format()` does.
 
     Without a passphrase the request is refused ("Passphrase for encryption required"), unless
     `unencrypted=True`: then the TOC removes all encryption (see `TableOfContent.removeEncryption()`),
@@ -53,6 +53,8 @@ class WriteJob:
     def __init__(self, inputDir: str, tapeDrive: TapeDrive, passphrase: str, spoolMount: str, tocDir: str = "",
                  checksum: ChecksumType = ChecksumType.SHA256, encryption: E_Mode = E_Mode.AES256CBC,
                  eject: bool = False, unencrypted: bool = False, fingerprint: str = ""):
+        if not fingerprint:
+            raise ValueError("The tape has no fingerprint: format it first (Fingerprint.format), a write never makes one")
         if unencrypted and passphrase:
             raise ValueError("A passphrase and unencrypted exclude each other")
         if not unencrypted and not passphrase:

@@ -176,6 +176,8 @@ class ReadJob:
         plan: dict = TableOfContent.open(self._first, passphrase)       # TOC_WrongPassphrase: nothing is queued
         if plan["header"]["state"] == TOC_State.FAILED.name:
             raise ValueError("The job that wrote this tape failed, the tape is not valid")
+        if plan["header"]["state"] == TOC_State.FORMATTED.name:
+            raise ValueError("The tape is formatted and holds no files")
         blocksize: str = plan["header"]["blocksize"]
         TapeDrive.blockBytes(blocksize)                                 # ValueError, it goes into a command
 

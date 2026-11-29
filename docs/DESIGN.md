@@ -126,6 +126,10 @@ the job; for every file it shows which step failed and why. Its size does not ma
   no file mark, so writer and reader both leave it out).
 - The first TOC is made before the first file is written (no checksum values), the
   trailing one after everything ran (with them).
+- **The fingerprint of a tape is never made by a write** (decided 2026-11-29). The known one is used again and again: from the cartridge
+  memory, or, if the chip does not take it, from the first TOC of the tape (`Fingerprint.of()`). A tape without one is refused until it is formatted
+  explicitly (`Fingerprint.format()`, `format_tape.py`): into the chip, or, without a usable chip, as a TOC with state `FORMATTED` and no files at the
+  begin of the tape, which destroys what was on it. Only a new `format` changes the fingerprint.
 - **Unencrypted request** (`unencrypted=true`, only without a passphrase): the TOC removes all
   encryption (`removeEncryption()`), so `body_cipher` is `NONE`, the body is plain JSON, the files
   have mode `NONE` and no key. The tape then holds the original files and a readable TOC (file names,
