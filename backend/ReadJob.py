@@ -72,10 +72,11 @@ class ReadJob:
     # === STEP 1: THE TOCS ====================================================
 
     def _failure(self, entries: List[str]) -> str:
-        for entryId in entries:
-            entry = Job.Get(entryId)
-            if entry.state is EntryState.FAILED and not entry.always:
-                return entry.error or " ".join(entry.command.stderr) or ("exit code " + str(entry.command.exitCode) + ": " + entry.command.cmd)
+        "Why the job failed: the first step that ran and failed. A step that never started only follows (the failure aborts the runlist)."
+        failed: List = [Job.Get(e) for e in entries]
+        failed = [e for e in failed if e.state is EntryState.FAILED and not e.always]
+        for entry in sorted(failed, key=lambda e: not e.command.didRun):       # stable: queue order within each group
+            return entry.error or " ".join(entry.command.stderr) or ("exit code " + str(entry.command.exitCode) + ": " + entry.command.cmd)
         return "unknown"
 
     @staticmethod
