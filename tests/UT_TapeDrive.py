@@ -275,6 +275,31 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load = real
         print("GD_UNLOADED_AND_LOAD")
 
+    def test_GE_loadGathersTheTape(self) -> None:
+        "After a Load the drive asks what tape it is, and `tape` is current without anybody reading `state` first"
+        online: dict = {"noTape": False, "writeProtect": True, "beginOfTape": False, "online": True, "density": 0x5E, "blocksize": 0}
+        unloaded: dict = dict(online, online=False, density=0, writeProtect=False)
+        real = (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load)
+        asked: dict = {"status": unloaded}
+        try:
+            TD_Ioctl.status = lambda device: dict(asked["status"])                          # type: ignore
+            TD_Ioctl.serial = lambda device: ""                                             # type: ignore
+            TD_Ioctl.ready = lambda device: {"ready": False, "sense_key": 2, "asc": 0x04, "ascq": 0x02}   # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            self.assertEqual(td.tape.state, E_Tape.UNLOADED)
+
+            def load(device):
+                asked["status"] = online                                                    # the cartridge is up now
+            TD_Ioctl.load = load                                                            # type: ignore
+            self.assertTrue(Job.Wait([td.Load()], 10))
+            tape: Tape = td.tape                                                            # no `td.state` before
+            self.assertEqual((tape.state, tape.type.type, tape.write_protect, tape.begin_of_tape),
+                             (E_Tape.WRITE_PROTECT, E_TapeType.LTO_8, True, False))
+            self.assertEqual(tape.cartridgeMemory.device, "/dev/null")
+        finally:
+            TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load = real
+        print("GE_LOAD_GATHERS_THE_TAPE")
+
     def test_H_ioctlHelper(self) -> None:
         import errno
         self.assertEqual([TD_Ioctl.exitCode(n) for n in (errno.ENOMEDIUM, errno.EBUSY, errno.EIO)], [10, 11, 1])

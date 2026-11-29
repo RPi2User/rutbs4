@@ -110,7 +110,7 @@ class TapeDrive:
         self.serial: str = ""
         self.blocksize: str = blocksize
         self.error: str = ""                            # why the drive was not asked successfully, "" if it was
-        self.tape: Tape = Tape()
+        self._tape: Tape = Tape()
         self.command: Command | None = None             # the last Command of the drive
         self.entries: List[Tuple[TD_State, str]] = []   # (step, Job entry id), in the order added
         self._taken: set = set()                        # entries whose result is already taken over
@@ -126,6 +126,12 @@ class TapeDrive:
         for the drive itself to say, see DESIGN.md.
         """
         return self.wwid or self.path
+
+    @property
+    def tape(self) -> Tape:
+        "The tape as it is now: a step that finished meanwhile is taken over first."
+        self.refresh()
+        return self._tape
 
     @property
     def state(self) -> TD_State:
@@ -231,11 +237,11 @@ class TapeDrive:
                 if entryId not in self._taken:
                     self._taken.add(entryId)
                     if failure is TD_State.NO_TAPE:
-                        self.tape = Tape()
+                        self._tape = Tape()
             elif entry.state is EntryState.RUNNING:
                 active = step
                 if step in {TD_State.WRITE, TD_State.READ}:
-                    self.tape.moved()
+                    self._tape.moved()
             else:
                 queued = True
 
@@ -256,13 +262,14 @@ class TapeDrive:
         "What a finished step did to the tape: the tape knows, the drive only tells it which step it was."
         match step:
             case TD_State.REWIND:
-                self.tape.rewound()
+                self._tape.rewound()
             case TD_State.LOAD:
-                self.tape.loaded()
+                self.refreshTape()      # now the drive can tell what tape it is: type, write protect, chip
+                self._tape.loaded()
             case TD_State.WRITE | TD_State.READ:
-                self.tape.moved()
+                self._tape.moved()
             case TD_State.EJECT:
-                self.tape = Tape()
+                self._tape = Tape()
 
     # === ASKING THE DRIVE ====================================================
     # Nothing here moves the tape, so it does not wait in the queue of the drive: an urgent call of Job, with a deadline.
@@ -288,28 +295,29 @@ class TapeDrive:
         What tape is in the drive (MTIOCGET). `UNKNOWN` if the drive does not tell (it is busy, or it is no real
         drive), `NO_TAPE` if the driver says so. An unknown density is a tape of an unknown LTO version.
         """
-        if self.tape.override:
+        if self._tape.override:
             return
         status: dict | None = self._ask(TD_Ioctl.status)
         if status is None:              # keep what is known
-            if self.tape.state is E_Tape.NO_TAPE:
-                self.tape.state = E_Tape.UNKNOWN
+            if self._tape.state is E_Tape.NO_TAPE:
+                self._tape.state = E_Tape.UNKNOWN
             return
         # The sense tells more, if the drive has one: a drive that says nothing is not ready, and that is all we know
         sense: int = 0 if status["noTape"] or status["online"] else TD_Ioctl.explain(self._ask(TD_Ioctl.ready, report=False) or {})
-        self.tape = Tape.of(status, sense)
-        self.tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
+        self._tape = Tape.of(status, sense)
+        self._tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
 
     def requireTape(self) -> None:
         """Before a job: is there a tape? ValueError if not, or if the drive is not ready. `UNKNOWN` is no reason to refuse."""
+        self.refresh()
         self.refreshTape()              # a tape may have been inserted since
-        if self.tape.refusal():
-            raise ValueError(self.tape.refusal())
+        if self._tape.refusal():
+            raise ValueError(self._tape.refusal())
 
     def tapeOverride(self, tape: Tape) -> None:
         "The operator says what is in the drive, it is not asked again until the tape is ejected."
         tape.override = True
-        self.tape = tape
+        self._tape = tape
 
     # === SYSTEM ==============================================================
 
