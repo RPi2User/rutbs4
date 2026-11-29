@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 from typing import List, Tuple
@@ -8,10 +9,13 @@ from backend.CallCommand import CallCommand
 from backend.Command import Command
 from backend.Encryption import E_Mode, Encryption
 from backend.Job import EntryState, Job
+from backend.Log import Log
 
 from backend.TD_Ioctl import TD_Ioctl
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Tape import Tape, E_Tape
+
+log = Log.get("TAPE")
 
 class TD_State(Enum):
     IDLE = 0        # Desired State
@@ -123,6 +127,7 @@ class TapeDrive:
         self._gather: bool = False                      # a load finished while orders were waiting: ask what tape it is when the drive is idle
         self.refreshDrive()
         self.refreshTape()
+        log.debug("%s: %s %s, serial %s, path %s, %d path(s)", self.id, self.vendor, self.model, self.serial, self.path, len(self.paths))
 
     @property
     def id(self) -> str:
@@ -245,6 +250,7 @@ class TapeDrive:
                              deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs, name=name or step.name)
         self.entries.append((step, entry))
         self.command = cmd
+        log.log(logging.INFO if step in {TD_State.REWIND, TD_State.EJECT, TD_State.LOAD} else logging.DEBUG, "%s: %s requested", self.id, step.name.lower())
         return entry
 
     def refresh(self) -> None:
@@ -252,6 +258,7 @@ class TapeDrive:
         if not self.entries:
             return
 
+        before: TD_State = self._state
         active: TD_State | None = None
         queued: bool = False
         failure: TD_State | None = None
@@ -271,6 +278,8 @@ class TapeDrive:
                 failure = self._failure(step, entry.command.exitCode)
                 if entryId not in self._taken:
                     self._taken.add(entryId)
+                    last: str = entry.command.stderr[-1].strip() if entry.command.stderr else "; ".join(entry.command.status_msg)
+                    log.error("%s: %s failed, %s (exit code %s)%s", self.id, step.name.lower(), failure.name, entry.command.exitCode, ": " + last if last else "")
                     if failure is TD_State.NO_TAPE:
                         self._tape = Tape()
             elif entry.state is EntryState.RUNNING:
@@ -289,6 +298,8 @@ class TapeDrive:
             if self._gather:
                 self.refreshTape()
                 self._tape.loaded()
+        if self._state is not before:
+            log.debug("%s: %s -> %s", self.id, before.name, self._state.name)
 
     @staticmethod
     def _failure(step: TD_State, exitCode: int) -> TD_State:
@@ -301,12 +312,15 @@ class TapeDrive:
         match step:
             case TD_State.REWIND:
                 self._tape.rewound()
+                log.debug("%s: rewound", self.id)
             case TD_State.LOAD:
+                log.info("%s: tape loaded", self.id)
                 self._gather = True     # now the drive can tell what tape it is: type, write protect, chip (`refresh()` asks)
                 self._tape.loaded()
             case TD_State.WRITE | TD_State.READ:
                 self._tape.moved()
             case TD_State.EJECT:
+                log.info("%s: tape ejected", self.id)
                 self._tape = Tape()
 
     # === ASKING THE DRIVE ====================================================
@@ -326,6 +340,7 @@ class TapeDrive:
             return call.result
         if report:
             self.error = " ".join(call.stderr) or "no answer within " + str(self.ASK_TIMEOUT) + " s"
+            log.warning("%s: the drive was not asked successfully, %s", self.id, self.error)
         return None
 
     def refreshDrive(self) -> None:
@@ -350,7 +365,10 @@ class TapeDrive:
             return
         # The sense tells more, if the drive has one: a drive that says nothing is not ready, and that is all we know
         sense: int = 0 if status["noTape"] or status["online"] else TD_Ioctl.explain(self._ask(TD_Ioctl.ready, report=False) or {})
+        known: E_Tape = self._tape.state
         self._tape = Tape.of(status, sense)
+        if self._tape.state is not known:
+            log.log(logging.DEBUG if known is E_Tape.UNKNOWN else logging.INFO, "%s: tape %s -> %s", self.id, known.name, self._tape.state.name)
         self._tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
         if self._tape.state in {E_Tape.ONLINE, E_Tape.WRITE_PROTECT}:
             self._tape.cartridgeMemory.read()       # a step of the queue: the tape is described when the drive gets to it
@@ -366,6 +384,7 @@ class TapeDrive:
     def _reservation(self, operation) -> bool:
         done: bool = self._ask(lambda path: operation(path) or True) is True
         self.reservation = self._ask(TD_Ioctl.reservation, report=False) or self.reservation
+        log.log(logging.INFO if done else logging.WARNING, "%s: %s %s", self.id, operation.__name__, "done" if done else "refused, " + self.error)
         return done
 
     def requireTape(self) -> None:
@@ -373,12 +392,14 @@ class TapeDrive:
         self.refresh()
         self.refreshTape()              # a tape may have been inserted since
         if self._tape.refusal():
+            log.warning("%s: no job, %s", self.id, self._tape.refusal())
             raise ValueError(self._tape.refusal())
 
     def tapeOverride(self, tape: Tape) -> None:
         "The operator says what is in the drive, it is not asked again until the tape is ejected."
         tape.override = True
         self._tape = tape
+        log.info("%s: the operator says the tape is %s", self.id, tape.state.name)
 
     # === SYSTEM ==============================================================
 

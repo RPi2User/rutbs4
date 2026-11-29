@@ -224,6 +224,10 @@ id (pass it as `dependsOn`): `Rewind()`, `Eject()` and `Load()` (through the `st
 next tape file); `WriteRandom(size, blocksize)` writes test data for the block size benchmark. There is no `mt` and no sg3_utils.
 The comment of the class explains the SCSI commands and is worth reading.
 
+It logs in the domain `TAPE`, with the id of the drive in front: what the operator asked (`eject requested`, INFO), what came out of it
+(`tape ejected`, `tape loaded`; a step that failed is an ERROR with its state and the last line the call wrote, for a SCSI error that is
+the sense), a reservation, a change of the tape and a refused job. The detail (`rewound`, state changes, `Write` and `Read` queued) is DEBUG.
+
 - `TapeDrive(path, generic_path, blocksize="128K", paths=None, wwid="")` —
   `path` is the non-rewinding device (`/dev/nst0`), `generic_path` the SCSI generic device
   (`/dev/sg0`), information only, nothing opens it. The constructor asks vendor / model (sysfs), the serial and the tape (ioctls).

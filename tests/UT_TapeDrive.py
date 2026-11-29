@@ -15,6 +15,7 @@ from backend.TD_Ioctl import SCSI_Refused, TD_Ioctl, TD_Error
 from backend.CallCommand import CallCommand
 from backend.Command import Command
 from backend.Job import EntryState, Job
+from backend.Log import Log
 from backend.Tape import Tape, E_Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive, TD_State
@@ -235,6 +236,32 @@ class UT_TapeDrive(unittest.TestCase):
         finally:
             TD_Ioctl._scsi, TD_Ioctl._operate, TD_Ioctl._status = real
         print("GC_SENSE")
+
+    def test_GC2_log(self) -> None:
+        "What an operator did and what the drive refused is in the log of the domain TAPE"
+        out: io.StringIO = io.StringIO()
+        Log.setup("", out, journal=True)
+        real = (TD_Ioctl.rewind, TD_Ioctl.eject)
+        try:
+            TD_Ioctl.rewind = lambda device: None                                           # type: ignore
+            def refuse(device):
+                raise TD_Error(TD_Ioctl.NO_MEDIUM, "eject " + device + ": ENOMEDIUM")
+            TD_Ioctl.eject = refuse                                                         # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
+            self.assertTrue(Job.Wait([td.Rewind(), td.Eject()], 10))
+            td.state
+            lines: list = out.getvalue().splitlines()
+        finally:
+            TD_Ioctl.rewind, TD_Ioctl.eject = real                                          # type: ignore
+            Log.setup("", io.StringIO(), journal=True)
+        self.assertIn("<6>TAPE  /dev/null: the operator says the tape is ONLINE", lines)
+        self.assertIn("<6>TAPE  /dev/null: rewind requested", lines)
+        self.assertIn("<6>TAPE  /dev/null: eject requested", lines)
+        self.assertEqual(len([l for l in lines if l.startswith("<3>TAPE  /dev/null: eject failed, NO_TAPE (exit code ")]), 1, lines)   # once, however often the state is asked
+        self.assertTrue(lines[-1].endswith("ENOMEDIUM"), lines)
+        self.assertFalse(any("tape ejected" in l for l in lines))
+        print("GC2_LOG")
 
     def test_GD_unloadedAndLoad(self) -> None:
         "A cartridge in the drive that is not loaded is told from an empty drive and from one that loads; Load() brings it up"
