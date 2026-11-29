@@ -348,6 +348,16 @@ class UT_Job(unittest.TestCase):
             Job.Refresh(); sleep(.01)
         self.assertEqual(Job.Get(later).state, EntryState.RUNNING)                  # the drive runs now: everything goes on in parallel
         self._refreshUntilDone()
+
+        # a data stream runs (its size is known): the next write waits, but nothing is held back for it
+        stream: str = Job.Add(Command(self.AE_SLEEP, filesize=1000), tape="/dev/nst2")
+        feed: str = Job.Add(Command(self.AE_SLEEP))
+        write2: str = Job.Add(Command(self.AE_SLEEP), tape="/dev/nst2", dependsOn=feed)
+        unrelated: str = Job.Add(Command(self.AE_SLEEP))
+        Job.limit = 4
+        Job.Refresh()
+        self.assertEqual([Job.Get(i).state for i in (stream, feed, unrelated)], [EntryState.RUNNING] * 3)
+        self._refreshUntilDone()
         print("AY_IDLE_DRIVE_FED_FIRST")
 
     def test_AK_prepare(self) -> None:

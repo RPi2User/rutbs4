@@ -163,9 +163,9 @@ class Job():
         2. Entries feeding tape  -> e.g. checksum/encryption before a tape write
         3. Everything else       -> e.g. decrypt/verify after the tape
         Same priority: first come, first serve. CPU work is limited by `Job.limit`.
-        A drive that waits for its data (its oldest Entry waits for a parent) is fed alone: only what that Entry needs, directly or not,
-        is started, nothing else, so the checksums of later files do not take the disk from the one it waits for. Once the drive runs,
-        everything goes on in parallel again.
+        A drive that waits for its data (no data stream runs on it, and an Entry of it waits for a parent) is fed alone: only what that
+        Entry needs, directly or not, is started, nothing else, so the checksums of later files do not take the disk from the one it
+        waits for. Once the stream runs, everything goes on in parallel again.
 
     | `Job.`             | Description                                              |
     |--------------------|----------------------------------------------------------|
@@ -436,12 +436,14 @@ class Job():
         feeding: set = Job._feedingTape() if any(not e.tape for e in ready) else set()
         # A drive that waits for its data is fed first: nothing else starts that it does not need (checksums of later files
         # would take the disk away from the one it waits for). Once it runs, everything goes on in parallel again.
-        needed: set | None = Job._neededByIdleDrives(nextOnDrive)
+        needed: set | None | bool = False           # worked out when the first CPU Entry comes: the tape Entries of this pass have started by then
         for e in sorted(ready, key=lambda r: Job._priority(r, feeding)):    # sorted() is stable -> FIFO per priority
             if e.tape:
                 if nextOnDrive[e.tape] is not e:
                     continue
             else:
+                if needed is False:
+                    needed = Job._neededByIdleDrives()
                 if cpuSlots <= 0 or (needed is not None and e.id not in needed):
                     continue
                 cpuSlots -= 1
@@ -473,12 +475,22 @@ class Job():
         return 2        # everything else
 
     @staticmethod
-    def _neededByIdleDrives(heads: dict) -> set | None:
+    def _neededByIdleDrives() -> set | None:
         """
-        What the drives wait for: `heads` is the oldest unfinished Entry of each drive. A drive whose head waits for its parents is idle:
-        the ids of everything those heads wait for, directly or not. None if no drive is idle.
+        What the drives wait for. A drive is busy while a data stream runs on it (an Entry with a known size, a `dd`); a rewind or a
+        TOC does not count, they take seconds. An idle drive with an Entry that waits for its parents needs those parents, directly or
+        not: the ids of all of them. None if no drive is idle in this sense.
         """
-        waiting: List[Entry] = [e for e in heads.values() if e.state is EntryState.WAITING_FOR_PARENT]
+        busy: set = set()
+        first: dict = {}        # drive -> its first Entry that waits for its parents
+        for e in Job.queue:
+            if not e.tape or e.state in Job.FINISHED:
+                continue
+            if e.state is EntryState.RUNNING and e.command.filesize > 0:
+                busy.add(e.tape)
+            elif e.state is EntryState.WAITING_FOR_PARENT:
+                first.setdefault(e.tape, e)
+        waiting: List[Entry] = [e for tape, e in first.items() if tape not in busy]
         if not waiting:
             return None
         needed: set = set()
