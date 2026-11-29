@@ -52,7 +52,7 @@ class ReadJob:
     A file is only good if the job is `COMPLETED` and `File.state` is `IDLE`, `MISMATCH` means the checksum differs.
     """
 
-    TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (1 GiB of 256K blocks)
+    TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (256 MiB of 64K blocks)
 
     def __init__(self, tapeDrive: TapeDrive, targetDir: str, spoolMount: str, tocDir: str = ""):
         self.drive: TapeDrive = tapeDrive

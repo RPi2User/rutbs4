@@ -22,7 +22,7 @@ prepares the cartridge for tbkd: it gives the tape its identity and finds out ho
 - No zeros are written over the whole tape; only as much as the benchmark needs.
 - The tape is rewound afterwards and **never ejected**.
 - It is a `Job` runlist like a write, one tape at a time, so the drive is used strictly in order.
-- Reading needs a buffer at least as big as the block: `Read()` uses 256K or the block size of the TOC header, if that is bigger.
+- Reading needs a buffer as big as the block: the TOC is always written and read in blocks of 64K (`TapeDrive.TOC_BLOCK`), the files in the block size of the TOC header.
 
 ## Block size benchmark
 

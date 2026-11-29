@@ -297,8 +297,8 @@ There is no second, blocking way to run a phase. The phases are implemented in
   behind the file mark after a short last block and returns several tape files as one). Writing uses `dd conv=nocreat`: if the drive
   is gone `dd` must fail and not make a regular file `/dev/nstX` in memory. No `dd` may read at the end of the
   data (see above). The buffer of `dd` must be at least as big as the block that was written and not bigger than the HBA allows: on an
-  `aic79xx` 4M works, 8M does not (`EBUSY`); a smaller buffer than the block fails with `ENOMEM`. Therefore 256K, or the block size of the TOC header if that is
-  bigger (256K as tapes up to 2026-11 have such blocks); the TOC itself is written in blocks of 128K, or of the block size of the drive if that is smaller.
+  `aic79xx` 4M works, 8M does not (`EBUSY`); a smaller buffer than the block fails with `ENOMEM`. Therefore the TOC is always written and read in blocks of 64K
+  (it is read before its header is known), and a file is read with the block size of the TOC header.
 - Position: the backend only knows "at begin of tape" or "not". It rewinds itself before
   it starts a job.
 - **Everything else about a drive is an ioctl on `nstX`, too** (decided 2026-11-22, there is no sg3_utils, no `mt` and no `/dev/sgX` any more;

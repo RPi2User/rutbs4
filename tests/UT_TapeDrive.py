@@ -61,8 +61,8 @@ class UT_TapeDrive(unittest.TestCase):
         self.assertEqual(commands[0], "TD_Ioctl.rewind('/dev/nst0')")
         self.assertEqual(commands[1], "TD_Ioctl.eject('/dev/nst0')")
         self.assertEqual(commands[2], "dd if='/in/some file' of='/dev/nst0' iflag=fullblock conv=nocreat status=none bs=384K")
-        self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=256K")                # no fullblock, see TapeDrive
-        self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=256K count=4096")
+        self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=64K")                 # no fullblock, see TapeDrive; the TOC block is the default
+        self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=64K count=4096")
         self.assertTrue(all(Job.Get(e).tape == td.id for _, e in td.entries))      # one at a time per drive
         self.assertFalse(any(c.startswith("mt ") for c in commands))
         self.assertTrue(all(Job.Get(e).command.env == {"LC_ALL": "C"} for _, e in td.entries[2:5]))     # dd speaks English
@@ -130,13 +130,11 @@ class UT_TapeDrive(unittest.TestCase):
         for bad in ("", "0", "1G", "1K; reboot", "-1", "1 K", "$(x)", "1K\n"):
             with self.assertRaises(ValueError, msg=bad):
                 TapeDrive.blockBytes(bad)
-        self.assertEqual([TapeDrive.readBlock(b) for b in ("", "128K", "256K", "1M")], ["256K", "256K", "256K", "1M"])
+        self.assertEqual(TapeDrive.TOC_BLOCK, "64K")        # a TOC is always this, whatever the drive writes for the files
 
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
-            self.assertEqual((td.blocksize, td.tocBlock()), ("128K", "128K"))
-            td.blocksize = "1M"; self.assertEqual(td.tocBlock(), "128K")
-            td.blocksize = "64K"; self.assertEqual(td.tocBlock(), "64K")        # the drive takes nothing bigger
+            self.assertEqual(td.blocksize, "128K")
             td.Write("/x", blocksize="256K"); td.Read("/y", blocksize="4M")
             commands: list = [Job.Get(e).command.cmd for _, e in td.entries]
             self.assertIn("bs=256K", commands[0])

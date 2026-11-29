@@ -81,10 +81,9 @@ class TapeDrive:
 
     SYSFS: str = "/sys/class/scsi_tape"
     ASK_TIMEOUT: float = 2          # seconds to wait for the drive when it is asked something, a hung one must not hang us
-    TOC_BLOCK: str = "128K"         # a TOC is written like this, or smaller if the drive writes smaller blocks (tocBlock())
-    READ_BLOCK: str = "256K"        # at least: a TOC is read before its header is known, and tapes up to 2026-11 have 256K blocks.
-                                    # The drive hands out each block as it was written. Bigger than the limit of the
-                                    # HBA fails (aic79xx: 4M works, 8M is EBUSY), smaller than the written block fails as well
+    TOC_BLOCK: str = "64K"          # a TOC is always written and read in blocks of this size: it is read before its header, which holds the
+                                    # block size of the files, is known. The drive hands out each block as it was written: a buffer
+                                    # smaller than the block fails, bigger than the limit of the HBA fails (aic79xx: 4M works, 8M is EBUSY)
     FAILURES: dict = {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY,
                       TD_Ioctl.NOT_READY: TD_State.NOT_READY, TD_Ioctl.UNLOADED: TD_State.UNLOADED}    # exit code of a rewind, eject or load
 
@@ -178,11 +177,11 @@ class TapeDrive:
         """
         The next tape file, from the current position, into `target`. Ends at its file mark.
         `count` > 0 stops after that many blocks, for a tape file that may be something else than expected.
-        `blocksize` is the one it was written with, `READ_BLOCK` is the minimum.
+        `blocksize` is the one it was written with (the header of the TOC), the TOC itself needs none.
         """
         # No iflag=fullblock: it reads on behind the file mark. A buffer bigger than the written block is harmless.
         cmd: Command = Command("dd if=" + Command.quote(self.path) + " of=" + Command.quote(target) + " " +
-                               "status=none bs=" + self.readBlock(blocksize) + (" count=" + str(count) if count else ""), filesize=size,
+                               "status=none bs=" + (blocksize or self.TOC_BLOCK) + (" count=" + str(count) if count else ""), filesize=size,
                                env={"LC_ALL": "C"})
         return self._queue(TD_State.READ, cmd, **queue)
 
@@ -193,16 +192,6 @@ class TapeDrive:
         if not found or int(found.group(1)) == 0:
             raise ValueError("Not a block size: " + repr(blocksize))
         return int(found.group(1)) * {"": 1, "K": 1 << 10, "M": 1 << 20}[found.group(2)]
-
-    def tocBlock(self) -> str:
-        "The TOC has to be readable by everybody, but a drive may take nothing bigger than its own block size."
-        return min(self.TOC_BLOCK, self.blocksize, key=self.blockBytes)
-
-    @staticmethod
-    def readBlock(blocksize: str = "") -> str:
-        if blocksize and TapeDrive.blockBytes(blocksize) > TapeDrive.blockBytes(TapeDrive.READ_BLOCK):
-            return blocksize
-        return TapeDrive.READ_BLOCK
 
     # === STATE ===============================================================
 

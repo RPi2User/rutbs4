@@ -239,7 +239,7 @@ The comment of the class explains the SCSI commands and is worth reading.
   The tape follows the steps (`Tape.rewound()` etc.); a good rewind turns an `UNKNOWN` tape into `ONLINE`, an eject makes a new, empty `Tape()`.
 - `refreshTape()` asks again what tape is in the drive (`MTIOCGET`), the jobs do it before they start. If nobody answers (the drive is
   busy, hung, or no tape drive) what is known is kept and a tape is `E_Tape.UNKNOWN`; that is no reason to refuse a job.
-- `TapeDrive.blockBytes("256K")` validates a block size, it may come from the clear text header of a tape.
+- `TapeDrive.blockBytes("256K")` validates a block size, it may come from the clear text header of a tape. A TOC is always written and read in `TapeDrive.TOC_BLOCK` (64K).
 - `tapeOverride(Tape(...))` tells a drive that cannot say what tape it holds (`tape.override`, until it is ejected). Without hardware only the tests go:
   `FakeTapeDrive` (`tests/fixtures.py`) asks nobody, `path` is a regular file, `rewindCommand` / `ejectCommand`
   (their command line is the template for every step) replace the ioctls.
