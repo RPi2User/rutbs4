@@ -335,7 +335,7 @@ class UT_ReadJob(unittest.TestCase):
     def _realDrive(self):
         if os.environ.get("TBKD_TEST_TAPE") != "1":
             self.skipTest("TBKD_TEST_TAPE=1 is not set: this test overwrites the tape in the drive")
-        drives: list = TD_Pool().gatherDrives()
+        drives: list = TD_Pool().drives
         if not drives:
             self.skipTest("no tape drive")
         return drives[0]

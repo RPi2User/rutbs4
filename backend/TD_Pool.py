@@ -25,7 +25,7 @@ class TD_Pool:
     | `TD_Pool.`          | Description                                                       |
     |---------------------|-------------------------------------------------------------------|
     | `scan()`            | Reads sysfs only, returns one dict per drive (no SCSI command)    |
-    | `gatherDrives()`    | `scan()`, then one `TapeDrive` per drive (asks the drive, INQUIRY) |
+    | `gatherDrives()`    | `scan()`, then one `TapeDrive` per drive (asks the drive, INQUIRY); done by the constructor, call it again to look anew |
     | `drives`            | the `TapeDrive` objects of the last `gatherDrives()`              |
     | `messages`          | what was refused and why                                          |
     """
@@ -38,6 +38,7 @@ class TD_Pool:
         self.driveClass: type[TapeDrive] = driveClass       # the tests make fakes
         self.drives: List[TapeDrive] = []
         self.messages: List[str] = []
+        self.gatherDrives()
 
     @staticmethod
     def _natural(name: str) -> tuple:

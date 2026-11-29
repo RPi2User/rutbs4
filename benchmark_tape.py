@@ -30,7 +30,7 @@ def main() -> int:
     Job.KillAtExit()
 
     pool = TD_Pool()
-    drives = pool.gatherDrives()
+    drives = pool.drives
     for message in pool.messages:
         print(message, file=sys.stderr)
     if not drives:

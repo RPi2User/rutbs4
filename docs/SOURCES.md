@@ -320,8 +320,7 @@ serial number. The `sg` device, the `wwid`, vendor and model are optional: witho
 - `TD_Pool(sysfs=..., dev="/dev", driveClass=TapeDrive)`, the tests hand in `FakeTapeDrive`.
 - `scan()` reads sysfs only (no SCSI command) and returns one dict per drive: `wwid`,
   `vendor`, `model`, `paths` (`[(nst, sg), ...]`, sorted by nst number, `sg` is `""` if there is none).
-- `gatherDrives()` returns one `TapeDrive` per drive (it queries the drive) and keeps them
-  in `drives`.
+- The constructor calls `gatherDrives()`: one `TapeDrive` per drive (it queries the drive), kept in `drives`; call it again to look anew.
 - A drive is never hidden: every tape with an `nst` device is listed. Paths that cannot be
   proven to be one drive (no `wwid`, or the same `wwid` with another vendor / model) are
   listed on their own, with a `[WARNING]` in `messages`. Only a tape without `nst` device
@@ -373,7 +372,7 @@ The complete run list of one write request, queued in one go:
 `all checksums → rewind → first TOC → per file: encrypt, write → last TOC → rewind [→ eject]`.
 
 ```python
-job = WriteJob(input_dir, td, "passphrase", "/stornvme")     # td from TD_Pool().gatherDrives()[0]
+job = WriteJob(input_dir, td, "passphrase", "/stornvme")     # td from TD_Pool().drives[0]
 job.queue()      # checks the request, creates the spool, queues everything
 job.wait()       # blocks; or poll job.state: NEW, RUNNING, COMPLETED, FAILED
 print(job)       # state and the state of every file

@@ -55,7 +55,7 @@ class UT_TD_Pool(unittest.TestCase):
 
     def test_A_samewwidIsOneDrive(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            drives: dict = {d["wwid"]: d for d in TD_Pool(self._host(tmp), "/dev").scan()}
+            drives: dict = {d["wwid"]: d for d in TD_Pool(self._host(tmp), "/dev", FakeTapeDrive).scan()}
 
             a: dict = drives["naa.50050763121a839e"]
             self.assertEqual(a["paths"], [("/dev/nst0", "/dev/sg1"), ("/dev/nst1", "/dev/sg2")])
@@ -67,7 +67,7 @@ class UT_TD_Pool(unittest.TestCase):
 
     def test_B_nothingIsHidden(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pool: TD_Pool = TD_Pool(self._host(tmp), "/dev")
+            pool: TD_Pool = TD_Pool(self._host(tmp), "/dev", FakeTapeDrive)
             drives: List[dict] = pool.scan()
 
             # every nst device is in exactly one drive, none is lost
@@ -88,7 +88,8 @@ class UT_TD_Pool(unittest.TestCase):
     def test_C_gatherDrives(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             pool: TD_Pool = TD_Pool(self._host(tmp), "/dev", FakeTapeDrive)
-            drives = pool.gatherDrives()
+            drives = pool.drives                    # the constructor gathered them
+            self.assertEqual(pool.gatherDrives(), pool.drives)      # and again, on request
 
             self.assertEqual(len(drives), 5)
             a: TapeDrive = drives[0]
@@ -120,15 +121,15 @@ class UT_TD_Pool(unittest.TestCase):
             self._device(root, "", nst="nst0", wwid="naa.1")                    # no sg driver
             self._device(root, "", nst="nst10")
             self._device(root, "", nst="nst2")
-            pool: TD_Pool = TD_Pool(root, "/dev")
+            pool: TD_Pool = TD_Pool(root, "/dev", FakeTapeDrive)
             self.assertEqual([d["paths"] for d in pool.scan()], [[("/dev/nst0", "")], [("/dev/nst2", "")], [("/dev/nst10", "")]])
 
             dev: str = os.path.join(tmp, "dev"); os.makedirs(dev)
             for name in ["nst0", "nst0a", "st0", "nst1", "sda"]:
                 open(os.path.join(dev, name), "w").close()
-            pool = TD_Pool(os.path.join(tmp, "missing"), dev)                   # no sysfs at all
+            pool = TD_Pool(os.path.join(tmp, "missing"), dev, FakeTapeDrive)                   # no sysfs at all
             self.assertEqual([d["paths"][0][0] for d in pool.scan()], [os.path.join(dev, "nst0"), os.path.join(dev, "nst1")])
-            self.assertEqual(TD_Pool(os.path.join(tmp, "missing"), os.path.join(tmp, "none")).scan(), [])
+            self.assertEqual(TD_Pool(os.path.join(tmp, "missing"), os.path.join(tmp, "none"), FakeTapeDrive).scan(), [])
         print("E_ONLY_NST")
 
 

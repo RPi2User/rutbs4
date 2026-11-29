@@ -281,13 +281,14 @@ class UT_Tape(unittest.TestCase):
         "A tape only describes itself: no chip is read when it is made"
         t: Tape = Tape(TapeType.of(E_TapeType.LTO_3))
         self.assertEqual((t.cartridgeMemory.device, t.cartridgeMemory.entry), ("", ""))
+        self.assertEqual(t.cartridgeMemory._asdict(), {"app_name": "", "version": "", "fingerprint": "", "error": ""})   # nothing read, nothing claimed
         print("EB_NOTHING_ASKED")
 
     def test_JA_RealDrive(self) -> None:
         "Reads the chip of the first drive, writes nothing. Both an answer and an error are a result"
         if os.environ.get("TBKD_TEST_TAPE") != "1":
             self.skipTest("TBKD_TEST_TAPE=1 is not set")
-        drives: list = TD_Pool().gatherDrives()
+        drives: list = TD_Pool().drives
         if not drives:
             self.skipTest("no tape drive")
         tape: Tape = drives[0].tape
