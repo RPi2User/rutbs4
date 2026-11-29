@@ -193,6 +193,12 @@ Notes:
 - Finished entries stay in the queue until `Flush()` is called (a new write or read request replaces the registry).
 - [JOB.MD](JOB.MD) tells the whole story; this section is the short version.
 
+### Log.py
+
+One logger per domain (`REST`, `TAPE`, `JOB`, `TOC`, `SCHED`), all to stderr. Under systemd a line is `<priority>DOMAIN message`
+(journald adds the time, `journalctl -p err` works), in a terminal it gets time and level in front. `TBKD_LOG=TAPE=DEBUG,REST=WARNING`
+sets the level per domain, the rest stays INFO. `Log.setup()` is called once from `main()`, the backend only calls `Log.get("TAPE")`.
+
 ### TapeType.py
 
 What a kind of tape is. `E_TapeType`: `UNKNOWN` (default, a tape whose density nobody knows), `CUSTOM` (the override, with the
@@ -448,6 +454,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | File | Covers | Needs |
 |------|--------|-------|
 | `UT_Version.py` | 16 bit version value | — |
+| `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup` | — |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
 | `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |
