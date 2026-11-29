@@ -30,6 +30,11 @@
 - **REST backend:** does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive` arguments), `Status` and `TableOfContent` are
   undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after". Not part of this refactor, the way the
   drive is driven (Job, TapeDrive, WriteJob, ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with it:
+  - **Log** (domain `REST`, `backend/Log.py`; `Log.setup()` once at the start): one Flask `after_request` hook writes every request,
+    `POST /drive/nst0/eject -> 202 (3 ms)`, INFO for what changes something, DEBUG for `GET` (the heartbeat `/host` is polled all the time),
+    ERROR for a 5xx. `Host.setThreadlimit` writes `thread limit 4 -> 2` (INFO; `Job.limit` is a plain attribute, nothing else can see the change).
+    `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it). `Job.KillAtExit()` and `Log.setup()` go into
+    the start of the service. `tbkd-logd.service` is the unit to copy.
   - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
   - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
   - `Job.KillAtExit()` at the end of the program, so no process stays behind.
