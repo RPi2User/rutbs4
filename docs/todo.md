@@ -10,7 +10,6 @@
   - LTO-8: does `nstX` of the second path say `EBUSY` while a write runs on the first one? (see the drive state machine)
   - LTO-8: a rewind from the end of a full tape.
 - **From the review of 2026-11-22**, read in the code, not reproduced:
-  - An exception in `Job.Refresh()` ends the `JobScheduler` thread without a word.
   - A status query between two `dd` of a job opens the device for a moment; the next `dd` could get `EBUSY` and the job fails.
   - `ReadJob` checks the free space of spool and target one by one, not together if both are on one mount.
   - `Job.Flush(killRunning=False)` removes a finished parent of an entry that still waits for others (`waitFor`): `LookupError` at the next tick?
