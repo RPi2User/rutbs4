@@ -175,9 +175,13 @@ refused up front if the first TOC says `FAILED` or a target file exists.
 - The run list fixes the tape order; the final TOC is the result of the job.
 - Everything that can run in parallel does, limited by the thread limit of the host.
   A drive handles one command at a time, strictly in the order of the run list.
-  Checksums run first and the drive waits for all of them (`Job.Add(waitFor=...)`), encryption
-  follows, and the encrypted files wait in the spool until the drive takes them. The encryption does not run
-  ahead of the drive (at most two encrypted files exist) and every encrypted copy is removed once it is on the tape.
+  The checksum of a file is made first, on its own, and runs ahead of the drive; then the file goes to the tape
+  in one pipe, encrypted on the way (`openssl ... < file | dd of=/dev/nstX`, `dd if=/dev/nstX | openssl -d > file`
+  for a restore). **No encrypted copy of a file exists anywhere:** the disk holds the original and nothing else, so
+  the storage need is that of the data. Decided 2026-11-29. The checksums are a first full read of the source at full speed;
+  a source that cannot take that fails before the long run on the tape, not in the middle of it. The number of
+  checksums that run at the same time is the thread limit (`--threads`, default 4): the operator knows the source
+  (4 disks in a RAID, a SAN, a single disk) and sets it. It must leave the tape stream the bandwidth it needs.
 - If a step fails the job is aborted: no further file is written, the trailing TOC is
   written with state `FAILED`, the tape is rewound, it is not ejected.
 - Jobs live in memory, there is no database. The backend is restarted only outside of backup
@@ -214,10 +218,8 @@ The file is the core object. It goes through every phase itself:
 | Phase | Meaning |
 |-------|---------|
 | `File.Validate()` | create my checksum |
-| `File.Encrypt()` | encrypt me into the spool |
-| `File.Write()` | write me to tape |
-| `File.Read()` | restore me from tape |
-| `File.Decrypt()` | decrypt me |
+| `File.Write()` | write me to tape, encrypted on the way |
+| `File.Read()` | restore me from tape, decrypted on the way |
 | `File.Validate()` | check that I am still myself |
 | `File.Get()` | fetch me from an S3 bucket — future |
 
@@ -239,11 +241,9 @@ There is no second, blocking way to run a phase. The phases are implemented in
 - Input and output path arrive with the API request. A request is answered with an error
   until it is complete; nothing is guessed.
 - Every job gets its own spool directory:
-  `<mount>/tbkd-spool/<epoch>_<fingerprint>/` with the TOC, the checksum list and the
-  encrypted files. It is removed when the job is done. The mount must be a real mount
+  `<mount>/tbkd-spool/<epoch>_<fingerprint>/` with the two TOCs, nothing else (to be removed in a following step,
+  the TOCs can go through the standard input and output of `dd`). It is removed when the job is done. The mount must be a real mount
   point (`backend/Mount.py` finds them with `findmnt`), a plain directory is refused.
-- Encrypted files in the spool are named after their tape file number (`0001.crypt`),
-  because two files in different directories may share a name.
 
 ## Security
 

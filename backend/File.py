@@ -6,7 +6,7 @@ from typing import List, Set, Tuple, TYPE_CHECKING
 
 from backend.Checksum import Checksum, ChecksumState, ChecksumType
 from backend.Command import Command
-from backend.Encryption import E_Mode, E_State, Encryption, Key, KeyLength
+from backend.Encryption import E_Mode, Encryption, Key, KeyLength
 from backend.Job import EntryState, Job
 
 if TYPE_CHECKING:       # TapeDrive imports File
@@ -66,8 +66,6 @@ class FilePath():
 
 class FileState(Enum):
     INIT = 1
-    ENCRYPT = 2
-    DECRYPT = 3
     CKSUM_CALC = 4
     VALIDATING = 5
     MISMATCH = 6
@@ -92,34 +90,25 @@ class File:
     | `File.`                                  | Phase                                          |
     |------------------------------------------|------------------------------------------------|
     | `Validate()`                             | no checksum yet: create it, else compare to it |
-    | `Encrypt(target="")`                     | plain file -> `target` (default `<path>.crypt`) |
-    | `Write(tapeDrive)`                       | (encrypted) file -> tape, then the encrypted copy is removed |
-    | `Read(tapeDrive, target)`                | next tape file -> `target`                     |
-    | `Decrypt(target)`                        | encrypted file -> `target`                     |
+    | `Write(tapeDrive)`                       | file -> tape, encrypted on the way (`openssl ... < file` into `dd of=/dev/nstX`) |
+    | `Read(tapeDrive, target)`                | next tape file -> `target`, decrypted on the way (`dd if=/dev/nstX` into `openssl -d > target`) |
 
-    All take `runlist=""` and `dependsOn=""`; Validate, Encrypt and Decrypt also `drive=""` (the drive id of the
-    request, see `Job`; Write and Read take it from the TapeDrive). `Encrypt()` also takes `waitFor`, more entries
-    that must be done first (the spool uses it to stay small, see `Folder.queueWrite()`).
-
-    `Write()` of an encrypted file queues a last entry: `rm` of the encrypted copy, as soon as the drive has it
-    (no phase of its own: `File.state` says what happened on the tape, not whether the copy is gone yet).
-    It is a closing step, so it also runs after an abort. The original is never touched.
-    `Write()` returns the id of that last entry (of the write itself if there is no copy to remove).
+    All take `runlist=""` and `dependsOn=""`; Validate also `drive=""` (the drive id of the request, see `Job`;
+    Write and Read take it from the TapeDrive). There is no encrypted copy of a file anywhere: the encryption is
+    part of the tape step, so the disk holds the original and nothing else. The original is never touched.
     `Read()` reads at the current tape position, positioning is the job of the TapeDrive.
 
     `File.state` is derived from the Job entries of the phases, it never has to be set:
 
-        IDLE -> QUEUED -> CKSUM_CALC | VALIDATING | ENCRYPT | WRITE | READ | DECRYPT -> IDLE
+        IDLE -> QUEUED -> CKSUM_CALC | VALIDATING | WRITE | READ -> IDLE
                                                    \\-> MISMATCH | ERROR (final)
 
     The results are taken over whenever `state`, `cksum` or `encryption_scheme` is read, so
     `file.cksum.value` is current as soon as the phase has finished.
-    One checksum and one encryption can be pending at a time; a second `Validate()` /
-    `Encrypt()` / `Decrypt()` before the first one has run raises `RuntimeError`.
+    One checksum can be pending at a time; a second `Validate()` before the first one has run raises `RuntimeError`.
 
-    `File.path` always stays the original file. `File.cryptPath` is the encrypted copy and
-    `File.where` the plain file `Validate()` looks at (the original, or what `Read()` /
-    `Decrypt()` restored).
+    `File.path` always stays the original file. `File.where` is the plain file `Validate()` looks at (the
+    original, or what `Read()` restored).
 
     Plain file system operations are instant and need no Job: `touch()`, `remove()`,
     `append(text)`, `readSize()`.
@@ -127,7 +116,7 @@ class File:
     `File.Restore(entry, targetDir)` builds a File from its entry in a TOC (see `_asdict()`) for a
     restore: `size`, checksum (type and value) and the key of the encryption come from the TOC, the
     file is `<targetDir>/<relPath>` and is created empty. Restore a file with
-    `Read()` -> `Decrypt()` -> `Validate()`, the last one compares to the checksum of the TOC.
+    `Read()` -> `Validate()`, the last one compares to the checksum of the TOC.
     """
 
     SIZE_DEADLINE_MS: int = 60000   # the first look at the inode: a slow disk is not a reason to refuse the file
@@ -149,7 +138,6 @@ class File:
         self.path: FilePath = FilePath(path, path_context)
         self._cksum: Checksum = Checksum(self.path.path)
         self._encryption: Encryption = Encryption(Key())
-        self.cryptPath: str = ""
         self.where: str = self.path.path
 
         self.readSize()
@@ -238,65 +226,27 @@ class File:
         self.cksum.cmd.filesize = self.size
         return self._queue(phase, self.cksum.cmd, runlist, dependsOn, drive, waitFor)
 
-    def Encrypt(self, target: str = "", runlist: str = "", dependsOn: str = "", drive: str = "",
-                waitFor: List[str] | None = None) -> str:
-        self._accept()
-        if self.encryption_scheme.mode is E_Mode.NONE:
-            return dependsOn
-        if self.encryption_scheme.state is not E_State.IDLE:
-            raise RuntimeError("[ERROR] An encryption is still pending")
-
-        self.encryption_scheme.encrypt(self.path.path, target)
-        self.cryptPath = self.encryption_scheme.targetPath
-        self.encryption_scheme.cmd.filesize = self.size
-        return self._queue(FileState.ENCRYPT, self.encryption_scheme.cmd, runlist, dependsOn, drive, waitFor)
-
     @property
     def onTape(self) -> bool:
         """An empty plain file has no tape file: dd writes nothing, so the driver writes no file mark either."""
         return self.size != 0 or self.encryption_scheme.mode is not E_Mode.NONE
 
     def Write(self, tapeDrive: "TapeDrive", runlist: str = "", dependsOn: str = "") -> str:
+        """The file onto the tape, encrypted on the way if it has a key: `openssl ... < file | dd of=/dev/nstX`."""
         self._accept()
         if not self.onTape:
             return dependsOn
-        source: str = self.path.path
-        if self.encryption_scheme.mode is not E_Mode.NONE:
-            if not self.cryptPath:
-                raise RuntimeError("[ERROR] Encrypt() before Write()")
-            source = self.cryptPath     # the tape gets the ciphertext
-
-        written: str = self._record(FileState.WRITE, tapeDrive.Write(source, self.size, runlist=runlist, dependsOn=dependsOn))
-        if source == self.path.path:
-            return written              # a plain file is the original: it stays
-        # The copy has done its job. A closing step: a later failure must not leave it in the spool.
-        return Job.Add(Command("rm -- " + Command.quote(source)), dependsOn=written, runlist=runlist, always=True, drive=tapeDrive.id)
+        return self._record(FileState.WRITE, tapeDrive.Write(self.path.path, self.size, through=self.encryption_scheme,
+                                                             runlist=runlist, dependsOn=dependsOn))
 
     def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "") -> str:
+        """The next tape file into `target`, decrypted on the way if it has a key: `dd if=/dev/nstX | openssl ... -d > target`."""
         self._accept()
-        if not self.onTape:
-            self.where = target         # it exists already, and it is empty
-            return dependsOn
-        if self.encryption_scheme.mode is E_Mode.NONE:
-            self.where = target         # this is already the plain file
-        else:
-            self.cryptPath = target     # Decrypt() takes it from here
-
-        return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn, blocksize=blocksize))
-
-    def Decrypt(self, target: str, runlist: str = "", dependsOn: str = "", drive: str = "") -> str:
-        self._accept()
-        if self.encryption_scheme.mode is E_Mode.NONE:
-            return dependsOn
-        if not self.cryptPath:
-            raise RuntimeError("[ERROR] Read() or Encrypt() before Decrypt()")
-        if self.encryption_scheme.state is not E_State.IDLE:
-            raise RuntimeError("[ERROR] An encryption is still pending")
-
-        self.encryption_scheme.decrypt(self.cryptPath, target)
         self.where = target
-        self.encryption_scheme.cmd.filesize = self.size
-        return self._queue(FileState.DECRYPT, self.encryption_scheme.cmd, runlist, dependsOn, drive)
+        if not self.onTape:
+            return dependsOn            # it exists already, and it is empty
+        return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn,
+                                                           blocksize=blocksize, through=self.encryption_scheme))
 
 # === FILE SYSTEM (instant, no Job) ============================================
 
@@ -412,9 +362,6 @@ class File:
             if self._cksum.state is ChecksumState.MISMATCH and first:
                 self.state_msg.append("[ERROR] Checksum mismatch!")
             ok: bool = completed and self._cksum.state is not ChecksumState.ERROR
-        elif phase in {FileState.ENCRYPT, FileState.DECRYPT}:
-            self._encryption.refresh()
-            ok = completed and self._encryption.state is not E_State.ERROR
         else:
             ok = completed
 

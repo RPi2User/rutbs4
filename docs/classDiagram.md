@@ -111,10 +111,8 @@ class File{
     + size : int
     + state : FileState
     + Validate()
-    + Encrypt()
     + Write()
     + Read()
-    + Decrypt()
 }
 
 class Key{

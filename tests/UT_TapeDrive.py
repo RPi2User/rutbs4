@@ -582,6 +582,13 @@ class UT_TapeDrive(unittest.TestCase):
             self.assertIn("\n  ", str(td))        # indent=2
         print("E_STR")
 
+    def test_L_pipeFailsIfAnyProgramFails(self) -> None:
+        "The exit code of a pipe is that of its last program, unless pipefail: a failing `openssl` must not look like a good write"
+        for pipeline, code in (("true | cat", 0), ("false | cat", 1), ("cat /nonexistent | cat", 1)):
+            cmd: Command = Job.Run(TapeDrive._pipe(pipeline, -1, {}), 5000)
+            self.assertEqual(cmd.exitCode, code, pipeline)
+        print("L_PIPEFAIL")
+
 
 if __name__ == "__main__":
     unittest.main()

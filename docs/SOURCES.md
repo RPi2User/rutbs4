@@ -15,7 +15,7 @@ WriteJob / ReadJob               <- one write / restore request: the whole run l
   ├─ Folder ── File              what to write
   │             ├─ Checksum
   │             └─ Encryption ── Key
-  ├─ Spool ── Mount              where the encrypted files wait
+  ├─ Spool ── Mount              where the two TOCs wait
   ├─ TableOfContent              JSON description, first and last file on tape
   └─ Job                         runs the queued Commands
 All of the above use Command (subprocess wrapper); only Job starts one.
@@ -33,7 +33,7 @@ Conventions used by all current classes:
 - `_asdict()` returns a JSON-ready dict, `__str__()` returns it as a JSON string,
   always `json.dumps(..., indent=2)`. The keys are snake_case, nothing is wrapped in an envelope.
   Static classes (`Version`, `Job`) have a static `_asdict()` and no `__str__()`. `UT_AsDict` checks the rule.
-- Creating an operation (`Checksum.create()`, `Encryption.encrypt()`, `File.Write()`) only
+- Creating an operation (`Checksum.create()`, `File.Write()`) only
   **builds** the `Command`. `Job` starts it. `File` hides the lower classes: it queues their
   commands and derives its state from the Job entries.
 
@@ -97,11 +97,9 @@ File encryption via `openssl aes-{128,256}-{cbc,ctr} -pbkdf2`.
 
 - `Key(length=KeyLength.medium)` generates a random key and IV with `secrets.token_hex()`.
   Both are hex strings in `value` / `iv`.
-- `Encryption(key, mode=E_Mode.AES256CBC)`.
-- `encrypt(path, target="")` prepares `path` → `target`, by default `path + ".crypt"`;
-  `decrypt(path, target="")` prepares the reverse (by default it strips the last extension).
-  The result path is in `targetPath`, the new command in `cmd`.
-- `E_Mode.NONE` turns both into no-ops. States (`E_State`): `IDLE`, `ENCRYPT`, `DECRYPT`, `ERROR`.
+- `Encryption(key, mode=E_Mode.AES256CBC)` makes no command and no file. `filter(decrypt=False)` is the program
+  that sits in the pipe of the tape step (standard input to standard output, key from the environment, see `env`).
+- `E_Mode.NONE`: `filter()` is `""`, the tape step has no pipe.
 
 Notes:
 - The key is used as a passphrase (`-pass env:TBKD_KEY`), not as raw key. openssl derives
@@ -116,25 +114,23 @@ One file on disk, which goes through all phases itself.
   (relative to `context`; `rel_path` in the JSON) and checks that the file exists.
 - `File(id, path, path_context, createFile=False)` — raises `FileNotFoundError` if the file
   does not exist. Reads the size and creates a default `Checksum` (SHA256) and `Encryption`.
-- Phases: `Validate()`, `Encrypt(target="")`, `Write(tapeDrive)`, `Read(tapeDrive, target)`,
-  `Decrypt(target)`. Each builds one `Command`, hands it to `Job` and returns the entry id;
-  `Write()` of an encrypted file adds a last entry that removes the encrypted copy (a closing step, the
-  original stays) and returns its id; `Encrypt()` also takes `waitFor`;
-  pass it as `dependsOn` to the next phase. All take `runlist` and `dependsOn`. A phase with
+- Phases: `Validate()`, `Write(tapeDrive)`, `Read(tapeDrive, target)`. Each builds one `Command`, hands it to `Job`
+  and returns the entry id. `Write()` and `Read()` encrypt and decrypt in the pipe to and from `dd`, there is no
+  encrypted copy; pass the id as `dependsOn` to the next phase. All take `runlist` and `dependsOn`. A phase with
   nothing to do (checksum NONE, encryption NONE) returns `dependsOn`.
 - `Validate()` creates the checksum if there is none yet, else it compares to the stored one.
   The same call is the check after a restore.
 - `state` (`FileState`) is derived from the Job entries: `IDLE`, `QUEUED`, `CKSUM_CALC`,
-  `VALIDATING`, `ENCRYPT`, `WRITE`, `READ`, `DECRYPT`, and the final `MISMATCH`, `ERROR`
+  `VALIDATING`, `WRITE`, `READ`, and the final `MISMATCH`, `ERROR`
   (`REMOVED` after `remove()`). Reading `state`, `cksum` or `encryption_scheme` takes over
   the results of finished phases, so nothing is stale.
-- `path` stays the original file; `cryptPath` is the encrypted copy, `where` the plain file
-  `Validate()` looks at (the original, or the restored one).
+- `path` stays the original file, `where` is the plain file `Validate()` looks at (the original, or the restored one).
+  There is no encrypted copy: `Write()` and `Read()` encrypt and decrypt in the pipe to and from `dd`.
 - File system: `touch()`, `remove()`, `readSize()`. They are instant and need
   no Job.
 
 Notes:
-- A second `Validate()` / `Encrypt()` / `Decrypt()` while the first one is still pending, and
+- A second `Validate()` while the first one is still pending, and
   any phase on a file in `ERROR` / `MISMATCH` / `REMOVED`, raises `RuntimeError`.
 - `Read()` reads at the current tape position. Positioning by tape file number comes with
   the TapeDrive.
@@ -154,18 +150,13 @@ is the TOC.
 
 - `Folder(path, checksumType=SHA256, encryptionMode=E_Mode.NONE)`. Both are decided with the
   request and read-only afterwards (assigning raises `AttributeError`); build a new `Folder`.
-- `queueChecksums(runlist="")` queues the checksum of every file and returns the entry ids.
-- `queueWrite(tapeDrive, runlist="", spool=None, checksums=None)` queues, per file, the phases
-  `Validate()` → `Encrypt()` → `Write()` (with `checksums` from `queueChecksums()` the first one is
-  queued already) and returns the ids of the tape-write entries. Nothing is started here.
-  `Encrypt()` of a file waits for the removal of the copy of the file `Folder.SPOOL_FILES` (2) before it,
-  so the spool holds two encrypted files at most. With a runlist id, a failing file stops the files after it. With a spool, the encrypted
-  files go there (`0001.crypt`), else next to the originals.
+- `queueWrite(tapeDrive, runlist="")` queues, per file, the phases `Validate()` → `Write()` (the encryption is part of the
+  write) and returns the ids of the tape-write entries. Nothing is started here. The checksums are not held back, they run
+  ahead of the drive as far as the thread limit allows. With a runlist id, a failing file stops the files after it.
 
 Notes:
 - Raises `SystemError` if `find` could not read everything: the tape would be incomplete without a word.
 - The checksum is taken from the plain file, before encryption.
-- Without a spool the `.crypt` files are created next to the originals; they are removed after the write too.
 
 ### Job.py
 
@@ -503,9 +494,7 @@ design and disappear with the steps listed in [DESIGN.md](DESIGN.md).
    the restore runs.
 2. With a regular file as fake tape, each `dd` truncates the file: only the last file
    written remains (the last TOC). Tests without hardware can therefore not read back several files.
-3. **The spool needs room for the two biggest files in a row** (`Folder.SPOOL_FILES`), not for the whole
-   input: the encryption waits for the drive and the encrypted copy is removed after its write. The
-   restore still keeps everything in the spool until the end.
+3. **No encrypted copy exists**: encryption and decryption are in the pipe to and from `dd`, the spool only holds the two TOCs.
 4. The drive is not asked whether it can take a step; `TapeDrive` only knows its own Job entries.
 5. `rest/` (`Host`, `Response`, `rbs_backend.py`) cannot be imported.
 6. `docs/sequenceDiagrams.md`, `docs/JOB.MD` and `docs/todo.md`

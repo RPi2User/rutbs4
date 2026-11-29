@@ -19,13 +19,13 @@ class UT_File(unittest.TestCase):
 
     """_summary_
     Tests A: sanity, touch, remove, size (fixtures made at run time)
-    Tests B: the phases (Validate, Encrypt, Write, Read, Decrypt) against a fake tape
+    Tests B: the phases (Validate, Write, Read) against a fake tape, the encryption is part of Write and Read
         - BA: the state is derived from the Job entries
         - BB: phases with nothing to do pass the chain on
         - BC: a File goes onto the tape and comes back
         - BD: a damaged tape is noticed by the last Validate()
         - BE: refused phases
-        - BG: Write() removes the encrypted copy, never the original
+        - BG: Write() leaves the original and makes no encrypted copy, the tape holds the ciphertext
     """
 
     def setUp(self) -> None:
@@ -171,8 +171,6 @@ class UT_File(unittest.TestCase):
             file.cksum.setType(ChecksumType.NONE)
 
             self.assertEqual(file.Validate(dependsOn="parent"), "parent")
-            self.assertEqual(file.Encrypt(dependsOn="parent"), "parent")
-            self.assertEqual(file.Decrypt(tmp + "/x", dependsOn="parent"), "parent")
             self.assertEqual(file.entries, [])
         print("BB_PASS_ON")
 
@@ -181,9 +179,8 @@ class UT_File(unittest.TestCase):
         td: TapeDrive = self._tape(tmp)
         file: File = self._source(tmp, content, mode)
 
-        # forward: checksum, encrypt, tape
+        # forward: checksum, then encrypt and tape in one pipe
         step: str = file.Validate(runlist="write")
-        step = file.Encrypt(runlist="write", dependsOn=step)
         step = file.Write(td, runlist="write", dependsOn=step)
         self.assertTrue(Job.Wait([step], 30))
         self.assertEqual(file.state, FileState.IDLE)
@@ -194,10 +191,8 @@ class UT_File(unittest.TestCase):
                 f.seek(100)
                 f.write(b"\xff\xff\xff\xff")
 
-        # back: tape, decrypt, compare with the stored checksum - queued in one go
-        target: str = os.path.join(tmp, "restored.crypt" if mode is not E_Mode.NONE else "restored.bin")
-        step = file.Read(td, target, runlist="read")
-        step = file.Decrypt(os.path.join(tmp, "restored.bin"), runlist="read", dependsOn=step)
+        # back: tape and decrypt in one pipe, compare with the stored checksum - queued in one go
+        step = file.Read(td, os.path.join(tmp, "restored.bin"), runlist="read")
         step = file.Validate(runlist="read", dependsOn=step)
         self.assertTrue(Job.Wait([step], 30))
 
@@ -221,21 +216,20 @@ class UT_File(unittest.TestCase):
                 self.assertEqual(file.state, FileState.MISMATCH, mode.name)
         print("BD_DAMAGED_TAPE")
 
-    def test_BG_copyGoesOriginalStays(self) -> None:
+    def test_BG_noCopyOriginalStays(self) -> None:
         for mode in [E_Mode.NONE, E_Mode.AES256CBC]:
             with tempfile.TemporaryDirectory() as tmp:
                 td: TapeDrive = self._tape(tmp)
                 file: File = self._source(tmp, b"data", mode)
-                step: str = file.Encrypt(runlist="write", dependsOn=file.Validate(runlist="write"))
-                step = file.Write(td, runlist="write", dependsOn=step)
+                step: str = file.Write(td, runlist="write", dependsOn=file.Validate(runlist="write"))
                 self.assertTrue(Job.Wait([step], 30), mode.name)
                 self.assertEqual(Job.Get(step).state, EntryState.COMPLETED, mode.name)
                 self.assertTrue(os.path.exists(file.path.path), mode.name)      # the original stays
-                self.assertEqual(sorted(os.listdir(tmp)), ["faketape.bin", "payload.bin"], mode.name)   # the copy is gone
-                self.assertGreater(os.path.getsize(td.path), 0)
-                self.assertEqual(Job.Get(step).command.cmd.startswith("rm -- "), mode is not E_Mode.NONE)
-                self.assertEqual(file.state, FileState.IDLE, mode.name)         # the copy is not a phase of the File
-        print("BG_COPY_GOES_ORIGINAL_STAYS")
+                self.assertEqual(sorted(os.listdir(tmp)), ["faketape.bin", "payload.bin"], mode.name)   # no encrypted copy anywhere
+                with open(td.path, "rb") as tape:
+                    self.assertEqual(tape.read() == b"data", mode is E_Mode.NONE, mode.name)    # the tape holds the ciphertext
+                self.assertEqual(file.state, FileState.IDLE, mode.name)
+        print("BG_NO_COPY_ORIGINAL_STAYS")
 
     def test_BF_unknownSize(self) -> None:
         """A file whose size is unknown must not become an empty one, which has no tape file at all"""
@@ -251,11 +245,6 @@ class UT_File(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             file: File = self._source(tmp, b"data", E_Mode.AES256CBC)
             td: TapeDrive = self._tape(tmp)
-
-            with self.assertRaises(RuntimeError):
-                file.Write(td)                  # Encrypt() first
-            with self.assertRaises(RuntimeError):
-                file.Decrypt(tmp + "/x")        # nothing to decrypt yet
 
             file.Validate()
             with self.assertRaises(RuntimeError):

@@ -17,10 +17,10 @@ class WriteJob:
     """
     The complete run list of one write request, queued in one go:
 
-        rewind -> first TOC -> per file, the largest first: checksum, encrypt, write -> last TOC -> rewind [-> eject]
+        rewind -> first TOC -> per file, the largest first: checksum, encrypt and write (one pipe) -> last TOC -> rewind [-> eject]
 
     The order on the tape is the order of the queue (see Job). The first TOC does not wait for a checksum: it holds the plan and the
-    keys (state IDLE, no checksum values), so the tape starts as soon as the first file is checksummed and encrypted. The last TOC is
+    keys (state IDLE, no checksum values), so the tape starts as soon as the first file is checksummed. The last TOC is
     made just before it is written (state COMPLETE, or FAILED if a step failed) and holds the checksums of all files. A tape cannot be
     changed in place, so the first TOC could never be completed afterwards. After a failure no further file is written, but the last
     TOC and the rewind still run. The eject only runs if the job succeeded and `eject=True`, it is off by default.
@@ -38,9 +38,9 @@ class WriteJob:
     | `folder`, `toc`    | what is written; `folder.files[n].state` is the result per file      |
 
     `queue()` refuses the request up front if the folder is empty, the tape is missing or write
-    protected, the files do not fit the native capacity of the tape, or the spool mount has less
-    free space than the biggest `Folder.SPOOL_FILES` files in a row (the spool holds the encrypted copies that
-    the drive has not taken yet, each is removed after its write, see `Folder.queueWrite()`).
+    protected or the files do not fit the native capacity of the tape. There is no encrypted copy of a file: the
+    encryption is part of the tape write (`openssl ... < file | dd of=/dev/nstX`), the disk holds the originals only.
+    The spool only holds the two TOCs.
     `tocDir` is where a copy of the last TOC is kept (optional). `fingerprint` is the identity of the tape and required: it comes
     from `Fingerprint.of()` (its cartridge memory, or its first TOC); a write never makes one, only `Fingerprint.format()` does.
 
@@ -86,12 +86,6 @@ class WriteJob:
             raise ValueError("The tape is write protected")
         if tape.type.native_capacity and total > tape.type.native_capacity:
             raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.type.native_capacity) + " bytes)")
-        if self.folder.encMode is not E_Mode.NONE:
-            sizes: List[int] = [f.size for f in self.folder.files]
-            most: int = max(sum(sizes[i:i + Folder.SPOOL_FILES]) for i in range(len(sizes)))     # the spool holds that many in a row
-            if most > self.spool.mount.avail:
-                raise ValueError("The spool mount has " + str(self.spool.mount.avail) + " bytes free, " + str(Folder.SPOOL_FILES) +
-                                 " files in a row need up to " + str(most) + " bytes")
 
     def _write(self, name: str, text: str) -> str:
         path: str = os.path.join(self.spool.path, name)
@@ -123,7 +117,7 @@ class WriteJob:
         self.drive.Rewind(runlist=r)                    # the first TOC does not wait for any checksum: the tape starts with the first file
         self.firstToc = self.drive.Write(os.path.join(self.spool.path, "toc_start.json"), runlist=r, prepare=self._firstToc,
                                           blocksize=TapeDrive.TOC_BLOCK)
-        self.folder.queueWrite(self.drive, r, self.spool)       # file by file: checksum, encrypt, write, so the first one is on the tape early
+        self.folder.queueWrite(self.drive, r)                   # file by file: checksum, then encrypt and write in one pipe
         self.drive.Write(os.path.join(self.spool.path, "toc_end.json"), runlist=r, always=True, prepare=self._lastToc,
                          blocksize=TapeDrive.TOC_BLOCK)
         rewound: str = self.drive.Rewind(runlist=r, always=True)

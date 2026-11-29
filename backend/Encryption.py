@@ -51,12 +51,6 @@ class Key:
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)
 
-class E_State(Enum):
-    IDLE = 0
-    ENCRYPT = 1
-    DECRYPT = 2
-    ERROR = 3
-
 class E_Mode(Enum):
     NONE = 0        # nothing is encrypted, encrypt() and decrypt() do nothing
     AES128CBC = 1
@@ -65,6 +59,17 @@ class E_Mode(Enum):
     AES256CTR = 4
 
 class Encryption:
+
+    """
+    How a file is encrypted: a mode and a key. It makes no commands of its own: it gives the program that sits in a pipe,
+    `tape write: openssl ... < file | dd of=/dev/nst0`, `tape read: dd if=/dev/nst0 | openssl ... -d > file`.
+    No encrypted copy of a file exists anywhere, so no disk space is needed for it.
+
+    | `Encryption.`      | Description                                                                   |
+    |--------------------|-------------------------------------------------------------------------------|
+    | `filter(decrypt)`  | The program: standard input to standard output. `""` for `E_Mode.NONE`       |
+    | `env`              | The key for it, in the environment so it is not visible in `ps`              |
+    """
 
     KEY_ENV: str = "TBKD_KEY"  # openssl reads the key from the environment, so it is not visible in `ps`
 
@@ -78,62 +83,23 @@ class Encryption:
     def __init__(self, key: Key, mode: E_Mode = E_Mode.AES256CBC):
         self.key = key
         self.mode = mode
-        self.cmd = Command("")
-        self.state: E_State = E_State.IDLE
-        self.targetPath = ""
 
-    def refresh(self) -> None:
-        self.cmd.status()
+    def filter(self, decrypt: bool = False) -> str:
+        if self.mode is E_Mode.NONE:
+            return ""
+        return (self.MODE_CMD[self.mode] + ("-d" if decrypt else "-e") + " -iv " + Command.quote(self.key.iv) +
+                " -pass env:" + self.KEY_ENV)
 
-        if self.cmd.running:    # do nothing if status still same
-            return
-
-        if not self.cmd.didRun:    # not started yet (e.g. queued for the Job scheduler)
-            return
-
-        if self.state in [E_State.ENCRYPT, E_State.DECRYPT ]:
-            if self.cmd.exitCode != 0:
-                self.state = E_State.ERROR
-            else:
-                self.state = E_State.IDLE
-
-        # Continue IDLEing
-
-    def decrypt(self, path: str, target: str = "") -> None:
-        if self.state != E_State.IDLE or self.mode == E_Mode.NONE:
-            return
-
-        self.state = E_State.DECRYPT
-
-        self.targetPath = target or ".".join([part for part in path.split('.')[:-1]]) # default: removes ".tail"
-
-        # A new Command every time: the Job queue keeps finished Commands and refuses a second Add() of the same object
-        self.cmd = Command(self.MODE_CMD[self.mode] + "-d -iv " + Command.quote(self.key.iv) + " -pass env:" + self.KEY_ENV +
-                           " -in " + Command.quote(path) + " -out " + Command.quote(self.targetPath),
-                           env={self.KEY_ENV: self.key.value})
-
-    def encrypt(self, path: str, target: str = "") -> None:
-        if self.state != E_State.IDLE or self.mode == E_Mode.NONE:
-            return
-
-        self.state = E_State.ENCRYPT
-
-        self.targetPath = target or path + ".crypt"   # target: e.g. a file in the spool
-
-        self.cmd = Command(self.MODE_CMD[self.mode] + "-e -iv " + Command.quote(self.key.iv) + " -pass env:" + self.KEY_ENV +
-                           " -in " + Command.quote(path) + " -out " + Command.quote(self.targetPath),
-                           env={self.KEY_ENV: self.key.value})
+    @property
+    def env(self) -> dict:
+        return {} if self.mode is E_Mode.NONE else {self.KEY_ENV: self.key.value}
 
     def _asdict(self) -> dict:
-        self.refresh()
         data = {
-            "state": self.state.name,
             "mode": self.mode.name,
-            "new_file_path": self.targetPath,
             "key": self.key._asdict(),
-            "cmd": self.cmd._asdict()
         }
         return data
-    
+
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)

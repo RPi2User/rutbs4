@@ -11,7 +11,6 @@ from backend.Encryption import E_Mode
 from backend.File import FileState
 from backend.Folder import Folder
 from backend.Job import Job, EntryState
-from backend.Spool import Spool
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
@@ -26,14 +25,11 @@ class UT_Folder(unittest.TestCase):
         - AD:    Sub directories are scanned, tape order = sorted relative paths, ids start at 1
         - AE:    Encrypted Files go to the spool, named after the tape file number, and are removed once written
         - B:     Single File end-to-end via Job against a FakeTapeDrive
-        - C:     Job-chain structure for checksum -> encrypt -> write -> remove the copy, the spool window, and NONE/NONE
+        - C:     Job-chain structure for checksum -> write (encrypt in the pipe), and NONE/NONE
         - D:     A failing File aborts the rest of the write
     Depdencies:
     - openssl (to build the expected ciphertext for the roundtrip check)
-    - AE: a mount point, /dev/shm or TBKD_TEST_MOUNT=<mount point>
     """
-
-    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")
 
     def setUp(self) -> None:
         Job.Stop()
@@ -85,7 +81,6 @@ class UT_Folder(unittest.TestCase):
             self.assertNotEqual(a.key.iv, b.key.iv)             # ... and its own IV
             self.assertEqual(a.mode, E_Mode.AES256CBC)          # the mode comes from the Folder
             self.assertEqual(b.mode, E_Mode.AES256CBC)
-            self.assertIsNot(a.cmd, b.cmd)                      # independent Commands for Job
         print("AB_OWN_KEY")
 
     def test_AC_oddFileNames(self) -> None:
@@ -144,28 +139,21 @@ class UT_Folder(unittest.TestCase):
                     os.chmod(locked, 0o700)
         print("AF_INCOMPLETE_SCAN")
 
-    @unittest.skipUnless(os.path.ismount(MOUNT), "needs a mount point: /dev/shm or TBKD_TEST_MOUNT")
-    def test_AE_spool(self) -> None:
+    def test_AE_noEncryptedCopy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src: str = os.path.join(tmp, "src")
             os.makedirs(src)
             with open(os.path.join(src, "f.txt"), "w") as f:
                 f.write("data")
 
-            spool: Spool = Spool(self.MOUNT, "ut-folder")
-            spool.create()
-            try:
-                folder: Folder = Folder(src, ChecksumType.NONE, E_Mode.AES256CBC)
-                entries = folder.queueWrite(self._fakeTape(tmp), spool=spool)
-                self._waitAll(entries)
+            folder: Folder = Folder(src, ChecksumType.NONE, E_Mode.AES256CBC)
+            entries = folder.queueWrite(self._fakeTape(tmp))
+            self._waitAll(entries)
 
-                self.assertEqual(Job.Get(entries[0]).state, EntryState.COMPLETED)
-                self.assertEqual(os.listdir(spool.path), [])                         # the copy went to the tape and is gone
-                self.assertGreater(os.path.getsize(os.path.join(tmp, "faketape.bin")), 0)
-                self.assertEqual(os.listdir(src), ["f.txt"])                         # the original stays, nothing next to it
-            finally:
-                spool.remove()
-        print("AE_SPOOL")
+            self.assertEqual(Job.Get(entries[0]).state, EntryState.COMPLETED)
+            self.assertGreater(os.path.getsize(os.path.join(tmp, "faketape.bin")), 0)
+            self.assertEqual(os.listdir(src), ["f.txt"])                         # the original stays, nothing next to it
+        print("AE_NO_ENCRYPTED_COPY")
 
     def test_BA_singleFileRoundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dst:
@@ -206,7 +194,7 @@ class UT_Folder(unittest.TestCase):
 
     def test_CA_chainStructure(self) -> None:
         with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dst:
-            for n in range(Folder.SPOOL_FILES + 1):
+            for n in range(3):
                 with open(os.path.join(src, f"f{n}.txt"), "w") as f:
                     f.write("x" * 100)
 
@@ -214,21 +202,16 @@ class UT_Folder(unittest.TestCase):
             td: TapeDrive = self._fakeTape(dst)
 
             entries = folder.queueWrite(td)
-            self.assertEqual(len(entries), Folder.SPOOL_FILES + 1)
+            self.assertEqual(len(entries), 3)
 
-            for n, last_id in enumerate(entries):
-                remove_entry = Job.Get(last_id)                             # the last step of a File: the encrypted copy goes
-                self.assertTrue(remove_entry.command.cmd.startswith("rm -- "))
-                self.assertTrue(remove_entry.always)                        # also after an abort
-                write_entry = Job.Get(remove_entry.dependsOn)
+            for last_id in entries:
+                write_entry = Job.Get(last_id)                              # the last step of a File: encrypt and write in one pipe
                 self.assertEqual(write_entry.tape, td.path)
-                encrypt_entry = Job.Get(write_entry.dependsOn)
-                self.assertIn("openssl", encrypt_entry.command.cmd)
-                # the encryption does not run ahead of the drive: it waits for the removal SPOOL_FILES before it
-                self.assertEqual(encrypt_entry.waitFor, [entries[n - Folder.SPOOL_FILES]] if n >= Folder.SPOOL_FILES else [])
-                checksum_entry = Job.Get(encrypt_entry.dependsOn)
+                self.assertIn("openssl aes-256-cbc", write_entry.command.cmd)
+                self.assertIn("pipefail", write_entry.command.cmd)
+                checksum_entry = Job.Get(write_entry.dependsOn)
                 self.assertIn("openssl sha256", checksum_entry.command.cmd)
-                self.assertEqual(checksum_entry.dependsOn, "")
+                self.assertEqual(checksum_entry.dependsOn, "")              # the checksums run ahead of the drive, on their own
 
             self._waitAll(entries)
             Job.Stop()
@@ -272,8 +255,7 @@ class UT_Folder(unittest.TestCase):
             self._waitAll(entries)
             Job.limit = Job.DEFAULT_THREADLIMIT
 
-            self.assertEqual(Job.Get(entries[0]).state, EntryState.COMPLETED)   # was on its way already, its copy is removed
-            self.assertFalse(os.path.exists(folder.files[0].cryptPath))
+            self.assertEqual(Job.Get(entries[0]).state, EntryState.COMPLETED)   # was on its way already
             self.assertEqual(Job.Get(entries[1]).state, EntryState.FAILED)
             self.assertEqual(Job.Get(entries[2]).state, EntryState.FAILED)      # aborted ...
             self.assertFalse(folder.files[2].cksum.cmd.didRun)                  # ... before anything ran

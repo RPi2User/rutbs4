@@ -6,17 +6,21 @@ from backend.Encryption import *
 from backend.File import File, FileState
 from backend.Checksum import *
 from backend.Job import Job
+from backend.Tape import Tape
+from backend.TapeDrive import TapeDrive
+from backend.TapeType import E_TapeType, TapeType
 from tests import fixtures
+from tests.fixtures import FakeTapeDrive
 
 class UT_Encryption(unittest.TestCase):
 
     """_summary_
     Tests A:
         - AA-AC: key generation
-        - BA-BD: round trip per mode: Validate, Encrypt, Decrypt, Validate
+        - BA-BD: round trip per mode over a fake tape: Validate, Write (encrypt in the pipe), Read (decrypt in the pipe), Validate
         - CA:    round trip for every mode
         - DA-DB: wrong key shows as a mismatch (CTR) or as an error (CBC)
-    The original is never touched: Encrypt() writes `<path>.crypt`, Decrypt() writes `<path>.restored`.
+    The original is never touched and no encrypted file is made: the fake tape is `<path>.tape`, Read() writes `<path>.restored`.
     Depdencies:
     - openssl; the fixture is made at run time
     """
@@ -27,7 +31,7 @@ class UT_Encryption(unittest.TestCase):
 
     def tearDown(self) -> None:
         Job.Flush()
-        for leftover in [self.PATH + ".crypt", self.PATH + ".restored"]:
+        for leftover in [self.PATH + ".tape", self.PATH + ".restored"]:
             if os.path.exists(leftover):
                 os.remove(leftover)
 
@@ -90,10 +94,20 @@ class UT_Encryption(unittest.TestCase):
         f.encryption_scheme = Encryption(k, mode)
         return f
 
+    TAPE: str = ""
+
+    def _tape(self) -> TapeDrive:
+        "A regular file as the tape: the pipe `openssl | dd` and `dd | openssl` is what is tested"
+        self.TAPE = self.PATH + ".tape"
+        open(self.TAPE, "wb").close()
+        td: TapeDrive = FakeTapeDrive(path=self.TAPE, generic_path="")
+        td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
+        return td
+
     def _roundtrip(self, f: File) -> None:
         mode: E_Mode = f.encryption_scheme.mode
-        crypt: str = self.PATH + ".crypt"
         restored: str = self.PATH + ".restored"
+        td: TapeDrive = self._tape()
 
         try:
             # 1. checksum of the plain file
@@ -101,37 +115,22 @@ class UT_Encryption(unittest.TestCase):
             self.assertEqual(f.state, FileState.IDLE)
             self.assertEqual(f.cksum.value, self.SHA256)
 
-            # 2. Encrypt: a new file next to the original, the File itself stays the original
-            entry: str = f.Encrypt()
-            if mode is E_Mode.NONE:
-                self.assertEqual(entry, "")     # nothing to do, nothing queued
-            else:
-                self.assertEqual(f.state, FileState.QUEUED)
-                self.assertEqual(f.encryption_scheme.state, E_State.ENCRYPT)
-                self.assertEqual(f.encryption_scheme.targetPath, crypt)
-            self._wait(entry)
+            # 2. Write: encrypted on the way, the File itself stays the original and no encrypted file is made
+            self._wait(f.Write(td))
             self.assertEqual(f.state, FileState.IDLE)
-            self.assertEqual(f.encryption_scheme.state, E_State.IDLE)
             self.assertEqual(f.path.path, self.PATH)
+            self.assertFalse(os.path.exists(self.PATH + ".crypt"))
+            self.assertEqual(fixtures.digest(self.TAPE, "sha256") == self.SHA256, mode is E_Mode.NONE)  # is it really not the plain file anymore?
 
-            if mode is not E_Mode.NONE:
-                self.assertTrue(os.path.exists(crypt))
-                other: File = File(2, crypt, self.CONTEXT)  # is it really not the plain file anymore?
-                self._wait(other.Validate())
-                self.assertEqual(other.state, FileState.IDLE)
-                self.assertNotEqual(other.cksum.value, self.SHA256)
-
-            # 3. Decrypt into a new file and check that we restored the correct file :3
-            self._wait(f.Decrypt(restored))
+            # 3. Read back and decrypt on the way into a new file and check that we restored the correct file :3
+            self._wait(f.Read(td, restored))
             self.assertEqual(f.state, FileState.IDLE)
-            self.assertEqual(f.encryption_scheme.state, E_State.IDLE)
-            self.assertEqual(f.where, restored if mode is not E_Mode.NONE else self.PATH)
+            self.assertEqual(f.where, restored)
 
             self._wait(f.Validate())    # compares to the stored checksum
             self.assertEqual(f.state, FileState.IDLE)
             self.assertEqual(len(f.state_msg), 0)
-            if mode is not E_Mode.NONE:
-                self.assertTrue(os.path.exists(restored))
+            self.assertTrue(os.path.exists(restored))
         except AssertionError:
             print(f)
             raise
@@ -153,16 +152,23 @@ class UT_Encryption(unittest.TestCase):
         print("BD_AES256CTR")
 
     def test_BE_none(self) -> None:
-        # NONE is a no-op: no command, no file, the state stays IDLE
+        # NONE is a no-op: no program, no key
         scheme: Encryption = Encryption(Key(empty=True), E_Mode.NONE)
-        scheme.encrypt(self.PATH)
-        scheme.decrypt(self.PATH + ".crypt")
-        self.assertEqual((scheme.state, scheme.targetPath, scheme.cmd.didRun), (E_State.IDLE, "", False))
-        self.assertFalse(os.path.exists(self.PATH + ".crypt"))
+        self.assertEqual((scheme.filter(), scheme.filter(decrypt=True), scheme.env), ("", "", {}))
         self.assertEqual((scheme.key.value, scheme.key.iv), ("", ""))
 
         self._roundtrip(self._file(E_Mode.NONE, self.KEY_SHORT, self.IV, KeyLength.short))
         print("BE_NONE")
+
+    def test_BF_filter(self) -> None:
+        # the program of the pipe: the key is in the environment, never in the command line
+        scheme: Encryption = Encryption(Key(KeyLength.medium, self.KEY_MEDIUM, self.IV), E_Mode.AES256CBC)
+        self.assertEqual(scheme.filter(), "openssl aes-256-cbc -pbkdf2 -e -iv '" + self.IV + "' -pass env:TBKD_KEY")
+        self.assertIn(" -d ", scheme.filter(decrypt=True))
+        self.assertEqual(scheme.env, {"TBKD_KEY": self.KEY_MEDIUM})
+        self.assertNotIn(self.KEY_MEDIUM, scheme.filter())
+        self.assertEqual(set(scheme._asdict()), {"mode", "key"})
+        print("BF_FILTER")
 
     def test_CA_ALL_MEDIUM(self) -> None:
         for scheme in E_Mode:
@@ -174,10 +180,11 @@ class UT_Encryption(unittest.TestCase):
 
     def _wrongKey(self, mode: E_Mode) -> File:
         f: File = self._file(mode, self.KEY_MEDIUM, self.IV, KeyLength.medium)
+        td: TapeDrive = self._tape()
         self._wait(f.Validate())
-        self._wait(f.Encrypt())
+        self._wait(f.Write(td))
         f.encryption_scheme.key.value = "00" * 32
-        self._wait(f.Decrypt(self.PATH + ".restored"))
+        self._wait(f.Read(td, self.PATH + ".restored"))
         return f
 
     def test_DA_wrongKeyCTR(self) -> None:
@@ -189,14 +196,14 @@ class UT_Encryption(unittest.TestCase):
         self.assertEqual(f.state, FileState.MISMATCH)
         self.assertEqual(f.state_msg, ["[ERROR] Checksum mismatch!"])
         with self.assertRaises(RuntimeError):
-            f.Encrypt()     # MISMATCH is final
+            f.Write(self._tape())     # MISMATCH is final
         print("DA_WRONG_KEY_CTR")
 
     def test_DB_wrongKeyCBC(self) -> None:
-        # CBC notices the wrong key by itself ("bad decrypt"), so the phase fails
+        # CBC notices the wrong key by itself ("bad decrypt"), so the pipe fails (pipefail) and the phase with it
         f: File = self._wrongKey(E_Mode.AES256CBC)
         self.assertEqual(f.state, FileState.ERROR)
-        self.assertEqual(f.state_msg, ["[ERROR] DECRYPT failed or was not run"])
+        self.assertEqual(f.state_msg, ["[ERROR] READ failed or was not run"])
         print("DB_WRONG_KEY_CBC")
 
 

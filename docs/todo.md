@@ -87,9 +87,7 @@
   - Every byte is read **at least twice**: (1) always, to make the checksum; (2) to write it, or to encrypt and write it.
     Reading twice is wanted: if the link to the SAN fails under the stress of the first read, a single pass would put
     corrupt data on the tape.
-  - The spool is not stupid either, also if it is bigger than the tape (`LTO_CAP`): the tape needs the file locally
-    anyway, with S3 in mind (`File.Get`). It needs a window (a limit of how many encrypted files may wait for the tape)
-    and each `.crypt` is removed as soon as it is on the tape; today the spool holds everything until the end.
+  - Decided 2026-11-29: no encrypted copy. `openssl ... < file | dd of=/dev/nstX`, the storage need is that of the data (the S3 case with a local copy comes with `File.Get`).
   - Checksum and encryption must each be skippable. Both on is the sensible default: in the enterprise world everything
     is taken out of the storage medium.
   - Resources are limited: fast storage for the spool is clear, but source, spool and tape share disks and link.

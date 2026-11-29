@@ -6,6 +6,7 @@ from enum import Enum
 
 from backend.CallCommand import CallCommand
 from backend.Command import Command
+from backend.Encryption import E_Mode, Encryption
 from backend.Job import EntryState, Job
 
 from backend.TD_Ioctl import TD_Ioctl
@@ -158,14 +159,24 @@ class TapeDrive:
     def _ioctl(self, operation: str) -> Command:
         return CallCommand(getattr(TD_Ioctl, operation), self.path)
 
-    def Write(self, source: str, size: int = -1, blocksize: str = "", **queue) -> str:
+    def Write(self, source: str, size: int = -1, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
         """
         One tape file: the content of `source`, in blocks of `blocksize` (default: that of the drive).
-        `size` only serves the progress display.
+        `through` encrypts on the way: `openssl ... < source | dd of=<drive>`, no encrypted copy is made. A pipe: if
+        either program fails the step fails (pipefail). `size` is that of `source`, it serves the progress display.
         """
-        cmd: Command = Command("dd if=" + Command.quote(source) + " of=" + Command.quote(self.path) + " " +
-                               "iflag=fullblock conv=nocreat status=none bs=" + (blocksize or self.blocksize), filesize=size, env={"LC_ALL": "C"})
+        out: str = " of=" + Command.quote(self.path) + " iflag=fullblock conv=nocreat status=none bs=" + (blocksize or self.blocksize)
+        env: dict = {"LC_ALL": "C"}
+        if through is None or through.mode is E_Mode.NONE:
+            cmd: Command = Command("dd if=" + Command.quote(source) + out, filesize=size, env=env)
+        else:
+            cmd = self._pipe(through.filter() + " < " + Command.quote(source) + " | dd" + out, size, {**env, **through.env})
         return self._queue(TD_State.WRITE, cmd, **queue)
+
+    @staticmethod
+    def _pipe(pipeline: str, size: int, env: dict) -> Command:
+        "A pipe ends with the exit code of the last program, `pipefail` makes it fail if any program of it fails (needs bash)."
+        return Command("bash -o pipefail -c " + Command.quote(pipeline), filesize=size, env=env)
 
     def WriteRandom(self, size: int, blocksize: int, **queue) -> str:
         """
@@ -179,16 +190,21 @@ class TapeDrive:
                                filesize=count * blocksize, env={"TBKD_BENCH_KEY": os.urandom(16).hex(), "LC_ALL": "C"})
         return self._queue(TD_State.WRITE, cmd, **queue)
 
-    def Read(self, target: str, size: int = -1, count: int = 0, blocksize: str = "", **queue) -> str:
+    def Read(self, target: str, size: int = -1, count: int = 0, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
         """
         The next tape file, from the current position, into `target`. Ends at its file mark.
         `count` > 0 stops after that many blocks, for a tape file that may be something else than expected.
         `blocksize` is the one it was written with (the header of the TOC), the TOC itself needs none.
+        `through` decrypts on the way: `dd if=<drive> | openssl ... -d > target`, no encrypted copy is made, see `Write()`.
         """
         # No iflag=fullblock: it reads on behind the file mark. A buffer bigger than the written block is harmless.
-        cmd: Command = Command("dd if=" + Command.quote(self.path) + " of=" + Command.quote(target) + " " +
-                               "status=none bs=" + (blocksize or self.TOC_BLOCK) + (" count=" + str(count) if count else ""), filesize=size,
-                               env={"LC_ALL": "C"})
+        read: str = " status=none bs=" + (blocksize or self.TOC_BLOCK) + (" count=" + str(count) if count else "")
+        env: dict = {"LC_ALL": "C"}
+        if through is None or through.mode is E_Mode.NONE:
+            cmd: Command = Command("dd if=" + Command.quote(self.path) + " of=" + Command.quote(target) + read, filesize=size, env=env)
+        else:
+            cmd = self._pipe("dd if=" + Command.quote(self.path) + read + " | " + through.filter(decrypt=True) + " > " + Command.quote(target),
+                             size, {**env, **through.env})
         return self._queue(TD_State.READ, cmd, **queue)
 
     @staticmethod

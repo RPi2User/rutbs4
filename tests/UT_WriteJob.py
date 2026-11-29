@@ -103,8 +103,8 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(len(commands), 7)
             self.assertIn("echo rewind", commands[0])
             self.assertIn("toc_start.json", commands[1])
-            self.assertEqual([("0001.crypt" in c, "0002.crypt" in c, "0003.crypt" in c) for c in commands[2:5]],
-                             [(True, False, False), (False, True, False), (False, False, True)])
+            self.assertTrue(all("openssl aes-256-cbc" in c and "| dd of=" in c for c in commands[2:5]))       # encrypt and write in one pipe
+            self.assertEqual([f in c for c, f in zip(commands[2:5], ("a.bin", "b b.bin", "sub/c.bin"))], [True] * 3)    # same size: by name
             self.assertIn("toc_end.json", commands[5])
             self.assertIn("echo rewind", commands[6])
 
@@ -173,25 +173,12 @@ class UT_WriteJob(unittest.TestCase):
             with self.assertRaises(ValueError):
                 WriteJob(big, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_1))), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape").queue()
 
-            row: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape")
-            sizes: list = [f.size for f in row.folder.files]
-            need: int = max(sum(sizes[i:i + Folder.SPOOL_FILES]) for i in range(len(sizes)))
-            self.assertLess(need, sum(sizes))                           # that is the point: less than the whole folder
-            row.spool.mount.avail = need - 1
-            with self.assertRaises(ValueError):                         # not even room for the files in a row
-                row.queue()
-            row.spool.mount.avail = need
-            row.queue()                                                 # room for those is enough
-            row.wait(60)
-            self.assertEqual(row.state, "COMPLETED", str(row))
-            self.assertFalse(os.path.exists(row.spool.path))
-
             job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape")
             job.queue()
             with self.assertRaises(RuntimeError):                       # only once
                 job.queue()
             job.wait(60)
-            self.assertEqual(self._log(tmp), ["rewind"] * 4)            # the refused ones did nothing to the tape: two runs, two rewinds each
+            self.assertEqual(self._log(tmp), ["rewind"] * 2)            # the refused ones did nothing to the tape: one run, two rewinds
         print("D_REFUSED_UP_FRONT")
 
     def test_E_firstTocWaitsForNoChecksum(self) -> None:
@@ -208,7 +195,7 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(len(checksums), 3)
             self.assertEqual((tape[0].state.name, tape[0].parents), ("READY4EXEC", []))     # the drive starts at once: rewind
             self.assertEqual(tape[1].parents, [])                                           # the first TOC waits for no checksum (the drive keeps the order)
-            self.assertEqual(Job.Get(tape[2].dependsOn).parents, [checksums[0]])           # the first file: its own checksum, nobody else's
+            self.assertEqual(tape[2].parents, [checksums[0]])                               # the first file: its own checksum, nobody else's
 
             self.assertTrue(job.wait(60))
             self.assertEqual(job.state, "COMPLETED", str(job))
@@ -289,7 +276,7 @@ class UT_WriteJob(unittest.TestCase):
         print("H_UNENCRYPTED")
 
 
-    def test_I_spoolStaysSmall(self) -> None:
+    def test_I_noEncryptedCopy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src: str = os.path.join(tmp, "in")
             os.makedirs(src)
@@ -301,12 +288,11 @@ class UT_WriteJob(unittest.TestCase):
 
             most: int = 0
             while not job.wait(0.005):
-                most = max(most, len([n for n in os.listdir(job.spool.path) if n.endswith(".crypt")]) if os.path.isdir(job.spool.path) else 0)
+                most = max(most, len(os.listdir(job.spool.path)) if os.path.isdir(job.spool.path) else 0)
 
             self.assertEqual(job.state, "COMPLETED", str(job))
-            self.assertGreater(most, 0)                                 # it was looked at while it ran
-            self.assertLessEqual(most, Folder.SPOOL_FILES)
-        print("I_SPOOL_STAYS_SMALL")
+            self.assertLessEqual(most, 2)                               # the spool holds the two TOCs, nothing else
+        print("I_NO_ENCRYPTED_COPY")
 
     def test_J_fingerprintFromTheCartridge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

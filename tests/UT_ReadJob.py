@@ -144,17 +144,18 @@ class UT_ReadJob(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             first, last, folder = self._tocs(tmp)
             target: str = os.path.join(tmp, "out")
+            os.makedirs(os.path.join(tmp, "tape"))
+            td: FakeTape = FakeTape(os.path.join(tmp, "tape"))
 
-            for f in folder.files:                                              # encrypt as the write job does
-                self.assertTrue(Job.Wait([f.Encrypt(os.path.join(tmp, "%04d.crypt" % f.id))], 30))
+            self.assertTrue(Job.Wait([f.Write(td) for f in folder.files], 30))      # onto the tape as the write job does, encrypted on the way
             entries: list = last["body"]["folder"]["files"]
 
             restored: list = [File.Restore(e, target) for e in entries]
+            self.assertTrue(Job.Wait([td.Rewind()], 30))
             ids: list = []
             for f, original in zip(restored, folder.files):
                 self.assertEqual(f.size, original.size)
-                f.cryptPath = original.cryptPath                                # the ciphertext "came from the tape"
-                ids.append(f.Validate(dependsOn=f.Decrypt(f.path.path)))
+                ids.append(f.Validate(dependsOn=f.Read(td, f.path.path)))           # tape and decrypt in one pipe, then the checksum of the TOC
             self.assertTrue(Job.Wait(ids, 60))
 
             for f, original in zip(restored, folder.files):
@@ -167,8 +168,8 @@ class UT_ReadJob(unittest.TestCase):
             entry: dict = copy.deepcopy(entries[0])
             entry["cksum"]["value"] = "0" * 64
             bad: File = File.Restore(entry, os.path.join(tmp, "out2"))
-            bad.cryptPath = folder.files[0].cryptPath
-            self.assertTrue(Job.Wait([bad.Validate(dependsOn=bad.Decrypt(bad.path.path))], 60))
+            self.assertTrue(Job.Wait([td.Rewind()], 30))
+            self.assertTrue(Job.Wait([bad.Validate(dependsOn=bad.Read(td, bad.path.path))], 60))
             self.assertEqual(bad.state, FileState.MISMATCH)
         print("B_RESTORE_FROM_ENTRY")
 
@@ -180,7 +181,7 @@ class UT_ReadJob(unittest.TestCase):
 
             f: File = File.Restore(entry, os.path.join(tmp, "out"))      # an empty value must not become a random key
             self.assertEqual((f.encryption_scheme.mode, f.encryption_scheme.key.value, f.encryption_scheme.key.iv), (E_Mode.NONE, "", ""))
-            self.assertEqual(f.Decrypt(f.path.path, dependsOn="x"), "x")     # nothing to do
+            self.assertEqual(f.encryption_scheme.filter(), "")               # nothing to do
         print("BB_RESTORE_PLAIN_ENTRY")
 
     def test_C_differences(self) -> None:
