@@ -7,6 +7,7 @@
   - LTO-8: is the fingerprint still in the chip after an eject and a new load?
   - LTO-3: a job is refused with `NOT_READY` while the tape loads (only unit tested).
 - **At the drive, nobody has to be there:**
+  - LTO-8: does the reservation (`TapeDrive.reserve()`) of one path stop the other path (`/dev/nst1`)? Not before the backup is done.
   - LTO-8: does `nstX` of the second path say `EBUSY` while a write runs on the first one? (see the drive state machine)
   - LTO-8: a rewind from the end of a full tape.
 - **From the review of 2026-11-22**, read in the code, not reproduced:

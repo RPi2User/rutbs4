@@ -267,7 +267,12 @@ There is no second, blocking way to run a phase. The phases are implemented in
   drive that is listed twice). Therefore the drive is asked over SCSI for its state before every action,
   except trivial ones (reading the cartridge memory, a status query), and the state machine acts on the
   answer. The backend keeps no bookkeeping for it; the steps stay small and atomic for this reason.
-  Not implemented yet. Open: which query shows reliably that the drive is busy on its other path
+  **Decided 2026-11-29: whoever starts tbkd owns the drives.** `TD_Pool` reserves every drive it finds (`TapeDrive.reserve()`: SCSI PERSISTENT RESERVE OUT,
+  exclusive access, key = the first 8 bytes of `/etc/machine-id`, `tbkd` if there is none). Another path or host gets a reservation conflict
+  (`TD_Ioctl.RESERVED`, `TD_State.RESERVED`). Only the operator gives a drive back, later through REST (`TapeDrive.release()`); the reservation
+  outlives the process. Measured on the LTO-3: it works, a wrong key cannot release it. Open: a reservation belongs to the path, not to the program, so a
+  process of this host on the same path (`mt` on `/dev/nst0`) is NOT stopped; and whether the second path of the LTO-8 conflicts.
+  Not implemented yet (the rest). Open: which query shows reliably that the drive is busy on its other path
   (TEST UNIT READY, or RESERVE / RELEASE); to be tried on the drive while a write runs. Today `TapeDrive`
   only looks at the state of its own `Command`.
 - **The OS only has to give:** the list of the `nstX` devices, rewind, eject, `dd if=/dev/nstX`, `dd of=/dev/nstX`
