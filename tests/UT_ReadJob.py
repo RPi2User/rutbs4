@@ -44,12 +44,12 @@ class FakeTape(FakeTapeDrive):
         self.position = 0
         return super().Rewind(*a, **k)
 
-    def Write(self, source: str, *a, **k) -> str:
+    def Write(self, source: str = "", *a, **k) -> str:
         self.path = self._next()
         open(self.path, "ab").close()       # a device is there, dd never creates it
         return super().Write(source, *a, **k)
 
-    def Read(self, target: str, *a, **k) -> str:
+    def Read(self, target: str = "", *a, **k) -> str:
         self.path = self._next()
         self.reads.append(os.path.basename(self.path))
         return super().Read(target, *a, **k)
@@ -67,15 +67,15 @@ class UT_ReadJob(unittest.TestCase):
         - D: a TOC cannot make a file leave the target directory
         - DA..DF: the whole way on a fake tape (one file per tape file, strictly in order): a good tape; a missing,
           damaged, disagreeing or FAILED last TOC; a FAILED first TOC; a wrong passphrase; an empty plain file;
-          nothing is read behind the last TOC, the spool is gone in every case
+          nothing is read behind the last TOC
         - E: (real drive) write a folder, read it back: files identical, TOCs compared, tape rewound, NOT ejected
         - F: (real drive) a wrong passphrase queues nothing
     Depdencies:
-    - openssl, a mount point for the spool (/dev/shm or TBKD_TEST_MOUNT)
+    - openssl
     - E and F write to the FIRST tape drive from its begin: only with TBKD_TEST_TAPE=1 (TBKD_TEST_MOUNT=<mount point>)
     """
 
-    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")      # a mount point for the spool and the files
+    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")      # where the test files go
     PASSPHRASE: str = "passphrase"
 
     def setUp(self) -> None:
@@ -252,11 +252,9 @@ class UT_ReadJob(unittest.TestCase):
         print("DH_CHECKSUMS_FROM_THE_LAST_TOC")
 
     def _written(self, tmp: str, unencrypted: bool = False) -> tuple:
-        if not os.path.ismount(self.MOUNT):
-            self.skipTest(self.MOUNT + " is not a mount")
         os.makedirs(os.path.join(tmp, "tape"))
         td: FakeTape = FakeTape(os.path.join(tmp, "tape"))
-        write: WriteJob = WriteJob(self._input(tmp), td, "" if unencrypted else self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", unencrypted=unencrypted)
+        write: WriteJob = WriteJob(self._input(tmp), td, "" if unencrypted else self.PASSPHRASE, fingerprint="ut-tape", unencrypted=unencrypted)
         write.queue()
         self.assertTrue(write.wait(120))
         self.assertEqual(write.state, "COMPLETED", str(write))
@@ -266,12 +264,11 @@ class UT_ReadJob(unittest.TestCase):
         return td, write
 
     def _restore(self, td: FakeTape, tmp: str, passphrase: str = PASSPHRASE) -> ReadJob:
-        job: ReadJob = ReadJob(td, os.path.join(tmp, "out"), self.MOUNT, tocDir=os.path.join(tmp, "tocs"))
+        job: ReadJob = ReadJob(td, os.path.join(tmp, "out"), tocDir=os.path.join(tmp, "tocs"))
         os.makedirs(job.tocDir, exist_ok=True)
         job.open()
         job.queue(passphrase)
         self.assertTrue(job.wait(120))
-        self.assertFalse(os.path.exists(job.spool.path), "the spool is still there")
         self.assertEqual(job._passphrase, "")
         return job
 
@@ -331,7 +328,7 @@ class UT_ReadJob(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
             td, _ = self._written(tmp)
             self._toc(td, 0, "FAILED")
-            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"), self.MOUNT)
+            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))
             job.open()
             with self.assertRaisesRegex(ValueError, "not valid"):
                 job.queue(self.PASSPHRASE)
@@ -342,14 +339,14 @@ class UT_ReadJob(unittest.TestCase):
     def test_DF_wrongPassphraseAndBlocksize(self) -> None:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
             td, _ = self._written(tmp)
-            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"), self.MOUNT)
+            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))
             job.open()
             with self.assertRaises(TOC_WrongPassphrase):
                 job.queue("not the passphrase")
             self.assertEqual(job.state, "OPEN")
 
             self._toc(td, 0, change=lambda t: t["header"].update(blocksize="1K; touch /tmp/pwned"))    # the header is clear text
-            job = ReadJob(td, os.path.join(tmp, "out"), self.MOUNT)
+            job = ReadJob(td, os.path.join(tmp, "out"))
             job.open()
             with self.assertRaisesRegex(ValueError, "Not a block size"):
                 job.queue(self.PASSPHRASE)
@@ -374,12 +371,12 @@ class UT_ReadJob(unittest.TestCase):
             tocs: str = os.path.join(tmp, "tocs"); os.makedirs(tocs)
             target: str = os.path.join(tmp, "restored")
 
-            write: WriteJob = WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", tocDir=tocs)    # never ejects
+            write: WriteJob = WriteJob(src, td, self.PASSPHRASE, fingerprint="ut-tape", tocDir=tocs)    # never ejects
             write.queue()
             self.assertTrue(write.wait(600))
             self.assertEqual(write.state, "COMPLETED", str(write))
 
-            job: ReadJob = ReadJob(td, target, self.MOUNT, tocDir=tocs)
+            job: ReadJob = ReadJob(td, target, tocDir=tocs)
             header: dict = job.open()
             self.assertEqual(header["state"], "IDLE")
             self.assertEqual(header["fingerprint"], write.toc.header.fingerprint)
@@ -394,7 +391,6 @@ class UT_ReadJob(unittest.TestCase):
                 with open(f.path.path, "rb") as a, open(os.path.join(target, f.path.relPath), "rb") as b:
                     self.assertEqual(a.read(), b.read(), f.path.relPath)
             self.assertEqual(len([n for n in os.listdir(tocs) if n.endswith(".plain.json")]), 2)
-            self.assertFalse(os.path.exists(job.spool.path))
             self.assertEqual(td.state, TD_State.IDLE)                        # (reading the state derives the position)
             self.assertTrue(td.tape.begin_of_tape)                           # rewound, and still in the drive
         print("E_REAL_ROUND_TRIP")
@@ -402,7 +398,7 @@ class UT_ReadJob(unittest.TestCase):
     def test_F_wrongPassphraseQueuesNothing(self) -> None:
         td = self._realDrive()
         with tempfile.TemporaryDirectory(dir=self.MOUNT) as tmp:
-            job: ReadJob = ReadJob(td, os.path.join(tmp, "restored"), self.MOUNT)
+            job: ReadJob = ReadJob(td, os.path.join(tmp, "restored"))
             job.open()
             with self.assertRaises(TOC_WrongPassphrase):
                 job.queue("not the passphrase")

@@ -159,16 +159,20 @@ class TapeDrive:
     def _ioctl(self, operation: str) -> Command:
         return CallCommand(getattr(TD_Ioctl, operation), self.path)
 
-    def Write(self, source: str, size: int = -1, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
+    def Write(self, source: str = "", size: int = -1, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
         """
         One tape file: the content of `source`, in blocks of `blocksize` (default: that of the drive).
+        Without `source` the content is the standard input of the step, which the caller gives with `Command.feed()` in the
+        `prepare` hook (a TOC is sealed right before it is written).
         `through` encrypts on the way: `openssl ... < source | dd of=<drive>`, no encrypted copy is made. A pipe: if
         either program fails the step fails (pipefail). `size` is that of `source`, it serves the progress display.
         """
         out: str = " of=" + Command.quote(self.path) + " iflag=fullblock conv=nocreat status=none bs=" + (blocksize or self.blocksize)
         env: dict = {"LC_ALL": "C"}
-        if through is None or through.mode is E_Mode.NONE:
-            cmd: Command = Command("dd if=" + Command.quote(source) + out, filesize=size, env=env)
+        if not source:
+            cmd: Command = Command("dd" + out, env=env, stdin=b"")
+        elif through is None or through.mode is E_Mode.NONE:
+            cmd = Command("dd if=" + Command.quote(source) + out, filesize=size, env=env)
         else:
             cmd = self._pipe(through.filter() + " < " + Command.quote(source) + " | dd" + out, size, {**env, **through.env})
         return self._queue(TD_State.WRITE, cmd, **queue)
@@ -190,9 +194,10 @@ class TapeDrive:
                                filesize=count * blocksize, env={"TBKD_BENCH_KEY": os.urandom(16).hex(), "LC_ALL": "C"})
         return self._queue(TD_State.WRITE, cmd, **queue)
 
-    def Read(self, target: str, size: int = -1, count: int = 0, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
+    def Read(self, target: str = "", size: int = -1, count: int = 0, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
         """
         The next tape file, from the current position, into `target`. Ends at its file mark.
+        Without `target` the content is the output of the step, `TapeDrive.Text()` takes it (a TOC is small).
         `count` > 0 stops after that many blocks, for a tape file that may be something else than expected.
         `blocksize` is the one it was written with (the header of the TOC), the TOC itself needs none.
         `through` decrypts on the way: `dd if=<drive> | openssl ... -d > target`, no encrypted copy is made, see `Write()`.
@@ -200,12 +205,20 @@ class TapeDrive:
         # No iflag=fullblock: it reads on behind the file mark. A buffer bigger than the written block is harmless.
         read: str = " status=none bs=" + (blocksize or self.TOC_BLOCK) + (" count=" + str(count) if count else "")
         env: dict = {"LC_ALL": "C"}
-        if through is None or through.mode is E_Mode.NONE:
-            cmd: Command = Command("dd if=" + Command.quote(self.path) + " of=" + Command.quote(target) + read, filesize=size, env=env)
+        if not target:
+            cmd: Command = Command("dd if=" + Command.quote(self.path) + read, filesize=size, raw=True, env=env)
+        elif through is None or through.mode is E_Mode.NONE:
+            cmd = Command("dd if=" + Command.quote(self.path) + " of=" + Command.quote(target) + read, filesize=size, env=env)
         else:
             cmd = self._pipe("dd if=" + Command.quote(self.path) + read + " | " + through.filter(decrypt=True) + " > " + Command.quote(target),
                              size, {**env, **through.env})
         return self._queue(TD_State.READ, cmd, **queue)
+
+    @staticmethod
+    def Text(entry: str) -> str:
+        "What a `Read()` without target has read, as text. `\"\"` if there is nothing."
+        stdout: List[str] = Job.Get(entry).command.stdout
+        return bytes.fromhex(stdout[0]).decode("utf-8", errors="replace") if stdout else ""
 
     @staticmethod
     def blockBytes(blocksize: str) -> int:

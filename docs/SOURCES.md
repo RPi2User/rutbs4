@@ -15,7 +15,6 @@ WriteJob / ReadJob               <- one write / restore request: the whole run l
   ├─ Folder ── File              what to write
   │             ├─ Checksum
   │             └─ Encryption ── Key
-  ├─ Spool ── Mount              where the two TOCs wait
   ├─ TableOfContent              JSON description, first and last file on tape
   └─ Job                         runs the queued Commands
 All of the above use Command (subprocess wrapper); only Job starts one.
@@ -25,7 +24,7 @@ There are two generations of code in the repository:
 
 | Status | Files |
 |--------|-------|
-| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Spool`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py` |
+| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py` |
 | **Archived** in `rest/`, unchanged, not importable | `Host`, `Response`, `rbs_backend.py`, `UT_Host.py` — the REST layer. Still written against the package `tbk`, which no longer exists. It will be used again. |
 
 Conventions used by all current classes:
@@ -292,16 +291,6 @@ Notes:
 - Not done yet: the trailing TOC on tape and reading a TOC from tape (see DESIGN.md).
 - `TOC_Body` is gone.
 
-### Spool.py
-
-The spool directory of one job: `<mount>/tbkd-spool/<epoch>_<fingerprint>/`.
-
-- `Spool(mountpoint, fingerprint)` — raises `ValueError` unless `mountpoint` is a mount
-  point. `create()` makes the directory (mode 0700, `FileExistsError` if it exists),
-  `file(id)` is the path `0001.crypt` of a tape file number, `remove()` deletes the
-  directory (and `tbkd-spool` if it is empty). `remove()` refuses paths that are not below
-  `tbkd-spool`.
-
 ### TD_Pool.py
 
 Finds the tape drives, from the list of the `nst` devices (`/sys/class/scsi_tape`, else `/dev`). A drive with two SAS cables
@@ -322,7 +311,7 @@ serial number. The `sg` device, the `wwid`, vendor and model are optional: witho
 
 One mounted file system from `findmnt`: `filesystem`, `fstype`, `size`, `used`, `avail`,
 `mountpoint`. `Mount.list()` returns all, `Mount.of(path)` the one that holds an existing
-path (`None` otherwise). Used by `Spool`; `Host` will use it for its status.
+path (`None` otherwise). `ReadJob` uses it to see whether the target has room; `Host` will use it for its status.
 
 ### rest/Response.py
 
@@ -359,24 +348,24 @@ BlockSizeBenchmark.pick(results, ideal)  # the rule alone
 
 ### Fingerprint.py
 
-The identity of a tape, see DESIGN.md: `Fingerprint.of(drive, spoolMount)` is the known one (chip, else first TOC, `""` if none),
-`Fingerprint.format(drive, spoolMount)` makes a new one for good (chip, else a `FORMATTED` TOC at the begin of the tape: destroys the data).
-`format_tape.py --spool <mount> [--yes]` does it from the command line and asks first. `WriteJob` needs the fingerprint and refuses without it;
+The identity of a tape, see DESIGN.md: `Fingerprint.of(drive)` is the known one (chip, else first TOC, `""` if none),
+`Fingerprint.format(drive)` makes a new one for good (chip, else a `FORMATTED` TOC at the begin of the tape: destroys the data).
+`format_tape.py [--yes]` does it from the command line and asks first. `WriteJob` needs the fingerprint and refuses without it;
 `ReadJob` refuses a `FORMATTED` tape ("formatted and holds no files"). `UT_Fingerprint.py` tests it on a fake tape.
 
 ### WriteJob.py
 
 The complete run list of one write request, queued in one go:
-`rewind → first TOC → per file, the largest first: checksum, encrypt, write → last TOC → rewind [→ eject]`.
+`rewind → first TOC → per file, the largest first: checksum, encrypt and write in one pipe → last TOC → rewind [→ eject]`.
 
 ```python
-job = WriteJob(input_dir, td, "passphrase", "/stornvme")     # td from TD_Pool().drives[0]
-job.queue()      # checks the request, creates the spool, queues everything
+job = WriteJob(input_dir, td, "passphrase")     # td from TD_Pool().drives[0]
+job.queue()      # checks the request, queues everything
 job.wait()       # blocks; or poll job.state: NEW, RUNNING, COMPLETED, FAILED
 print(job)       # state and the state of every file
 ```
 
-- `WriteJob(inputDir, tapeDrive, passphrase, spoolMount, tocDir="", checksum=SHA256,
+- `WriteJob(inputDir, tapeDrive, passphrase, tocDir="", checksum=SHA256,
   encryption=AES256CBC, eject=False, unencrypted=False, fingerprint="")`. `fingerprint` is the one in the
   cartridge memory of the tape; without one a new one is made.
 - No passphrase is refused ("Passphrase for encryption required") unless `unencrypted=True`; then
@@ -389,8 +378,7 @@ print(job)       # state and the state of every file
 - After a failure (a checksum, a file that cannot be read) no further file is written, the closing rewind runs and, if the first TOC
   went to the tape already, the last TOC says FAILED; the eject does not run. A copy of the last TOC goes to `tocDir`.
 - `queue()` refuses: no files, no tape, write protected tape, files larger than the native
-  capacity, spool mount with less free space than the two biggest files in a row.
-- The spool directory is removed at the end.
+  capacity.
 - `eject=True` is the only way a WriteJob ejects.
 
 ### ReadJob.py
@@ -405,11 +393,11 @@ job.queue("passphrase")       # TOC_WrongPassphrase: nothing was queued, ask aga
 job.wait()                    # then job.state: COMPLETED only if every file is IDLE (checksum ok)
 ```
 
-- `queue()` opens the first TOC and queues `rewind → first TOC → per file: Read → Decrypt →
+- `queue()` opens the first TOC and queues `rewind → first TOC → per file: Read (decrypts on the way) →
   Validate → last TOC → rewind`. Nothing is skipped, seeked, or read at the end of the data.
 - **The last TOC decides.** It has to agree with the first one (`TableOfContent.differences()`) and to be `COMPLETE`, else the
   job is `FAILED` ("the files in the target must not be trusted"), there is no fallback to a copy.
-- Refused up front: the first TOC says `FAILED`, a file exists already in the target, target or spool mount too small, a
+- Refused up front: the first TOC says `FAILED`, a file exists already in the target, target mount too small, a
   block size in the header that is none. `File.Restore()` keeps every file inside the target directory.
 - With `tocDir` both TOCs are kept there in clear text after a good restore, `*.first.plain.json` and
   `*.last.plain.json`, mode 0600. They contain the keys of every file: delete them when done.
@@ -422,7 +410,7 @@ the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for. The finge
 its cartridge memory (a tape without one gets a new fingerprint in the TOC only, the chip stays as it is).
 
 ```
-TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /stornvme
+TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in
 ```
 
 Options: `--checksum`, `--encryption`, `--threads` (default 4), `--toc-dir`, `--interval` (default 30),
@@ -441,7 +429,7 @@ the tape (fingerprint, date, host), then asks for the passphrase (three
 tries) or takes `TBKD_PASSPHRASE`. The tape is rewound, never ejected.
 
 ```
-python3 read_tape_to_folder.py --target /data/restore --spool /stornvme --toc-dir /data/tocs
+python3 read_tape_to_folder.py --target /data/restore --toc-dir /data/tocs
 ```
 
 ### rest/rbs_backend.py — archived
@@ -469,13 +457,12 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Tape.py` | the tape, what the driver says, what the steps do to it, its JSON; the cartridge memory (with a fake in place of `TD_Ioctl`) | — |
 | `UT_CallCommand.py` | a function as a Command: result, exit code, queue, given up, JSON | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
-| `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_Job.py` | dependencies, failure propagation, priorities, tape order, runlist abort, `waitFor`, scheduler thread, `prepare`, `Failed()` | — |
 | `UT_TapeDrive.py` | the commands of the steps (incl. seeking), derived state, override template, error cleared by the next good step, block sizes, answers of a rewind, the ioctl helper, an unknown tape | — |
 | `UT_BlockSizeBenchmark.py` | the pick rule (incl. the warning and the default), the run list on a fake drive, a failing candidate stops nothing | `openssl`, `dd` |
-| `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file, spool gone); **on the real drive** (`TBKD_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
+| `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file); **on the real drive** (`TBKD_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, the first TOC without checksums, an unreadable file fails the job, none behind it the tape alone | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
-| `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, spool, abort | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
+| `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, abort | `openssl` |
 | `UT_TableOfContent.py` | header, seal / open round trip, wrong passphrase, TOC directory | `openssl` |
 
 - Fixtures are made at run time in a temporary directory (`tests/fixtures.py`, seeded, so the same bytes every time) and removed after the test class.
@@ -490,11 +477,10 @@ Reproduced on 2026-11-16 unless marked "(read)". Most of them are settled by the
 design and disappear with the steps listed in [DESIGN.md](DESIGN.md).
 
 1. **Restore:** modification time and permissions are not restored (not in the TOC), a single
-   file cannot be restored on its own yet (the seeking exists), the spool is not emptied while
-   the restore runs.
+   file cannot be restored on its own yet (the seeking exists), the files are read one after the other.
 2. With a regular file as fake tape, each `dd` truncates the file: only the last file
    written remains (the last TOC). Tests without hardware can therefore not read back several files.
-3. **No encrypted copy exists**: encryption and decryption are in the pipe to and from `dd`, the spool only holds the two TOCs.
+3. **No encrypted copy exists and there is no spool**: encryption and decryption are in the pipe to and from `dd`, the TOCs go through the input and output of `dd`.
 4. The drive is not asked whether it can take a step; `TapeDrive` only knows its own Job entries.
 5. `rest/` (`Host`, `Response`, `rbs_backend.py`) cannot be imported.
 6. `docs/sequenceDiagrams.md`, `docs/JOB.MD` and `docs/todo.md`

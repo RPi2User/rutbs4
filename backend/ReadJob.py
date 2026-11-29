@@ -9,7 +9,6 @@ from backend.Checksum import ChecksumType
 from backend.File import File, FileState
 from backend.Job import EntryState, Job
 from backend.Mount import Mount
-from backend.Spool import Spool
 from backend.TableOfContent import TableOfContent, TOC_State
 from backend.TapeDrive import TapeDrive
 
@@ -46,7 +45,7 @@ class ReadJob:
     source for it. The first TOC only says which tape it is, and whether something happened to it already (a
     `FAILED` one is refused at once).
 
-    `queue()` refuses the request if a file to restore exists already, or if the spool or the target mount
+    `queue()` refuses the request if a file to restore exists already, or if the target mount
     is too small. The files go to `<targetDir>/<relPath>`. With `tocDir` both TOCs are kept there in clear text
     when the job is good (`*.first.plain.json`, `*.last.plain.json`): **they contain the keys of every file.**
     A file is only good if the job is `COMPLETED` and `File.state` is `IDLE`, `MISMATCH` means the checksum differs.
@@ -54,7 +53,7 @@ class ReadJob:
 
     TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (256 MiB of 64K blocks)
 
-    def __init__(self, tapeDrive: TapeDrive, targetDir: str, spoolMount: str, tocDir: str = ""):
+    def __init__(self, tapeDrive: TapeDrive, targetDir: str, tocDir: str = ""):
         self.drive: TapeDrive = tapeDrive
         self.targetDir: str = targetDir
         self.tocDir: str = tocDir
@@ -63,7 +62,6 @@ class ReadJob:
         self.messages: List[str] = []
         self.files: List[File] = []
 
-        self.spool: Spool = Spool(spoolMount, self.runlist)
         self._first: str = ""       # the first TOC as read from the tape
         self._plan: dict = {}       # the same one, opened
         self._passphrase: str = ""  # needed again for the last TOC, dropped afterwards
@@ -80,13 +78,13 @@ class ReadJob:
         return "unknown"
 
     @staticmethod
-    def _text(path: str) -> str:
+    def _text(entry: str) -> str:
+        "The TOC that the read step `entry` has read, `\"\"` if it is not one."
         try:
-            with open(path) as f:
-                text: str = f.read()
+            text: str = TapeDrive.Text(entry)
             TableOfContent.readHeader(text)
             return text
-        except (OSError, ValueError):      # not there, not text, not JSON, not a tbkd TOC
+        except (LookupError, ValueError):      # not read, not text, not JSON, not a tbkd TOC
             return ""
 
     def open(self) -> dict:
@@ -96,17 +94,13 @@ class ReadJob:
 
         d: TapeDrive = self.drive
         r: str = self.runlist
-        self.spool.create()
-        first: str = os.path.join(self.spool.path, "toc_start.json")
-
         ids: List[str] = [
             d.Rewind(runlist=r),
-            d.Read(first, runlist=r, count=self.TOC_BLOCKS),
+            d.Read(runlist=r, count=self.TOC_BLOCKS),
             d.Rewind(runlist=r, always=True),
         ]
         Job.Wait(ids)
-        self._first = self._text(first)
-        self.spool.remove()                 # the TOC is in memory now
+        self._first = self._text(ids[1])
 
         if not self._first:
             why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a tbkd TOC"
@@ -137,10 +131,13 @@ class ReadJob:
         if target is not None and total > target.avail:
             raise ValueError("The target has " + str(target.avail) + " bytes free, the files are " + str(total) + " bytes")
 
+    def _closing(self) -> None:
+        self._passphrase = ""       # also after a failure before the last TOC was looked at
+
     def _lastToc(self) -> None:
         """Runs after the last TOC was read and decides: only with a good one the files were restored."""
         try:
-            text: str = self._text(self._lastPath)
+            text: str = self._text(self._lastRead)
             if not text:
                 raise RuntimeError("the last tape file is not a tbkd TOC")
             last: dict = TableOfContent.open(text, self._passphrase)
@@ -160,10 +157,6 @@ class ReadJob:
         finally:
             self._passphrase = ""
 
-    def _closing(self) -> None:
-        self._passphrase = ""
-        self.spool.remove()
-
     def queue(self, passphrase: str = "") -> List[str]:
         if self.entries:
             raise RuntimeError("This job is queued already")
@@ -180,27 +173,25 @@ class ReadJob:
 
         entries: List[dict] = plan["body"]["folder"]["files"]
         self._check(entries)
-        files: List[File] = [File.Restore(e, self.targetDir) for e in entries]     # ValueError: no spool yet
+        files: List[File] = [File.Restore(e, self.targetDir) for e in entries]     # ValueError: nothing is created before this
 
         d: TapeDrive = self.drive
         r: str = self.runlist
         self._plan = plan
         self._passphrase = passphrase
-        self.spool.create()
-        self._lastPath: str = os.path.join(self.spool.path, "toc_end.json")
         self.files = files
 
         d.Rewind(runlist=r)
-        d.Read(os.path.join(self.spool.path, "toc_start.json"), runlist=r, count=self.TOC_BLOCKS)      # known already, read past it
+        d.Read("/dev/null", runlist=r, count=self.TOC_BLOCKS)      # the first TOC is known already, read past it
         decrypted: List[str] = []
         for f in self.files:
             decrypted.append(f.Read(d, f.path.path, runlist=r, blocksize=blocksize))    # decrypted on the way, "" for an empty plain file
-        step = d.Read(self._lastPath, runlist=r, count=self.TOC_BLOCKS)
+        step = d.Read(runlist=r, count=self.TOC_BLOCKS)
+        self._lastRead: str = step
         self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id)
         for f, ready in zip(self.files, decrypted):     # the checksums are in the last TOC: they are compared when it is read
             f.Validate(runlist=r, dependsOn=self.lastToc, drive=d.id, waitFor=[ready] if ready else None, targetLater=True)
         rewound: str = d.Rewind(runlist=r, always=True)
-        # The spool (the TOCs) may only go when the last TOC was looked at
         Job.Add(Command("true"), runlist=r, waitFor=[rewound, self.lastToc], always=True, prepare=self._closing, drive=d.id)
 
         with Job.lock:

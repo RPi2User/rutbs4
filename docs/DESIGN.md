@@ -235,15 +235,17 @@ There is no second, blocking way to run a phase. The phases are implemented in
 - Restoring a single file: read the TOC, jump to the tape file number, read that one
   file, rewind and eject, report success or not-found.
 
-## Spool and paths
+## Paths, and no spool
 
-- The host knows its mounts so that input, output and spool can be placed deliberately.
 - Input and output path arrive with the API request. A request is answered with an error
   until it is complete; nothing is guessed.
-- Every job gets its own spool directory:
-  `<mount>/tbkd-spool/<epoch>_<fingerprint>/` with the two TOCs, nothing else (to be removed in a following step,
-  the TOCs can go through the standard input and output of `dd`). It is removed when the job is done. The mount must be a real mount
-  point (`backend/Mount.py` finds them with `findmnt`), a plain directory is refused.
+- There is **no spool** (decided 2026-11-29): the data goes from the source through `openssl` into `dd`, and back. The two TOCs
+  are the standard input of the `dd` that writes them and the standard output of the `dd` that reads them. Nothing of a
+  job is written to disk except the files of a restore and the optional copies of the TOC in `tocDir`.
+- **Bring your own security:** the backend runs on a system that is secure anyway. It reads every source file, so it is
+  trusted with them: the host has a fully encrypted disk (LUKS), and, like HTTPS for the API, that is part of the design,
+  not a recommendation. So the TOCs and the plain copies in `tocDir` may be in `/tmp`; the backend does not try to
+  protect a key from the system it runs on.
 
 ## Security
 
@@ -379,7 +381,7 @@ to queue a folder (`Job`). Open points of the review are in [todo.md](todo.md).
 Everything below comes after the milestones and is postponed:
 
 1. **Restore, the rest.** Modification time and permissions (not in the TOC yet), restoring a single file
-   (jump to its tape file number, the seeking exists), emptying the spool while the restore runs.
+   (jump to its tape file number, the seeking exists).
 2. **Cartridge memory before the fingerprint.** Read the chip (LTO-CM) first; if it holds a
    fingerprint the TOC uses it, else a new one is made and set. See "Fingerprint and cartridge memory".
 3. **Format a tape**, see [TapeFormat.md](TapeFormat.md): fingerprint and version into the cartridge memory,

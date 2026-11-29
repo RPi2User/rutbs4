@@ -13,7 +13,6 @@ from backend.File import File
 from backend.Folder import Folder
 from backend.Job import Job, JobScheduler
 from backend.Mount import Mount
-from backend.Spool import Spool
 from backend.TableOfContent import TableOfContent, TOC_Header
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
@@ -94,15 +93,12 @@ class UT_AsDict(unittest.TestCase):
                 self._check(name, obj)
         print("B_OBJECTS")
 
-    def test_C_mountAndSpool(self) -> None:
+    def test_C_mount(self) -> None:
         mount: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")
         if not os.path.ismount(mount):
             self.skipTest(mount + " is not a mount")
         self._check("Mount", Mount.of(mount))
-        spool: Spool = Spool(mount, "ut-asdict")
-        self._check("Spool", spool)                                  # used to fail: the Mount was no JSON
-        self.assertEqual(spool._asdict()["mount"]["mountpoint"], mount)
-        print("C_MOUNT_SPOOL")
+        print("C_MOUNT")
 
 if __name__ == '__main__':
     unittest.main()

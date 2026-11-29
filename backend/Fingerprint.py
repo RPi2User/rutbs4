@@ -19,8 +19,8 @@ class Fingerprint:
 
     | `Fingerprint.`          | Description                                                                 |
     |-------------------------|-----------------------------------------------------------------------------|
-    | `of(drive, spoolMount)` | The fingerprint of the tape: its cartridge memory, else its first TOC. `""` if it has none |
-    | `format(drive, spoolMount)` | A NEW fingerprint, for good: into the cartridge memory, or, if the chip does not take it, into a TOC at the begin of the tape |
+    | `of(drive)` | The fingerprint of the tape: its cartridge memory, else its first TOC. `""` if it has none |
+    | `format(drive)` | A NEW fingerprint, for good: into the cartridge memory, or, if the chip does not take it, into a TOC at the begin of the tape |
 
     A tape without a usable chip carries its fingerprint only in its first TOC. `format()` then writes a TOC with state `FORMATTED`
     and no files at the begin of the tape: **that destroys what was on it** (a write does the same). The block size benchmark
@@ -28,7 +28,7 @@ class Fingerprint:
     """
 
     @staticmethod
-    def of(drive: TapeDrive, spoolMount: str) -> str:
+    def of(drive: TapeDrive) -> str:
         drive.requireTape()
         memory = drive.tape.cartridgeMemory
         if memory.entry:
@@ -37,12 +37,12 @@ class Fingerprint:
             return memory.fingerprint
         with tempfile.TemporaryDirectory() as target:
             try:
-                return ReadJob(drive, os.path.join(target, "none"), spoolMount).open()["fingerprint"]
+                return ReadJob(drive, os.path.join(target, "none")).open()["fingerprint"]
             except RuntimeError:        # the first tape file is no TOC (an empty tape, or a tape of somebody else)
                 return ""
 
     @staticmethod
-    def format(drive: TapeDrive, spoolMount: str) -> str:
+    def format(drive: TapeDrive) -> str:
         drive.requireTape()
         if drive.tape.write_protect:
             raise ValueError("The tape is write protected")
@@ -54,24 +54,16 @@ class Fingerprint:
             return memory.fingerprint
 
         # no chip: the identity goes into the first TOC
-        from backend.Spool import Spool
         header: TOC_Header = TOC_Header(drive, Job.limit)
         header.state = TOC_State.FORMATTED
-        spool: Spool = Spool(spoolMount, header.fingerprint)
-        spool.create()
-        try:
-            with tempfile.TemporaryDirectory() as empty:
-                toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)
-                toc.removeEncryption()
-                path: str = os.path.join(spool.path, "toc_format.json")
-                with open(path, "w") as f:
-                    f.write(toc.seal())
-            rewind: str = drive.Rewind()
-            written: str = drive.Write(path, blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind)
-            closing: str = drive.Rewind(dependsOn=written, always=True)
-            Job.Wait([closing], 600)
-            if not all(Job.Get(e).state.name == "COMPLETED" for e in (rewind, written, closing)):
-                raise RuntimeError("The tape could not be formatted: " + " ".join(Job.Get(written).command.stderr))
-        finally:
-            spool.remove()
+        with tempfile.TemporaryDirectory() as empty:
+            toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)
+        toc.removeEncryption()
+        rewind: str = drive.Rewind()
+        written: str = drive.Write(blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind)
+        Job.Get(written).command.feed(toc.seal().encode())
+        closing: str = drive.Rewind(dependsOn=written, always=True)
+        Job.Wait([closing], 600)
+        if not all(Job.Get(e).state.name == "COMPLETED" for e in (rewind, written, closing)):
+            raise RuntimeError("The tape could not be formatted: " + " ".join(Job.Get(written).command.stderr))
         return header.fingerprint

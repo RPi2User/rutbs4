@@ -155,6 +155,13 @@ class Command:
         if not self.quiet:
             print("[EXEC] " + json.dumps(self._asdict(), indent=2))
 
+    def feed(self, data: bytes) -> None:
+        """The standard input, for a command made with `stdin=b""` that gets its content later (a TOC that is sealed right before it is written)."""
+        if self.didRun:
+            raise RuntimeError("The command was started already")
+        self.stdin = data
+        self.stdinSize = len(data)
+
     def kill(self) -> None:
         """
         Never blocks longer than 2 * KILL_GRACE, plus what `cleanup()` waits for the readers. The whole process group

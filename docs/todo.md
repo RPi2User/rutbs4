@@ -11,13 +11,10 @@
   - LTO-8: does `nstX` of the second path say `EBUSY` while a write runs on the first one? (see the drive state machine)
   - LTO-8: a rewind from the end of a full tape.
 - **From the review of 2026-11-22**, read in the code, not reproduced:
-  - `ReadJob` checks the free space of spool and target one by one, not together if both are on one mount.
   - `Job.Flush(killRunning=False)` removes a finished parent of an entry that still waits for others (`waitFor`): `LookupError` at the next tick?
-  - `ReadJob.queue()` makes the empty target files before the spool: if it is refused then, they stay and the next try says "exists already"
-    (since `0d18afe`, before that the spool was left behind instead).
   - `Job.KillAtExit()` is called by the command line programs; the REST backend needs it as well when it is ported.
 - **Plan for the small things (2026-11-29), in this order:**
-  1. *Ctrl+C leaves the spool behind:* done 2026-11-29, `Spool.create()` registers its removal at exit (`UT_Spool.C`, SIGINT and SIGTERM).
+  1. *Ctrl+C leaves the spool behind:* gone with the spool, there is none any more (2026-11-29).
   2. *`UT_TableOfContent.G`:* does not fail any more (0 of 300 runs on 2026-11-29: 200 under full load here, 100 on mule next to the ceph cluster); entry and note in SOURCES.md removed.
   3. *Fixtures `cksum/test100.raw` and `encryption/test100.raw`.* Obsolete: `UT_Checksum` and `UT_Encryption` make their files with
      `fixtures.raw()` (seeded, 16 MiB), nothing is searched on a disk. Remove the entry.
@@ -31,7 +28,7 @@
   drive is driven (Job, TapeDrive, WriteJob, ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with it:
   - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
   - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
-  - `Job.KillAtExit()` at the end of the program, so no process or spool stays behind.
+  - `Job.KillAtExit()` at the end of the program, so no process stays behind.
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).
 - **Invalidate the tape if there is no space left.** If the write fails with "No space left on device", the tape gets a
   new TOC at its begin: state `FAILED` and an **empty body**, the files are removed from it. Nobody must get the idea that
@@ -90,8 +87,7 @@
   - Decided 2026-11-29: no encrypted copy. `openssl ... < file | dd of=/dev/nstX`, the storage need is that of the data (the S3 case with a local copy comes with `File.Get`).
   - Checksum and encryption must each be skippable. Both on is the sensible default: in the enterprise world everything
     is taken out of the storage medium.
-  - Resources are limited: fast storage for the spool is clear, but source, spool and tape share disks and link.
-    The tape should be served first.
+  - Resources are limited: source and tape share disks and link. The tape should be served first, and the operator sets the thread limit (`--threads`) for his source.
   - **Test plan (read only):** a large live VM disk on the big share (about 1 TiB). The checksum of a disk that a VM is
     writing to changes while it is read, so only `write()` and `encrypt() + write()` can be measured, not the integrity.
     Measure how long the tape is busy over the whole job.

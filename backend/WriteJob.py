@@ -4,11 +4,9 @@ import uuid
 from typing import List
 
 from backend.Checksum import ChecksumType
-from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.Folder import Folder
 from backend.Job import EntryState, Job
-from backend.Spool import Spool
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
 from backend.TapeDrive import TapeDrive
 
@@ -32,7 +30,7 @@ class WriteJob:
 
     | `WriteJob.`        | Description                                                          |
     |--------------------|----------------------------------------------------------------------|
-    | `queue()`          | Checks the request, creates the spool, queues everything, returns the ids |
+    | `queue()`          | Checks the request, queues everything, returns the ids               |
     | `wait(timeout)`    | Blocks until everything is finished, False on timeout                |
     | `state`            | `NEW`, `RUNNING`, `COMPLETED` or `FAILED`                            |
     | `folder`, `toc`    | what is written; `folder.files[n].state` is the result per file      |
@@ -40,7 +38,7 @@ class WriteJob:
     `queue()` refuses the request up front if the folder is empty, the tape is missing or write
     protected or the files do not fit the native capacity of the tape. There is no encrypted copy of a file: the
     encryption is part of the tape write (`openssl ... < file | dd of=/dev/nstX`), the disk holds the originals only.
-    The spool only holds the two TOCs.
+    The two TOCs are the standard input of their `dd`, nothing is written to disk but the copy in `tocDir`.
     `tocDir` is where a copy of the last TOC is kept (optional). `fingerprint` is the identity of the tape and required: it comes
     from `Fingerprint.of()` (its cartridge memory, or its first TOC); a write never makes one, only `Fingerprint.format()` does.
 
@@ -50,7 +48,7 @@ class WriteJob:
     other, `encryption` is ignored with `unencrypted`.
     """
 
-    def __init__(self, inputDir: str, tapeDrive: TapeDrive, passphrase: str, spoolMount: str, tocDir: str = "",
+    def __init__(self, inputDir: str, tapeDrive: TapeDrive, passphrase: str, tocDir: str = "",
                  checksum: ChecksumType = ChecksumType.SHA256, encryption: E_Mode = E_Mode.AES256CBC,
                  eject: bool = False, unencrypted: bool = False, fingerprint: str = ""):
         if not fingerprint:
@@ -69,12 +67,12 @@ class WriteJob:
         self.runlist: str = str(uuid.uuid4())
         self.entries: List[str] = []
         self.firstToc: str = ""         # entry id of the write of the first TOC
+        self.lastToc: str = ""          # and of the last one
 
         self.folder: Folder = Folder(inputDir, checksum, encryption)
         self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit, fingerprint))
         if unencrypted:
             self.toc.removeEncryption()
-        self.spool: Spool = Spool(spoolMount, self.toc.header.fingerprint)
 
     def _check(self) -> None:
         total: int = sum(f.size for f in self.folder.files)
@@ -87,22 +85,16 @@ class WriteJob:
         if tape.type.native_capacity and total > tape.type.native_capacity:
             raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.type.native_capacity) + " bytes)")
 
-    def _write(self, name: str, text: str) -> str:
-        path: str = os.path.join(self.spool.path, name)
-        with open(path, "w") as f:
-            f.write(text)
-        return path
-
     def _firstToc(self) -> None:
         """Runs right before the first TOC is written: the plan and the keys, no checksum values (they are in the last TOC)."""
-        self._write("toc_start.json", self.toc.seal(self.passphrase, checksums=False))
+        Job.Get(self.firstToc).command.feed(self.toc.seal(self.passphrase, checksums=False).encode())
 
     def _lastToc(self) -> None:
         """Runs right before the last TOC is written, when the results of all files are known."""
         if Job.Get(self.firstToc).state is not EntryState.COMPLETED:
             raise RuntimeError("The first TOC is not on the tape, the tape was not touched")
         self.toc.header.state = TOC_State.FAILED if Job.Failed(self.runlist) else TOC_State.COMPLETE
-        self._write("toc_end.json", self.toc.seal(self.passphrase))
+        Job.Get(self.lastToc).command.feed(self.toc.seal(self.passphrase).encode())
         if self.tocDir:
             self.toc.store(self.tocDir)
 
@@ -112,18 +104,14 @@ class WriteJob:
         self._check()
 
         r: str = self.runlist
-        self.spool.create()
 
         self.drive.Rewind(runlist=r)                    # the first TOC does not wait for any checksum: the tape starts with the first file
-        self.firstToc = self.drive.Write(os.path.join(self.spool.path, "toc_start.json"), runlist=r, prepare=self._firstToc,
-                                          blocksize=TapeDrive.TOC_BLOCK)
+        self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK)
         self.folder.queueWrite(self.drive, r)                   # file by file: checksum, then encrypt and write in one pipe
-        self.drive.Write(os.path.join(self.spool.path, "toc_end.json"), runlist=r, always=True, prepare=self._lastToc,
-                         blocksize=TapeDrive.TOC_BLOCK)
-        rewound: str = self.drive.Rewind(runlist=r, always=True)
+        self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK)
+        self.drive.Rewind(runlist=r, always=True)
         if self.eject:
             self.drive.Eject(runlist=r)                 # only after success: a failed job aborts it
-        Job.Add(Command("true"), runlist=r, dependsOn=rewound, always=True, prepare=self.spool.remove, drive=self.drive.id)
 
         with Job.lock:
             self.entries = [e.id for e in Job.queue if e.runlist == r]
@@ -146,7 +134,6 @@ class WriteJob:
             "runlist": self.runlist,
             "state": self.state,
             "fingerprint": self.toc.header.fingerprint,
-            "spool": self.spool.path,
             "drive": self.drive.id,
             "files": [{"id": f.id, "path": f.path.relPath, "state": f.state.name} for f in self.folder.files],
         }

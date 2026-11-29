@@ -6,9 +6,7 @@ classDiagram
 WriteJob --> Folder
 WriteJob --> TableOfContent
 WriteJob --> TapeDrive
-WriteJob --> Spool
 ReadJob --> TapeDrive
-ReadJob --> Spool
 BlockSizeBenchmark --> TapeDrive
 TableOfContent --> Folder
 TableOfContent --> TOC_Header
@@ -22,7 +20,6 @@ TapeDrive --> Tape
 Tape --> TapeType
 Tape --> CartridgeMemory
 TD_Pool "1" --> "*" TapeDrive
-Spool --> Mount
 Job "1" --> "*" Entry
 Entry --> Command
 File ..> Job : phases are Entries

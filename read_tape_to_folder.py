@@ -5,7 +5,7 @@ decrypted and checked against its checksum; the last TOC decides whether the tap
 The tape is rewound and NOT ejected.
 
 Example (real LTO drive, the first drive found):
-    python3 read_tape_to_folder.py --target /path/to/restore --spool /stornvme --toc-dir /path/to/tocs
+    python3 read_tape_to_folder.py --target /path/to/restore --toc-dir /path/to/tocs
 """
 
 import argparse
@@ -22,7 +22,6 @@ from backend.TableOfContent import TOC_WrongPassphrase
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--target", required=True, help="Folder to restore into (must not hold the files yet)")
-    parser.add_argument("--spool", required=True, help="Mount point for the spool (needs as much free space as the files)")
     parser.add_argument("--toc-dir", default="", help="Directory that keeps both TOCs in clear text after a good restore")
     parser.add_argument("--threads", type=int, default=4, help="Thread limit of the Job queue")
     return parser.parse_args()
@@ -43,7 +42,7 @@ def main() -> int:
     td = drives[0]
 
     try:
-        job = ReadJob(td, args.target, args.spool, tocDir=args.toc_dir)
+        job = ReadJob(td, args.target, tocDir=args.toc_dir)
         print(f"Looking at the tape in {td.id} ...")
         header = job.open()
     except (ValueError, RuntimeError) as e:

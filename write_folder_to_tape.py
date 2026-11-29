@@ -6,7 +6,7 @@ its own key and written, last TOC, rewind). The passphrase comes from TBKD_PASSP
 asked for; with --encryption none there is no passphrase and the TOC is plain. The tape is NOT ejected unless --eject is given.
 
 Example (real LTO drive, the first drive found):
-    TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder --spool /stornvme
+    TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder
 """
 
 import argparse
@@ -41,7 +41,6 @@ ENCRYPTION_MAP = {
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dir", required=True, help="Folder to write, sub directories included")
-    parser.add_argument("--spool", required=True, help="Mount point for the spool (needs as much free space as the folder)")
     parser.add_argument("--toc-dir", default="", help="Directory that keeps a copy of the last TOC")
     parser.add_argument("--checksum", choices=sorted(CHECKSUM_MAP), default="sha256")
     parser.add_argument("--encryption", choices=sorted(ENCRYPTION_MAP), default="aes256cbc")
@@ -78,15 +77,15 @@ def main() -> int:
     td = drives[0]
 
     try:
-        fingerprint: str = Fingerprint.of(td, args.spool)
+        fingerprint: str = Fingerprint.of(td)
     except (ValueError, RuntimeError) as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 1
     if not fingerprint:
-        print("[ERROR] The tape has no fingerprint. Format it first (this destroys what is on it): python3 format_tape.py --spool " + args.spool, file=sys.stderr)
+        print("[ERROR] The tape has no fingerprint. Format it first (this destroys what is on it): python3 format_tape.py", file=sys.stderr)
         return 1
     try:
-        job = WriteJob(args.dir, td, passphrase, args.spool, tocDir=args.toc_dir,
+        job = WriteJob(args.dir, td, passphrase, tocDir=args.toc_dir,
                        checksum=CHECKSUM_MAP[args.checksum], encryption=ENCRYPTION_MAP[args.encryption], eject=args.eject,
                        unencrypted=unencrypted, fingerprint=fingerprint)
         job.queue()

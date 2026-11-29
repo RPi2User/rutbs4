@@ -123,7 +123,7 @@ class Job():
     thread limit holds no matter how many requests are queued.
     Each Entry may depend on ONE parent Entry (`dependsOn`) and may in addition wait for a list of
     others (`waitFor`, e.g. an Entry that starts when all checksums are done). A closing step (`always`)
-    waits for its `waitFor` to end, however they ended (e.g. to remove the spool when nobody reads it any more).
+    waits for its `waitFor` to end, however they ended.
     Parents must be added before their children, so the queue is always in
     dependency order and a single pass over it resolves the whole tree.
 

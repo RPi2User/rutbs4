@@ -24,24 +24,21 @@ class UT_WriteJob(unittest.TestCase):
         - A: rewind, TOC, files, TOC, rewind in this order; the last TOC is COMPLETE and holds the results
         - B: eject only on request
         - C: a file fails after the first TOC: no further file, the last TOC says FAILED, rewind still runs, no eject
-        - D: requests that are refused up front, the spool needs room for SPOOL_FILES files in a row, not for all
+        - D: requests that are refused up front
         - E: the first TOC waits for no checksum and has none, the last one has them; the largest file first
         - F: a file that cannot be read: the first file is on the tape, no further one, the last TOC says FAILED
         - G: no passphrase needs unencrypted=True, and unencrypted excludes a passphrase
-        - H: unencrypted: plain files on the tape, plain TOC without keys, no spool
-        - I: the spool never holds more than SPOOL_FILES encrypted copies, however many files there are
-        - J: the fingerprint of the tape is the one of the TOCs and of the spool; without one the request is refused
+        - H: unencrypted: plain files on the tape, plain TOC without keys
+        - I: no encrypted copy and no other file is made anywhere, however many files there are
+        - J: the fingerprint of the tape is the one of the TOCs; without one the request is refused
     The fake tape is truncated by every write, so only the last tape file (the last TOC) is left on it.
     Depdencies:
-    - openssl, a mount point for the spool: /dev/shm, or TBKD_TEST_MOUNT=<mount point>
+    - openssl
     """
 
-    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")
     PASSPHRASE: str = "passphrase"
 
     def setUp(self) -> None:
-        if not os.path.ismount(self.MOUNT):
-            self.skipTest(self.MOUNT + " is not a mount")
         Job.Stop()
         Job.Flush()
         Job.limit = 2
@@ -87,7 +84,7 @@ class UT_WriteJob(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             tocDir: str = os.path.join(tmp, "tocs"); os.makedirs(tocDir)
-            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", tocDir=tocDir)
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, fingerprint="ut-tape", tocDir=tocDir)
 
             self.assertEqual(job.state, "NEW")
             job.queue()
@@ -102,10 +99,10 @@ class UT_WriteJob(unittest.TestCase):
             commands: list = self._tapeCommands(job)
             self.assertEqual(len(commands), 7)
             self.assertIn("echo rewind", commands[0])
-            self.assertIn("toc_start.json", commands[1])
+            self.assertIn("bs=64K", commands[1])                              # the first TOC, its text is the input of dd
             self.assertTrue(all("openssl aes-256-cbc" in c and "| dd of=" in c for c in commands[2:5]))       # encrypt and write in one pipe
             self.assertEqual([f in c for c, f in zip(commands[2:5], ("a.bin", "b b.bin", "sub/c.bin"))], [True] * 3)    # same size: by name
-            self.assertIn("toc_end.json", commands[5])
+            self.assertIn("bs=64K", commands[5])
             self.assertIn("echo rewind", commands[6])
 
             # the last TOC is what is left on the fake tape: complete, same tape as the first one, results inside
@@ -119,14 +116,13 @@ class UT_WriteJob(unittest.TestCase):
             self.assertTrue(all(f["state"] == "IDLE" for f in files))
 
             self.assertEqual(len(os.listdir(tocDir)), 1)                                # the copy of the last TOC
-            self.assertFalse(os.path.exists(job.spool.path))                            # cleaned up
         print(".A_WHOLE_RUN_LIST")
 
     def test_B_ejectOnlyOnRequest(self) -> None:
         for eject in [False, True]:
             with tempfile.TemporaryDirectory() as tmp:
                 td: TapeDrive = self._drive(tmp)
-                job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", eject=eject)
+                job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, fingerprint="ut-tape", eject=eject)
                 job.queue()
                 self.assertTrue(job.wait(60))
                 self.assertEqual(job.state, "COMPLETED")
@@ -138,10 +134,10 @@ class UT_WriteJob(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             Job.limit = 1
-            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", eject=True)
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, fingerprint="ut-tape", eject=True)
             job.queue()
             write2: str = [e for phase, e in job.folder.files[1].entries if phase is FileState.WRITE][0]
-            Job.Get(write2).prepare = lambda: os.remove(job.spool.file(2))     # the encrypted copy vanishes before the drive takes it
+            Job.Get(write2).prepare = lambda: os.remove(job.folder.files[1].path.path)     # the file vanishes after its checksum, before the drive takes it
             self.assertTrue(job.wait(60))
 
             self.assertEqual(job.state, "FAILED")
@@ -150,7 +146,6 @@ class UT_WriteJob(unittest.TestCase):
 
             with open(td.path) as f:                                    # the last TOC was still written
                 self.assertEqual(TableOfContent.open(f.read(), self.PASSPHRASE)["header"]["state"], "FAILED")
-            self.assertFalse(os.path.exists(job.spool.path))
         print("C_FAILED_CLOSES_THE_TAPE")
 
     def test_D_refusedUpFront(self) -> None:
@@ -159,21 +154,21 @@ class UT_WriteJob(unittest.TestCase):
 
             empty: str = os.path.join(tmp, "empty"); os.makedirs(empty)
             with self.assertRaises(ValueError):
-                WriteJob(empty, self._drive(tmp), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape").queue()
+                WriteJob(empty, self._drive(tmp), self.PASSPHRASE, fingerprint="ut-tape").queue()
 
             with self.assertRaises(ValueError):                         # write protected
-                WriteJob(src, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_8), write_protect=True)), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape").queue()
+                WriteJob(src, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_8), write_protect=True)), self.PASSPHRASE, fingerprint="ut-tape").queue()
 
             with self.assertRaises(ValueError):                         # no tape
-                WriteJob(src, self._drive(tmp, Tape()), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape").queue()
+                WriteJob(src, self._drive(tmp, Tape()), self.PASSPHRASE, fingerprint="ut-tape").queue()
 
             big: str = os.path.join(tmp, "big"); os.makedirs(big)
             with open(os.path.join(big, "huge.bin"), "wb") as f:
                 f.truncate(200 * 10**9)                                 # sparse, LTO-1 holds 100 GB
             with self.assertRaises(ValueError):
-                WriteJob(big, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_1))), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape").queue()
+                WriteJob(big, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_1))), self.PASSPHRASE, fingerprint="ut-tape").queue()
 
-            job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape")
+            job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, fingerprint="ut-tape")
             job.queue()
             with self.assertRaises(RuntimeError):                       # only once
                 job.queue()
@@ -184,7 +179,7 @@ class UT_WriteJob(unittest.TestCase):
     def test_E_firstTocWaitsForNoChecksum(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
-            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape")
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, fingerprint="ut-tape")
             first: list = []
             original = job._firstToc
             job._firstToc = lambda: (original(), first.append(job.toc.sealed))      # what goes on the tape first
@@ -218,7 +213,7 @@ class UT_WriteJob(unittest.TestCase):
             tocDir: str = os.path.join(tmp, "tocs"); os.makedirs(tocDir)
             with open(td.path, "w") as f:
                 f.write("what was on the tape")
-            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", tocDir=tocDir, eject=True)
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, fingerprint="ut-tape", tocDir=tocDir, eject=True)
             os.remove(job.folder.files[1].path.path)        # the second file vanishes before its checksum
             job.queue()
             self.assertTrue(job.wait(60))
@@ -230,7 +225,6 @@ class UT_WriteJob(unittest.TestCase):
                 self.assertEqual(TableOfContent.open(text, self.PASSPHRASE)["header"]["state"], "FAILED")
             self.assertIn(self._log(tmp), (["rewind"], ["rewind", "rewind"]))      # the closing rewind, no eject
             self.assertLessEqual(len(os.listdir(tocDir)), 1)
-            self.assertFalse(os.path.exists(job.spool.path))
             done: list = [Job.Get(e) for e in job.entries if Job.Get(e).tape and ".crypt" in Job.Get(e).command.cmd and Job.Get(e).command.didRun]
             self.assertLessEqual(len(done), 1)                                          # none behind the failed one
         print("F_FAILED_TAPE")
@@ -241,19 +235,19 @@ class UT_WriteJob(unittest.TestCase):
             td: TapeDrive = self._drive(tmp)
 
             with self.assertRaisesRegex(ValueError, "Passphrase for encryption required"):
-                WriteJob(src, td, "", self.MOUNT, fingerprint="ut-tape")
+                WriteJob(src, td, "", fingerprint="ut-tape")
             with self.assertRaises(ValueError):                                     # both at once
-                WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", unencrypted=True)
+                WriteJob(src, td, self.PASSPHRASE, fingerprint="ut-tape", unencrypted=True)
             with self.assertRaises(ValueError):                                     # NONE is what unencrypted is for
-                WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape", encryption=E_Mode.NONE)
-            WriteJob(src, td, "", self.MOUNT, fingerprint="ut-tape", unencrypted=True)                     # fine
+                WriteJob(src, td, self.PASSPHRASE, fingerprint="ut-tape", encryption=E_Mode.NONE)
+            WriteJob(src, td, "", fingerprint="ut-tape", unencrypted=True)                     # fine
         print("G_PASSPHRASE_RULES")
 
     def test_H_unencrypted(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             src: str = self._input(tmp)
-            job: WriteJob = WriteJob(src, td, "", self.MOUNT, fingerprint="ut-tape", unencrypted=True)
+            job: WriteJob = WriteJob(src, td, "", fingerprint="ut-tape", unencrypted=True)
             job.queue()
             self.assertTrue(job.wait(60))
             self.assertEqual(job.state, "COMPLETED", str(job))
@@ -283,31 +277,32 @@ class UT_WriteJob(unittest.TestCase):
             for n in range(12):
                 with open(os.path.join(src, "f%02d.bin" % n), "wb") as f:
                     f.write(os.urandom(200000))
-            job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT, fingerprint="ut-tape")
+            before: set = set(os.listdir(tmp))
+            job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, fingerprint="ut-tape")
             job.queue()
 
-            most: int = 0
+            seen: set = set()
             while not job.wait(0.005):
-                most = max(most, len(os.listdir(job.spool.path)) if os.path.isdir(job.spool.path) else 0)
+                seen |= set(os.listdir(tmp))
 
             self.assertEqual(job.state, "COMPLETED", str(job))
-            self.assertLessEqual(most, 2)                               # the spool holds the two TOCs, nothing else
+            self.assertEqual(sorted(os.listdir(src)), ["f%02d.bin" % n for n in range(12)])    # nothing next to the originals
+            self.assertEqual(seen - before - {"log", "fake.bin"}, set())                       # and nothing anywhere else
         print("I_NO_ENCRYPTED_COPY")
 
     def test_J_fingerprintFromTheCartridge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             src: str = self._input(tmp)
-            job: WriteJob = WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint="cm-fingerprint")
+            job: WriteJob = WriteJob(src, td, self.PASSPHRASE, fingerprint="cm-fingerprint")
             self.assertEqual(job.toc.header.fingerprint, "cm-fingerprint")
-            self.assertTrue(job.spool.path.endswith("_cm-fingerprint"))
             job.queue()
             self.assertTrue(job.wait(60))
             with open(td.path) as f:
                 self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "cm-fingerprint")
 
             with self.assertRaisesRegex(ValueError, "format it first"):                # a write never makes one
-                WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT)
+                WriteJob(src, self._drive(tmp), self.PASSPHRASE)
         print("J_FINGERPRINT_FROM_THE_CARTRIDGE")
 
 

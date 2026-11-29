@@ -23,7 +23,7 @@ class UT_Folder(unittest.TestCase):
     Tests A:
         - AA-AC: File collection, own Key/IV and Command per File, odd file names
         - AD:    Sub directories are scanned, tape order = sorted relative paths, ids start at 1
-        - AE:    Encrypted Files go to the spool, named after the tape file number, and are removed once written
+        - AE:    No encrypted copy is made, the original stays
         - B:     Single File end-to-end via Job against a FakeTapeDrive
         - C:     Job-chain structure for checksum -> write (encrypt in the pipe), and NONE/NONE
         - D:     A failing File aborts the rest of the write

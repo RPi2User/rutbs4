@@ -25,10 +25,9 @@ class UT_Fingerprint(unittest.TestCase):
         - E: a write without a fingerprint is refused, a formatted tape cannot be restored
         - F: format, of, write: the TOCs of the write carry the formatted fingerprint
     Depdencies:
-    - openssl, a mount point for the spool: /dev/shm, or TBKD_TEST_MOUNT=<mount point>
+    - openssl
     """
 
-    MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")
     PASSPHRASE: str = "passphrase"
 
     def setUp(self) -> None:
@@ -41,8 +40,6 @@ class UT_Fingerprint(unittest.TestCase):
         Job.limit = Job.DEFAULT_THREADLIMIT
 
     def _tape(self, tmp: str, chip: tape.FakeChip) -> readjob.FakeTape:
-        if not os.path.ismount(self.MOUNT):
-            self.skipTest(self.MOUNT + " is not a mount")
         os.makedirs(os.path.join(tmp, "tape"))
         td: readjob.FakeTape = readjob.FakeTape(os.path.join(tmp, "tape"))
         td._tape.cartridgeMemory = CartridgeMemory("/dev/null", td.id, ioctl=chip)
@@ -55,7 +52,7 @@ class UT_Fingerprint(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             td: readjob.FakeTape = self._tape(tmp, self._chipWith("chip-fingerprint"))
             td.tape.cartridgeMemory.read()
-            self.assertEqual(Fingerprint.of(td, self.MOUNT), "chip-fingerprint")
+            self.assertEqual(Fingerprint.of(td), "chip-fingerprint")
             self.assertEqual(td.reads, [])                          # the tape was not touched
         print("A_CHIP_HAS_IT")
 
@@ -63,31 +60,31 @@ class UT_Fingerprint(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             td: readjob.FakeTape = self._tape(tmp, tape.FakeChip(fail="SCSI command 0x8c refused"))
             td.tape.cartridgeMemory.read()
-            self.assertEqual(Fingerprint.of(td, self.MOUNT), "")    # nothing on the tape yet
+            self.assertEqual(Fingerprint.of(td), "")    # nothing on the tape yet
 
-            first: str = Fingerprint.format(td, self.MOUNT)
+            first: str = Fingerprint.format(td)
             self.assertRegex(first, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
             with open(os.path.join(td.directory, "0")) as f:
                 header: dict = TableOfContent.readHeader(f.read())
             self.assertEqual((header["fingerprint"], header["state"]), (first, "FORMATTED"))
             self.assertFalse(os.path.exists(os.path.join(td.directory, "1")))
-            self.assertEqual(Fingerprint.of(td, self.MOUNT), first)     # read back from the first TOC, again and again
-            self.assertEqual(Fingerprint.of(td, self.MOUNT), first)
+            self.assertEqual(Fingerprint.of(td), first)     # read back from the first TOC, again and again
+            self.assertEqual(Fingerprint.of(td), first)
 
             td.position = 0
-            second: str = Fingerprint.format(td, self.MOUNT)            # only an explicit format changes it
+            second: str = Fingerprint.format(td)            # only an explicit format changes it
             self.assertNotEqual(second, first)
-            self.assertEqual(Fingerprint.of(td, self.MOUNT), second)
+            self.assertEqual(Fingerprint.of(td), second)
         print("B_TOC_CARRIES_IT")
 
     def test_D_chipTakesIt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             chip: tape.FakeChip = tape.FakeChip()
             td: readjob.FakeTape = self._tape(tmp, chip)
-            fingerprint: str = Fingerprint.format(td, self.MOUNT)
+            fingerprint: str = Fingerprint.format(td)
             self.assertEqual(fingerprint, chip.written[0][1][2])
             self.assertEqual(os.listdir(td.directory), [])              # nothing was written to the tape itself
-            self.assertEqual(Fingerprint.of(td, self.MOUNT), fingerprint)
+            self.assertEqual(Fingerprint.of(td), fingerprint)
         print("D_CHIP_TAKES_IT")
 
     def test_E_refusals(self) -> None:
@@ -96,10 +93,10 @@ class UT_Fingerprint(unittest.TestCase):
             os.makedirs(os.path.join(tmp, "in"))
             open(os.path.join(tmp, "in", "a"), "w").write("a")
             with self.assertRaisesRegex(ValueError, "format it first"):
-                WriteJob(os.path.join(tmp, "in"), td, self.PASSPHRASE, self.MOUNT)
-            Fingerprint.format(td, self.MOUNT)
+                WriteJob(os.path.join(tmp, "in"), td, self.PASSPHRASE)
+            Fingerprint.format(td)
             td.position = 0
-            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"), self.MOUNT)
+            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))
             self.assertEqual(job.open()["state"], "FORMATTED")
             with self.assertRaisesRegex(ValueError, "formatted and holds no files"):
                 job.queue("")
@@ -112,8 +109,8 @@ class UT_Fingerprint(unittest.TestCase):
             src: str = os.path.join(tmp, "in")
             os.makedirs(src)
             open(os.path.join(src, "a"), "w").write("a" * 1000)
-            fingerprint: str = Fingerprint.format(td, self.MOUNT)
-            job: WriteJob = WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint=Fingerprint.of(td, self.MOUNT))
+            fingerprint: str = Fingerprint.format(td)
+            job: WriteJob = WriteJob(src, td, self.PASSPHRASE, fingerprint=Fingerprint.of(td))
             job.queue()
             self.assertTrue(job.wait(60))
             self.assertEqual(job.state, "COMPLETED", str(job))
