@@ -85,6 +85,7 @@ class TapeDrive:
     TOC_BLOCK: str = "64K"          # a TOC is always written and read in blocks of this size: it is read before its header, which holds the
                                     # block size of the files, is known. The drive hands out each block as it was written: a buffer
                                     # smaller than the block fails, bigger than the limit of the HBA fails (aic79xx: 4M works, 8M is EBUSY)
+    DEADLINE_MS: dict = {TD_State.REWIND: 600_000, TD_State.EJECT: 600_000, TD_State.LOAD: 300_000}   # a hung drive does not hold the queue for ever
     FAILURES: dict = {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY,
                       TD_Ioctl.NOT_READY: TD_State.NOT_READY, TD_Ioctl.UNLOADED: TD_State.UNLOADED,
                       TD_Ioctl.RESERVED: TD_State.RESERVED}    # exit code of a rewind, eject or load
@@ -199,8 +200,10 @@ class TapeDrive:
 
     # === STATE ===============================================================
 
-    def _queue(self, step: TD_State, cmd: Command, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None) -> str:
-        entry: str = Job.Add(cmd, tape=self.id, dependsOn=dependsOn, runlist=runlist, always=always, prepare=prepare)
+    def _queue(self, step: TD_State, cmd: Command, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None,
+               deadlineMs: int | None = None) -> str:
+        entry: str = Job.Add(cmd, tape=self.id, dependsOn=dependsOn, runlist=runlist, always=always, prepare=prepare,
+                             deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs)
         self.entries.append((step, entry))
         self.command = cmd
         return entry
@@ -225,7 +228,7 @@ class TapeDrive:
                 if entryId not in self._taken:
                     self._taken.add(entryId)
                     self._takeOver(step)
-            elif entry.state is EntryState.FAILED:
+            elif entry.state in {EntryState.FAILED, EntryState.KILLED}:
                 failure = self._failure(step, entry.command.exitCode)
                 if entryId not in self._taken:
                     self._taken.add(entryId)

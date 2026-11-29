@@ -317,6 +317,20 @@ class UT_Job(unittest.TestCase):
             Job._updateJobState = real                  # type: ignore
         print("AW_SCHEDULER_SURVIVES")
 
+    def test_AX_deadlineOfQueuedWork(self) -> None:
+        "A queued Entry with a deadline is killed when it runs too long: KILLED, its runlist is aborted, the next one on the drive goes on"
+        slow: str = Job.Add(Command("sleep 30"), tape="d1", runlist="r", deadlineMs=300)
+        after: str = Job.Add(Command("true"), tape="d1")
+        child: str = Job.Add(Command("true"), dependsOn=slow, runlist="r")
+        unlimited: str = Job.Add(Command("sleep 0.6"), tape="d2")            # no deadline: it may take as long as it likes
+        self._refreshUntilDone(10)
+        self.assertEqual([Job.Get(i).state for i in (slow, after, child, unlimited)],
+                         [EntryState.KILLED, EntryState.COMPLETED, EntryState.FAILED, EntryState.COMPLETED])
+        self.assertTrue(Job.Get(slow).command.killed)
+        self.assertIn("Deadline of 300 ms", " ".join(Job.Get(slow).command.status_msg))
+        self.assertTrue(Job.Failed("r"))
+        print("AX_DEADLINE_QUEUED")
+
     def test_AK_prepare(self) -> None:
         """
         prepare() runs right before the Command starts, never before the parent is done.

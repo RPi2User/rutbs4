@@ -400,6 +400,27 @@ class UT_TapeDrive(unittest.TestCase):
             Job.Flush()
         print("GG_NO_QUESTION_WHILE_BUSY")
 
+    def test_GH_hungDriveIsGivenUp(self) -> None:
+        "A rewind that never returns is KILLED after its deadline, the state says error, and the queue goes on"
+        import threading
+        stuck = threading.Event()
+        real = TD_Ioctl.rewind
+        try:
+            TD_Ioctl.rewind = lambda device: stuck.wait(30)                               # type: ignore
+            self.assertEqual(TapeDrive.DEADLINE_MS[TD_State.REWIND], 600_000)
+            td: TapeDrive = FakeTapeDrive("/dev/null", "")
+            td._ioctl = lambda operation: CallCommand(getattr(TD_Ioctl, operation), td.path)     # type: ignore
+            hung: str = td.Rewind(deadlineMs=200)
+            Job.Add(Command("true"), tape=td.id)
+            self.assertTrue(Job.Wait([hung], 10))
+            self.assertEqual(Job.Get(hung).state, EntryState.KILLED)
+            self.assertEqual(td.state, TD_State.ERROR)
+        finally:
+            stuck.set()
+            TD_Ioctl.rewind = real
+            Job.Flush()
+        print("GH_HUNG_DRIVE_GIVEN_UP")
+
     def test_H_ioctlHelper(self) -> None:
         import errno
         self.assertEqual([TD_Ioctl.exitCode(n) for n in (errno.ENOMEDIUM, errno.EBUSY, errno.EIO)], [10, 11, 1])

@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Optional
 from backend.Command import Command
 
 class EntryState(Enum):
-    KILLED = -2     # urgent Entry: deadline exceeded, the process was killed (or given up)
+    KILLED = -2     # deadline exceeded, the process was killed (or given up)
     FAILED = -1
     WAITING_FOR_PARENT = 0
     READY4EXEC = 1
@@ -42,7 +42,8 @@ class Entry():
                      reads. If it raises, the Entry FAILED and the Command never ran
         - startAfterCreate: the constructor starts the Command as its last step (urgent Entry,
                      see `Job.Add(urgent=True)`); the Entry is RUNNING from the first moment
-        - deadlineMs: urgent Entry only: killed after this time, state KILLED
+        - deadlineMs: killed this long after the start, state KILLED (and the runlist is aborted like after a failure). Urgent Entries always
+                     have one; a queued Entry only if it is given, `0` = no limit (a drive that hangs must not hold the queue for ever)
 
     | Var              | Type         | Description                                     |
     |------------------|--------------|-------------------------------------------------|
@@ -57,7 +58,7 @@ class Entry():
     | `self.prepare`   | `callable`   | Runs just before the start, `None` if unused    |
     | `self.error`     | `str`        | Why `prepare` failed, `""` otherwise            |
     | `self.urgent`    | `bool`       | Started at once, outside the queue and the slots |
-    | `self.deadlineMs`| `int`        | Urgent: time until the kill, `0` for queued work |
+    | `self.deadlineMs`| `int`        | Time until the kill, `0` = none (queued work)   |
     | `self.state`     | `EntryState` | See `Job` for the state flow                    |
     """
 
@@ -199,7 +200,7 @@ class Job():
     @staticmethod
     def Add(cmd: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
             prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-            urgent: bool = False, deadlineMs: int = DEFAULT_DEADLINE_MS, drive: str = "") -> str:
+            urgent: bool = False, deadlineMs: int | None = None, drive: str = "") -> str:
         with Job.lock:
             if id(cmd) in Job.commands:
                 raise ValueError("ERROR: Command already queued, create a new Command object")
@@ -207,7 +208,7 @@ class Job():
             if urgent:
                 if tape or dependsOn or runlist or always or prepare or waitFor:
                     raise ValueError("ERROR: An urgent Entry stands alone: no tape, parent, runlist or prepare")
-                _u: Entry = Entry(cmd, startAfterCreate=True, deadlineMs=deadlineMs, drive=drive)    # starts the Command
+                _u: Entry = Entry(cmd, startAfterCreate=True, deadlineMs=Job.DEFAULT_DEADLINE_MS if deadlineMs is None else deadlineMs, drive=drive)    # starts the Command
                 Job.urgent.append(_u)
                 Job._register(_u)
                 Job._trimUrgent()
@@ -216,7 +217,7 @@ class Job():
             for parent in ([dependsOn] if dependsOn else []) + list(waitFor or []):
                 Job.Get(parent)         # raises LookupError if the parent is unknown
 
-            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, drive=drive)
+            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive)
             Job.queue.append(_e)
             Job._register(_e)
             Job._updateState(_e)        # parent might already be COMPLETED
@@ -359,9 +360,7 @@ class Job():
     @staticmethod
     def _updateState(e: Entry) -> None:
         if e.state is EntryState.RUNNING:
-            e.command.status()
-            if not e.command.running:
-                e.state = EntryState.COMPLETED if e.command.exitCode == 0 else EntryState.FAILED
+            Job._checkUrgent(e)
 
         elif e.state is EntryState.WAITING_FOR_PARENT:
             parents: List[EntryState] = [Job.Get(p).state for p in e.parents]
@@ -375,7 +374,7 @@ class Job():
 
     @staticmethod
     def _updateAborted() -> None:
-        Job.aborted = {e.runlist for e in Job.queue if e.runlist and e.state is EntryState.FAILED}
+        Job.aborted = {e.runlist for e in Job.queue if e.runlist and e.state in {EntryState.FAILED, EntryState.KILLED}}
 
     @staticmethod
     def _updateStates() -> None:
@@ -393,13 +392,13 @@ class Job():
 
     @staticmethod
     def _checkUrgent(e: Entry) -> None:
-        """Takes over the result of an urgent Entry, or kills it when its deadline is over. Never touches the queue."""
+        """Takes over the result of a running Entry, or kills it when its deadline is over. Never touches the queue."""
         if e.state is not EntryState.RUNNING:
             return
         e.command.status()
         if not e.command.running:
             e.state = EntryState.COMPLETED if e.command.exitCode == 0 else EntryState.FAILED
-        elif time.monotonic() > e.deadline:
+        elif e.deadlineMs > 0 and time.monotonic() > e.deadline:
             e.command.kill()
             e.command.killed = True
             e.command.status_msg.append("Deadline of " + str(e.deadlineMs) + " ms exceeded, " +
@@ -456,6 +455,8 @@ class Job():
                 e.state = EntryState.FAILED
                 continue
             e.state = EntryState.RUNNING
+            if e.deadlineMs > 0:
+                e.deadline = time.monotonic() + e.deadlineMs / 1000
 
     @staticmethod
     def _priority(e: Entry, feeding: set) -> int:
