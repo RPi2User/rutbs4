@@ -13,7 +13,6 @@
   - An exception in `Job.Refresh()` ends the `JobScheduler` thread without a word.
   - A status query between two `dd` of a job opens the device for a moment; the next `dd` could get `EBUSY` and the job fails.
   - `ReadJob` checks the free space of spool and target one by one, not together if both are on one mount.
-  - LTO-7 M8 counts as 6 TB instead of 9 TB.
   - `Job.Flush(killRunning=False)` removes a finished parent of an entry that still waits for others (`waitFor`): `LookupError` at the next tick?
   - `ReadJob.queue()` makes the empty target files before the spool: if it is refused then, they stay and the next try says "exists already"
     (since `0d18afe`, before that the spool was left behind instead).
