@@ -61,7 +61,7 @@ not count).
 2. **Entries that feed a tape** (checksum, encryption before a write).
 3. **Everything else** (decrypt, verify after the tape).
 
-The three classes are fixed, a request has no priority of its own. Within a class it is first come, first serve. CPU and disk work is limited by `Job.limit`
+The three classes are fixed, a request has no priority of its own. Within a class it is first come, first serve. A drive that waits for its data is fed alone (only what its oldest Entry needs is started) until it runs, so later work does not take the disk away from the one it waits for. CPU and disk work is limited by `Job.limit`
 (default: the number of cores); every running entry without a drive takes one slot.
 
 Who ticks: `Job.Work()` starts a thread that calls `Refresh()` every 500 ms (it does not start by

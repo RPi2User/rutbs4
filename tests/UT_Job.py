@@ -331,6 +331,25 @@ class UT_Job(unittest.TestCase):
         self.assertTrue(Job.Failed("r"))
         print("AX_DEADLINE_QUEUED")
 
+    def test_AY_idleDriveIsFedFirst(self) -> None:
+        "A drive that waits for its data gets what it needs alone: later work would take the disk away from it. A running drive does not hold anything back"
+        Job.limit = 4
+        first: str = Job.Add(Command(self.AE_SLEEP))                                 # what the drive waits for
+        write: str = Job.Add(Command(self.AE_SLEEP), tape="/dev/nst0", dependsOn=first)
+        later: str = Job.Add(Command(self.AE_SLEEP))                                 # checksum of a later file: not needed yet
+        other: str = Job.Add(Command(self.AE_SLEEP), tape="/dev/nst1")                # a drive that can start at once is not idle
+
+        Job.Refresh()
+        self.assertEqual([Job.Get(i).state for i in (first, write, later, other)],
+                         [EntryState.RUNNING, EntryState.WAITING_FOR_PARENT, EntryState.READY4EXEC, EntryState.RUNNING])
+        end: float = time() + 5
+        while Job.Get(write).state is not EntryState.RUNNING:
+            self.assertLess(time(), end)
+            Job.Refresh(); sleep(.01)
+        self.assertEqual(Job.Get(later).state, EntryState.RUNNING)                  # the drive runs now: everything goes on in parallel
+        self._refreshUntilDone()
+        print("AY_IDLE_DRIVE_FED_FIRST")
+
     def test_AK_prepare(self) -> None:
         """
         prepare() runs right before the Command starts, never before the parent is done.

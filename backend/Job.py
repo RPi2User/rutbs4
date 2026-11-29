@@ -163,6 +163,9 @@ class Job():
         2. Entries feeding tape  -> e.g. checksum/encryption before a tape write
         3. Everything else       -> e.g. decrypt/verify after the tape
         Same priority: first come, first serve. CPU work is limited by `Job.limit`.
+        A drive that waits for its data (its oldest Entry waits for a parent) is fed alone: only what that Entry needs, directly or not,
+        is started, nothing else, so the checksums of later files do not take the disk from the one it waits for. Once the drive runs,
+        everything goes on in parallel again.
 
     | `Job.`             | Description                                              |
     |--------------------|----------------------------------------------------------|
@@ -431,12 +434,15 @@ class Job():
 
         ready: List[Entry] = [e for e in Job.queue if e.state is EntryState.READY4EXEC]
         feeding: set = Job._feedingTape() if any(not e.tape for e in ready) else set()
+        # A drive that waits for its data is fed first: nothing else starts that it does not need (checksums of later files
+        # would take the disk away from the one it waits for). Once it runs, everything goes on in parallel again.
+        needed: set | None = Job._neededByIdleDrives(nextOnDrive)
         for e in sorted(ready, key=lambda r: Job._priority(r, feeding)):    # sorted() is stable -> FIFO per priority
             if e.tape:
                 if nextOnDrive[e.tape] is not e:
                     continue
             else:
-                if cpuSlots <= 0:
+                if cpuSlots <= 0 or (needed is not None and e.id not in needed):
                     continue
                 cpuSlots -= 1
 
@@ -465,6 +471,26 @@ class Job():
         if e.id in feeding:
             return 1    # prepares tape work
         return 2        # everything else
+
+    @staticmethod
+    def _neededByIdleDrives(heads: dict) -> set | None:
+        """
+        What the drives wait for: `heads` is the oldest unfinished Entry of each drive. A drive whose head waits for its parents is idle:
+        the ids of everything those heads wait for, directly or not. None if no drive is idle.
+        """
+        waiting: List[Entry] = [e for e in heads.values() if e.state is EntryState.WAITING_FOR_PARENT]
+        if not waiting:
+            return None
+        needed: set = set()
+        todo: List[str] = [p for e in waiting for p in e.parents]
+        while todo:
+            entryId: str = todo.pop()
+            if entryId not in needed:
+                needed.add(entryId)
+                parent: Entry | None = Job.index.get(entryId)
+                if parent is not None:
+                    todo.extend(parent.parents)
+        return needed
 
     @staticmethod
     def _feedingTape() -> set:
