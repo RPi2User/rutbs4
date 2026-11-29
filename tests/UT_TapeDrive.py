@@ -286,7 +286,7 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl.serial = lambda device: ""                                             # type: ignore
             TD_Ioctl.ready = lambda device: {"ready": False, "sense_key": 2, "asc": 0x04, "ascq": 0x02}   # type: ignore
             td: TapeDrive = TapeDrive("/dev/null", "")
-            self.assertEqual(td.tape.state, E_Tape.UNLOADED)
+            self.assertEqual((td.tape.state, td.tape.cartridgeMemory.entry), (E_Tape.UNLOADED, ""))     # no tape, no chip
 
             def load(device):
                 asked["status"] = online                                                    # the cartridge is up now
@@ -296,6 +296,10 @@ class UT_TapeDrive(unittest.TestCase):
             self.assertEqual((tape.state, tape.type.type, tape.write_protect, tape.begin_of_tape),
                              (E_Tape.WRITE_PROTECT, E_TapeType.LTO_8, True, False))
             self.assertEqual(tape.cartridgeMemory.device, "/dev/null")
+            entry: str = tape.cartridgeMemory.entry                                         # the chip is queued to be read, nobody asked
+            self.assertNotEqual(entry, "")
+            self.assertEqual(Job.Get(entry).tape, td.id)
+            Job.Wait([entry], 10)
         finally:
             TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load = real
         print("GE_LOAD_GATHERS_THE_TAPE")

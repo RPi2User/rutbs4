@@ -52,9 +52,10 @@ def parse_args() -> argparse.Namespace:
 def cartridgeFingerprint(td) -> str:
     """The identity of the tape is the fingerprint in its cartridge memory. "" if it has none (or none can be read): the job makes a new one."""
     try:
-        memory = td.tape.cartridgeMemory
-        Job.Wait([memory.read()], 60)
-    except (ValueError, RuntimeError) as e:
+        memory = td.tape.cartridgeMemory        # the drive queued the reading when it found the tape
+        if memory.entry:
+            Job.Wait([memory.entry], 60)
+    except LookupError as e:
         print(f"[WARNING] Cartridge memory not read: {e}", file=sys.stderr)
         return ""
     if memory.error:

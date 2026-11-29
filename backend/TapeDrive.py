@@ -306,6 +306,8 @@ class TapeDrive:
         sense: int = 0 if status["noTape"] or status["online"] else TD_Ioctl.explain(self._ask(TD_Ioctl.ready, report=False) or {})
         self._tape = Tape.of(status, sense)
         self._tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
+        if self._tape.state in {E_Tape.ONLINE, E_Tape.WRITE_PROTECT}:
+            self._tape.cartridgeMemory.read()       # a step of the queue: the tape is described when the drive gets to it
 
     def requireTape(self) -> None:
         """Before a job: is there a tape? ValueError if not, or if the drive is not ready. `UNKNOWN` is no reason to refuse."""
