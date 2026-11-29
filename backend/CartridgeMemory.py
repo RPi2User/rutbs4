@@ -55,7 +55,7 @@ class CartridgeMemory:
         self.cmd: CallCommand | None = None
         self.entry: str = ""
         self._appName: str = ""
-        self._version: str = Version.text()
+        self._version: str = ""
         self._fingerprint: str = ""
         self._error: str = ""
         self._pending: Dict[str, str] | None = None     # what a running write will make of the fields, {} for a read
