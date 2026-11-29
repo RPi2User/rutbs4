@@ -98,15 +98,16 @@ class TableOfContent:
         | `TableOfContent.`           | Description                                          |
         |-----------------------------|------------------------------------------------------|
         | `removeEncryption()`        | Makes the TOC and all its files plain, before the first `seal()` |
-        | `seal(passphrase)`          | Returns the JSON document, remembers it in `sealed`  |
+        | `seal(passphrase, checksums=True)` | Returns the JSON document, remembers it in `sealed`; without `checksums` the values are empty |
         | `store(directory)`          | Writes `sealed` to YYYYMMDD_hhmmss_<fingerprint>.json |
         | `TableOfContent.readHeader(text)` | Header only, no passphrase needed              |
         | `TableOfContent.open(text, passphrase="")` | Header and body as dicts              |
         | `TableOfContent.differences(first, last)` | What the plan of the first and the last TOC disagrees on |
 
-        The first TOC is sealed with state IDLE when the checksums are known and before the first file
-        is written, the trailing one with state COMPLETE or FAILED after everything ran. Apart from
-        the state and the command log they are equivalent.
+        The first TOC is sealed with state IDLE before the first file is written, the trailing one with state COMPLETE or FAILED
+        after everything ran. The first one has the plan and the keys but no checksum values (the checksum type says what it will be):
+        the tape starts as soon as the first file is ready, the values are in the trailing TOC. Apart from the state, the
+        checksum values and the command log they are equivalent.
     """
 
 
@@ -126,8 +127,12 @@ class TableOfContent:
         self.header.bodyCipher = E_Mode.NONE
         self.folder.removeEncryption()
 
-    def _body(self) -> dict:
-        return {"folder": self.folder._asdict()}
+    def _body(self, checksums: bool = True) -> dict:
+        folder: dict = self.folder._asdict()
+        if not checksums:
+            for file in folder["files"]:
+                file["cksum"]["value"] = ""         # which of them is known by now depends on timing: none
+        return {"folder": folder}
 
     def _asdict(self) -> dict:
         """Everything in clear text, keys included. For tests and debugging only, never for the tape."""
@@ -152,17 +157,17 @@ class TableOfContent:
         return bytes.fromhex(result.stdout[0]) if result.stdout else b""
 
     # WRITE
-    def seal(self, passphrase: str = "") -> str:
+    def seal(self, passphrase: str = "", checksums: bool = True) -> str:
         if self.header.bodyCipher is E_Mode.NONE:
             if passphrase:
                 raise ValueError("A plain TOC takes no passphrase")
-            self.sealed = json.dumps({"header": self.header._asdict(), "body": self._body()}, indent=2)
+            self.sealed = json.dumps({"header": self.header._asdict(), "body": self._body(checksums)}, indent=2)
             return self.sealed
 
         if not passphrase:
             raise ValueError("A passphrase is required to seal the TOC")
 
-        body: bytes = json.dumps(self._body()).encode()
+        body: bytes = json.dumps(self._body(checksums)).encode()
         encrypted: bytes = self._openssl(self.header.bodyCipher, False, passphrase, body)
 
         self.sealed = json.dumps({"header": self.header._asdict(), "body": encrypted.decode()}, indent=2)
@@ -208,8 +213,8 @@ class TableOfContent:
         """
         Compares two opened TOCs (the first and the last one of a tape). Both must describe the same
         plan: the same tape, the same folder and, for every file, the same id, paths, size, cipher,
-        key, IV and checksum (type and value; the write job knows every checksum before the first
-        TOC is written). What may differ is the result: the state of the header, the state and the
+        key, IV and checksum type. The checksum values are compared only if the first TOC has them (it has none since 2026-11-29,
+        they are in the trailing one). What may differ is the result: the state of the header, the state and the
         commands of the files.
         Returns what differs, an empty list means "the same tape, the same files".
         """
@@ -242,7 +247,7 @@ class TableOfContent:
             for field, (left, right) in fields.items():
                 if left != right:
                     out.append(name + field + " differs")
-            if x["cksum"]["value"] != y["cksum"]["value"]:
+            if x["cksum"]["value"] and x["cksum"]["value"] != y["cksum"]["value"]:
                 out.append(name + "cksum.value differs")
 
         return out

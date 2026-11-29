@@ -118,10 +118,11 @@ class UT_Folder(unittest.TestCase):
 
             folder: Folder = Folder(src, ChecksumType.NONE, E_Mode.NONE)
 
+            # the largest first (the content is the name: 12, 7, 7, 5, 5 bytes), equal sizes by path
             self.assertEqual([f.path.relPath for f in folder.files],
-                             ["a/a.txt", "a/b.txt", "a/deep/x.txt", "m.txt", "z.txt"])
+                             ["a/deep/x.txt", "a/a.txt", "a/b.txt", "m.txt", "z.txt"])
             self.assertEqual([f.id for f in folder.files], [1, 2, 3, 4, 5])     # tape file 0 is the TOC
-            self.assertEqual(folder.files[0].path.parent, os.path.join(src, "a"))
+            self.assertEqual(folder.files[0].path.parent, os.path.join(src, "a", "deep"))
             self.assertEqual(folder.files[0].path.context, src)
         print("AD_RECURSIVE_ORDERED")
 

@@ -74,6 +74,13 @@ class Checksum:
         self.state = ChecksumState.VALIDATE
         self._status()
 
+    def validateLater(self) -> None:
+        "Like `validate()`, but the target is not known yet: set `validation_target` before the command ends (a restore knows it from the last TOC)."
+        if self.state not in {ChecksumState.IDLE, ChecksumState.MISMATCH}:
+            return
+        self.create()
+        self.state = ChecksumState.VALIDATE
+
     def _status(self) -> None:
         self.cmd.status()   # refresh current state
 

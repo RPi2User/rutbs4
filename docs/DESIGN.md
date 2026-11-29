@@ -69,12 +69,14 @@ The Design aims to keep leading and trailing TOC identical. They differ by one c
 
 - The **tape file number** is the position of a file. It is stored in the TOC, and a SCSI
   SPACE command (file marks) jumps to it.
-- The order is fixed when the job is created (sorted by relative path). Nothing about it
-  depends on timing.
-- **Both TOCs are equivalent.** The drive idles until it could, in theory, write both of them,
-  that is until the checksum of every file is known. Only then the first TOC is written. The two
-  differ in the header state and in the log of the commands, nothing else (a reader compares them
-  with `TableOfContent.differences()`). If a checksum fails, the tape is not touched.
+- The order is fixed when the job is created: the largest file first, equal sizes by relative path. Nothing about it
+  depends on timing. Why the largest first: it keeps the tape busy for the longest time while checksum and encryption prepare the
+  smaller ones, so the drive does not run dry.
+- **The checksums are in the last TOC** (decided 2026-11-20, built 2026-11-29). The first TOC has the plan and the keys and the checksum
+  type, but no values, so the tape starts as soon as the first file is checksummed and encrypted. The two differ in the header
+  state, in the checksum values and in the log of the commands, nothing else (a reader compares them with `TableOfContent.differences()`).
+  A restore compares the checksums after it has read the last TOC. If a checksum fails, the job fails: the first TOC and the first
+  file may be on the tape already, the last TOC says FAILED.
 - The second TOC gives redundancy (a damaged begin of tape does not lose the tape) and is
   the final write test: if it is on the tape, everything before it fits.
 - Reading: from the begin to the end, nothing is seeked or skipped: first TOC, the files, last TOC. The first TOC
@@ -122,8 +124,8 @@ the job; for every file it shows which step failed and why. Its size does not ma
   directories), `context` (the input directory of the request).
 - `id` of a file is its tape file number (it counts every file; an empty plain file has no tape file, `dd` writes nothing and
   no file mark, so writer and reader both leave it out).
-- The first TOC is made when all checksums are known and before the first file is written, the
-  trailing one after everything ran.
+- The first TOC is made before the first file is written (no checksum values), the
+  trailing one after everything ran (with them).
 - **Unencrypted request** (`unencrypted=true`, only without a passphrase): the TOC removes all
   encryption (`removeEncryption()`), so `body_cipher` is `NONE`, the body is plain JSON, the files
   have mode `NONE` and no key. The tape then holds the original files and a readable TOC (file names,
@@ -150,7 +152,7 @@ A slim TOC with only the fields needed for a restore is an idea for a later vers
 A job is the complete run list of one request, for example a write:
 
 ```
-all checksums → rewind → write TOC → per file: encrypt → write → write TOC → rewind → eject (on request)
+rewind → write TOC → per file, the largest first: checksum → encrypt → write → write TOC → rewind → eject (on request)
 ```
 
 This is `backend/WriteJob.py`. A tape is not formatted (see "Milestone and what comes after").
@@ -159,7 +161,7 @@ seen:
 
 ```
 open():   rewind → read first TOC → rewind
-queue():  rewind → read first TOC → per file: read → decrypt → checksum → read last TOC → compare both TOCs → rewind
+queue():  rewind → read first TOC → per file: read → decrypt → read last TOC → compare both TOCs → per file: checksum → rewind
 ```
 
 The checksum of each file is compared with the one in the TOC as soon as the file is decrypted. Whether the job is good is
@@ -221,8 +223,8 @@ There is no second, blocking way to run a phase. The phases are implemented in
 `backend/File.py`; `Validate()` creates the checksum, and compares to it when there is one.
 
 - The relative path of a file is kept, so a directory tree is restored 1:1.
-  Sub directories are scanned recursively; the files are sorted by relative path, which is
-  the tape order.
+  Sub directories are scanned recursively; the files are sorted by size, the largest first, equal
+  sizes by relative path: that is the tape order.
 - Restored metadata: modification time and permissions.
 - Restoring a single file: read the TOC, jump to the tape file number, read that one
   file, rewind and eject, report success or not-found.

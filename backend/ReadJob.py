@@ -6,6 +6,7 @@ from typing import List
 
 from backend.Command import Command
 from backend.Encryption import E_Mode
+from backend.Checksum import ChecksumType
 from backend.File import File, FileState
 from backend.Job import EntryState, Job
 from backend.Mount import Mount
@@ -151,6 +152,10 @@ class ReadJob:
                 raise RuntimeError("the first and the last TOC disagree: " + "; ".join(differences))
             if last["header"]["state"] != TOC_State.COMPLETE.name:
                 raise RuntimeError("the job that wrote this tape did not complete")
+            for entry, file in zip(last["body"]["folder"]["files"], self.files):        # the first TOC has no checksum values
+                if file.cksum.type is not ChecksumType.NONE and not entry["cksum"]["value"]:
+                    raise RuntimeError("the last TOC has no checksum for " + file.path.relPath)
+                file.cksum.validation_target = entry["cksum"]["value"]
             if self.tocDir:
                 self._keep(self._plan, last)
         except Exception as ex:
@@ -189,15 +194,18 @@ class ReadJob:
         d.Rewind(runlist=r)
         d.Read(os.path.join(self.spool.path, "toc_start.json"), runlist=r, count=self.TOC_BLOCKS)      # known already, read past it
         taken: List[str] = []
+        decrypted: List[str] = []
         for f in self.files:
             encrypted: bool = f.encryption_scheme.mode is not E_Mode.NONE
             step = f.Read(d, self.spool.file(f.id) if encrypted else f.path.path, runlist=r, blocksize=blocksize)
             step = f.Decrypt(f.path.path, runlist=r, dependsOn=step, drive=d.id)
             if step:                            # an empty plain file has no step at all
                 taken.append(step)
-            f.Validate(runlist=r, dependsOn=step, drive=d.id)
+            decrypted.append(step)
         step = d.Read(self._lastPath, runlist=r, count=self.TOC_BLOCKS)
         self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id)
+        for f, ready in zip(self.files, decrypted):     # the checksums are in the last TOC: they are compared when it is read
+            f.Validate(runlist=r, dependsOn=self.lastToc, drive=d.id, waitFor=[ready] if ready else None, targetLater=True)
         rewound: str = d.Rewind(runlist=r, always=True)
         # The spool may only go when the last TOC was looked at and every file was taken from it
         Job.Add(Command("true"), runlist=r, waitFor=[rewound, self.lastToc] + taken, always=True, prepare=self._closing, drive=d.id)

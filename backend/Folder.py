@@ -14,8 +14,10 @@ class Folder:
 
     """
     All files below one directory, sub directories included, sharing one checksum type and
-    one encryption mode. The files are sorted by relative path; that order is the tape
-    order, and `File.id` is the tape file number (tape file 0 is the TOC, so ids start at 1).
+    one encryption mode. The files are sorted by size, the largest first, equal sizes by relative path; that order is the tape
+    order, and `File.id` is the tape file number (tape file 0 is the TOC, so ids start at 1). The order is fixed when the
+    Folder is made and does not depend on timing. Why the largest first: it keeps the tape busy for the longest time, while
+    checksum and encryption prepare the smaller ones, which take less time each, so the drive does not run dry.
     The checksum defaults to SHA256 (pass `ChecksumType.NONE` to switch it off).
     Raises `SystemError` if anything below the directory cannot be read: the list would be incomplete.
     """
@@ -35,11 +37,11 @@ class Folder:
         if find_files.killed or find_files.exitCode != 0:
             raise SystemError("[ERROR] Scanning " + path + " failed: " + " ".join(find_files.status_msg + find_files.stderr))
 
-        # find does not promise any order, the tape order must not depend on it
-        ordered: List[str] = sorted(find_files.stdout, key=lambda p: os.path.relpath(p, path))
-
-        for _id, filepath in enumerate(ordered, start=1):
-            file: File = File(_id, filepath, self.path)     # every File brings its own Key and IV
+        # find does not promise any order, the tape order must not depend on it: the largest first, then by path
+        files: List[File] = [File(0, filepath, self.path) for filepath in find_files.stdout]     # every File brings its own Key and IV
+        files.sort(key=lambda f: (-f.size, f.path.relPath))
+        for _id, file in enumerate(files, start=1):
+            file.id = _id
             file.cksum.setType(self._checksumType)
             file.encryption_scheme.mode = self._encMode
             self.files.append(file)
@@ -60,16 +62,10 @@ class Folder:
         for file in self.files:
             file.encryption_scheme = Encryption(Key(empty=True), E_Mode.NONE)
 
-    def queueChecksums(self, runlist: str = "", drive: str = "") -> List[str]:
-        """Queues the checksum of every File and returns the entry ids (in the order of the Files)."""
-        return [file.Validate(runlist=runlist, drive=drive) for file in self.files]
-
-    def queueWrite(self, tapeDrive: TapeDrive, runlist: str = "", spool: Spool | None = None,
-                   checksums: List[str] | None = None) -> List[str]:
+    def queueWrite(self, tapeDrive: TapeDrive, runlist: str = "", spool: Spool | None = None) -> List[str]:
         """
         Queues the phases Validate -> Encrypt -> Write of every File in this Folder (see File).
-        With `checksums` (from `queueChecksums()`) the Validate phase is queued already: Encrypt
-        then waits for the checksum of its File.
+        File by file, so the first File is on its way to the tape while the checksums of the others still run.
         Nothing is started here, Job.Work()/Job.Refresh() drives the actual execution.
 
         All Entries get the given runlist id: if one File fails, the Files after it are
@@ -87,7 +83,7 @@ class Folder:
         done: List[str] = []
 
         for n, file in enumerate(self.files):
-            entry: str = checksums[n] if checksums else file.Validate(runlist=runlist, drive=tapeDrive.id)
+            entry: str = file.Validate(runlist=runlist, drive=tapeDrive.id)
             behind: List[str] = [done[n - self.SPOOL_FILES]] if n >= self.SPOOL_FILES else []
             entry = file.Encrypt(spool.file(file.id) if spool else "", runlist=runlist, dependsOn=entry, drive=tapeDrive.id,
                                  waitFor=behind)

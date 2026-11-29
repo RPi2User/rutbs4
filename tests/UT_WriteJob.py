@@ -25,8 +25,8 @@ class UT_WriteJob(unittest.TestCase):
         - B: eject only on request
         - C: a file fails after the first TOC: no further file, the last TOC says FAILED, rewind still runs, no eject
         - D: requests that are refused up front, the spool needs room for SPOOL_FILES files in a row, not for all
-        - E: the drive idles until every checksum is known; both TOCs are equivalent (checksums included)
-        - F: a file that cannot be read: the tape is not touched at all, no TOC is written
+        - E: the first TOC waits for no checksum and has none, the last one has them; the largest file first
+        - F: a file that cannot be read: the first file is on the tape, no further one, the last TOC says FAILED
         - G: no passphrase needs unencrypted=True, and unencrypted excludes a passphrase
         - H: unencrypted: plain files on the tape, plain TOC without keys, no spool
         - I: the spool never holds more than SPOOL_FILES encrypted copies, however many files there are
@@ -194,7 +194,7 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(self._log(tmp), ["rewind"] * 4)            # the refused ones did nothing to the tape: two runs, two rewinds each
         print("D_REFUSED_UP_FRONT")
 
-    def test_E_idleUntilBothTocsCouldBeWritten(self) -> None:
+    def test_E_firstTocWaitsForNoChecksum(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, self.MOUNT)
@@ -206,9 +206,9 @@ class UT_WriteJob(unittest.TestCase):
             tape: list = [Job.Get(e) for e in job.entries if Job.Get(e).tape]
             checksums: list = [e for f in job.folder.files for phase, e in f.entries if phase is FileState.CKSUM_CALC]
             self.assertEqual(len(checksums), 3)
-            rewind = tape[0]
-            self.assertEqual(rewind.state.name, "WAITING_FOR_PARENT")               # the drive does not start yet
-            self.assertEqual(self._log(tmp), [])
+            self.assertEqual((tape[0].state.name, tape[0].parents), ("READY4EXEC", []))     # the drive starts at once: rewind
+            self.assertEqual(tape[1].parents, [])                                           # the first TOC waits for no checksum (the drive keeps the order)
+            self.assertEqual(Job.Get(tape[2].dependsOn).parents, [checksums[0]])           # the first file: its own checksum, nobody else's
 
             self.assertTrue(job.wait(60))
             self.assertEqual(job.state, "COMPLETED", str(job))
@@ -217,11 +217,15 @@ class UT_WriteJob(unittest.TestCase):
             b: dict = TableOfContent.open(job.toc.sealed, self.PASSPHRASE)
             self.assertEqual(a["header"]["state"], "IDLE")
             self.assertEqual(b["header"]["state"], "COMPLETE")
-            self.assertEqual(TableOfContent.differences(a, b), [])                  # equivalent, checksums included
-            self.assertTrue(all(len(f["cksum"]["value"]) == 64 for f in a["body"]["folder"]["files"]))
-        print("E_EQUIVALENT_TOCS")
+            self.assertEqual(TableOfContent.differences(a, b), [])                  # the same plan and keys
+            self.assertEqual([f["cksum"]["value"] for f in a["body"]["folder"]["files"]], ["", "", ""])     # the checksums are in the last one
+            self.assertTrue(all(len(f["cksum"]["value"]) == 64 for f in b["body"]["folder"]["files"]))
+            sizes: list = [f["size"] for f in b["body"]["folder"]["files"]]
+            self.assertEqual(sizes, sorted(sizes, reverse=True))                    # the largest file first
+        print("E_FIRST_TOC_NO_CHECKSUMS")
 
-    def test_F_unreadableFileLeavesTheTapeAlone(self) -> None:
+    def test_F_unreadableFileFailsTheTape(self) -> None:
+        "A file that cannot be read: the job fails, nothing is written behind it. Whether the first TOC and the first file were on the tape by then is a race"
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             tocDir: str = os.path.join(tmp, "tocs"); os.makedirs(tocDir)
@@ -234,11 +238,15 @@ class UT_WriteJob(unittest.TestCase):
 
             self.assertEqual(job.state, "FAILED")
             with open(td.path) as f:
-                self.assertEqual(f.read(), "what was on the tape")      # no TOC, no file
-            self.assertEqual(self._log(tmp), ["rewind"])                # only the closing rewind, no eject
-            self.assertEqual(os.listdir(tocDir), [])
+                text: str = f.read()
+            if text != "what was on the tape":              # the first TOC went to the tape: the last TOC says what became of it
+                self.assertEqual(TableOfContent.open(text, self.PASSPHRASE)["header"]["state"], "FAILED")
+            self.assertIn(self._log(tmp), (["rewind"], ["rewind", "rewind"]))      # the closing rewind, no eject
+            self.assertLessEqual(len(os.listdir(tocDir)), 1)
             self.assertFalse(os.path.exists(job.spool.path))
-        print("F_TAPE_UNTOUCHED")
+            done: list = [Job.Get(e) for e in job.entries if Job.Get(e).tape and ".crypt" in Job.Get(e).command.cmd and Job.Get(e).command.didRun]
+            self.assertLessEqual(len(done), 1)                                          # none behind the failed one
+        print("F_FAILED_TAPE")
 
     def test_G_passphraseRules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -17,16 +17,13 @@ class WriteJob:
     """
     The complete run list of one write request, queued in one go:
 
-        all checksums -> rewind -> first TOC -> per file: encrypt, write -> last TOC -> rewind [-> eject]
+        rewind -> first TOC -> per file, the largest first: checksum, encrypt, write -> last TOC -> rewind [-> eject]
 
-    The order on the tape is the order of the queue (see Job). The drive stays idle until it could,
-    in theory, write both TOCs: that is when the checksum of every file is known. The first TOC is
-    made then (state IDLE) and the last one just before it is written (state COMPLETE, or FAILED if
-    a step failed). Both hold the same plan, the same keys and the same checksums; only the state
-    and the log of the commands differ. A tape cannot be changed in place, so the first TOC could
-    never be completed afterwards. If a checksum fails the tape is not touched at all. After a later
-    failure no further file is written, but the last TOC and the rewind still run. The eject only
-    runs if the job succeeded and `eject=True`, it is off by default.
+    The order on the tape is the order of the queue (see Job). The first TOC does not wait for a checksum: it holds the plan and the
+    keys (state IDLE, no checksum values), so the tape starts as soon as the first file is checksummed and encrypted. The last TOC is
+    made just before it is written (state COMPLETE, or FAILED if a step failed) and holds the checksums of all files. A tape cannot be
+    changed in place, so the first TOC could never be completed afterwards. After a failure no further file is written, but the last
+    TOC and the rewind still run. The eject only runs if the job succeeded and `eject=True`, it is off by default.
 
         >>> job = WriteJob("/data/in", td, "passphrase", "/path/to/storage")
         >>> job.queue()
@@ -101,8 +98,8 @@ class WriteJob:
         return path
 
     def _firstToc(self) -> None:
-        """Runs right before the first TOC is written, when every checksum is known."""
-        self._write("toc_start.json", self.toc.seal(self.passphrase))
+        """Runs right before the first TOC is written: the plan and the keys, no checksum values (they are in the last TOC)."""
+        self._write("toc_start.json", self.toc.seal(self.passphrase, checksums=False))
 
     def _lastToc(self) -> None:
         """Runs right before the last TOC is written, when the results of all files are known."""
@@ -121,13 +118,10 @@ class WriteJob:
         r: str = self.runlist
         self.spool.create()
 
-        checksums: List[str] = self.folder.queueChecksums(r, self.drive.id)
-        known: str = Job.Add(Command("true"), runlist=r, waitFor=[c for c in checksums if c], drive=self.drive.id)      # all checksums are known
-
-        self.drive.Rewind(runlist=r, dependsOn=known)
+        self.drive.Rewind(runlist=r)                    # the first TOC does not wait for any checksum: the tape starts with the first file
         self.firstToc = self.drive.Write(os.path.join(self.spool.path, "toc_start.json"), runlist=r, prepare=self._firstToc,
                                           blocksize=TapeDrive.TOC_BLOCK)
-        self.folder.queueWrite(self.drive, r, self.spool, checksums)
+        self.folder.queueWrite(self.drive, r, self.spool)       # file by file: checksum, encrypt, write, so the first one is on the tape early
         self.drive.Write(os.path.join(self.spool.path, "toc_end.json"), runlist=r, always=True, prepare=self._lastToc,
                          blocksize=TapeDrive.TOC_BLOCK)
         rewound: str = self.drive.Rewind(runlist=r, always=True)

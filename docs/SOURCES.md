@@ -369,7 +369,7 @@ BlockSizeBenchmark.pick(results, ideal)  # the rule alone
 ### WriteJob.py
 
 The complete run list of one write request, queued in one go:
-`all checksums → rewind → first TOC → per file: encrypt, write → last TOC → rewind [→ eject]`.
+`rewind → first TOC → per file, the largest first: checksum, encrypt, write → last TOC → rewind [→ eject]`.
 
 ```python
 job = WriteJob(input_dir, td, "passphrase", "/stornvme")     # td from TD_Pool().drives[0]
@@ -384,13 +384,12 @@ print(job)       # state and the state of every file
 - No passphrase is refused ("Passphrase for encryption required") unless `unencrypted=True`; then
   the TOC removes all encryption and a passphrase is refused as well (they exclude each other).
   `encryption=NONE` without `unencrypted` is refused too.
-- The drive idles until every checksum is known (a barrier entry waits for them, the rewind depends on
-  it). The first TOC is sealed by a `prepare` hook right before it is written (state IDLE, all
-  checksums inside). The last TOC is made the same way after the files, with the results; its state
-  is COMPLETE, or FAILED if any step failed. Both are equivalent except for the state and the command log.
-- If a checksum fails, the tape is not touched: no TOC is written (the last TOC checks that the first
-  one is on the tape), only the closing rewind runs. After a later failure no further file is
-  written, the last TOC and the rewind still run, the eject does not. A copy of the last TOC goes to `tocDir`.
+- Nothing waits for a checksum but the encryption and the write of the same file, so the tape starts with the first file. The first
+  TOC is sealed by a `prepare` hook right before it is written (state IDLE, no checksum values). The last TOC is made the same way after
+  the files, with the results and all checksums; its state is COMPLETE, or FAILED if any step failed. Both are equivalent except for the
+  state, the checksum values and the command log.
+- After a failure (a checksum, a file that cannot be read) no further file is written, the closing rewind runs and, if the first TOC
+  went to the tape already, the last TOC says FAILED; the eject does not run. A copy of the last TOC goes to `tocDir`.
 - `queue()` refuses: no files, no tape, write protected tape, files larger than the native
   capacity, spool mount with less free space than the two biggest files in a row.
 - The spool directory is removed at the end.
@@ -477,7 +476,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_TapeDrive.py` | the commands of the steps (incl. seeking), derived state, override template, error cleared by the next good step, block sizes, answers of a rewind, the ioctl helper, an unknown tape | — |
 | `UT_BlockSizeBenchmark.py` | the pick rule (incl. the warning and the default), the run list on a fake drive, a failing candidate stops nothing | `openssl`, `dd` |
 | `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file, spool gone); **on the real drive** (`TBKD_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
-| `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, both TOCs equivalent, an unreadable file leaves the tape alone | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
+| `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, the first TOC without checksums, an unreadable file fails the job, none behind it the tape alone | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, spool, abort | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_TableOfContent.py` | header, seal / open round trip, wrong passphrase, TOC directory | `openssl` |
 
@@ -510,6 +509,8 @@ design and disappear with the steps listed in [DESIGN.md](DESIGN.md).
 Changed on 2026-11-19: the first and the last TOC are equivalent. The drive idles until every
 checksum is known, then the first TOC (with the checksums) is written; before, the checksums were
 only in the last TOC. `Job` got `waitFor`. A failed checksum leaves the tape untouched.
+Changed again on 2026-11-29: back to the checksums in the last TOC only, and the largest file first, so the tape starts with the
+first file instead of idling through the whole checksum phase (43 minutes on the LTO-8 with 227 files).
 
 Fixed on 2026-11-18 (second part): restoring works, checked on the real LTO-8 (`diff -r` identical).
 The old test tape had no last TOC at all (the first test called `writeTOC` a second time and it

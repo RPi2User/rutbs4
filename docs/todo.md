@@ -76,18 +76,8 @@
 - **Research: everything in one go.** Make the checksum while reading, encrypt, and feed the tape so fast that it never
   stops. Measured on the LTO-8 (214 GB, 2026-11-20): the write job took 44 min and the restore 53 min, the tape alone needs
   about 16 min, because checksum, encryption and tape run one after the other.
-  - **Decided 2026-11-20: the checksums go to the trailing TOC.** The leading TOC carries a *checksum scheme* that says
-    "look in the trailer". So the tape can start as soon as the first file is encrypted, no barrier on all checksums.
-    This replaces the rule "both TOCs are equivalent" (DESIGN.md) once it is built; the leading TOC then has the plan and
-    the keys, not the checksums.
-  - **Seen 2026-11-29 (LTO-8, 227 files, 4 threads): the drive idles for the whole checksum phase** (43 min and 86 of 914 entries
-    later nothing is on the tape yet). The tape should start as soon as the checksum of the **first** file is done.
-  - **Order: the largest file first, then the next smaller one down to the smallest** (ties by relative path, so it is still fixed when the
-    job is created and does not depend on timing). Replaces "sorted by relative path" (DESIGN.md). Why: the biggest file keeps the
-    tape busy for the longest time, and meanwhile checksum and encryption prepare the smaller ones, which take less time each.
-    With a random order a small file can be followed by a file that is not ready yet: the drive stops and has to reposition.
-  - Needs: the leading TOC without checksums (see above), and the `waitFor` of the first TOC on all checksums goes away; each write
-    waits for the checksum of its own file only. The trailing TOC still waits for all of them.
+  - **Done 2026-11-29:** the checksums are in the trailing TOC, the tape starts with the first file, the largest file first (see DESIGN.md).
+    Still to measure on the LTO-8 (after its backup): how much of the 43 minutes of idle time is gone with 227 files and 4 threads.
   - Every byte is read **at least twice**: (1) always, to make the checksum; (2) to write it, or to encrypt and write it.
     Reading twice is wanted: if the link to the SAN fails under the stress of the first read, a single pass would put
     corrupt data on the tape.

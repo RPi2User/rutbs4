@@ -1,4 +1,5 @@
 import copy
+import json
 import os
 import tempfile
 import unittest
@@ -227,6 +228,27 @@ class UT_ReadJob(unittest.TestCase):
                 with open(f.path.path, "rb") as a, open(os.path.join(tmp, "out", f.path.relPath), "rb") as b:
                     self.assertEqual(a.read(), b.read(), f.path.relPath)
         print("DG_EMPTY_PLAIN_FILE")
+
+    def test_DH_checksumsComeFromTheLastToc(self) -> None:
+        "The first TOC has no checksum values: they are compared after the last TOC was read. A wrong one is a MISMATCH, a missing one a refused tape"
+        def spoil(td, change) -> None:
+            self._toc(td, 4, change=change)
+        for name, change, mismatch in (("wrong value", lambda t: t["body"]["folder"]["files"][0]["cksum"].update(value="00" * 32), True),
+                                       ("no value", lambda t: t["body"]["folder"]["files"][0]["cksum"].update(value=""), False)):
+            with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+                td, write = self._written(tmp, unencrypted=True)
+                first: dict = json.load(open(os.path.join(td.directory, "0")))
+                self.assertEqual({f["cksum"]["value"] for f in first["body"]["folder"]["files"]}, {""}, name)    # nothing in the first TOC
+                spoil(td, change)
+                job: ReadJob = self._restore(td, tmp, "")
+                self.assertEqual(job.state, "FAILED", name)
+                states: list = [f["state"] for f in job._asdict()["files"]]
+                if mismatch:
+                    self.assertEqual(states[0], "MISMATCH", name)           # the file is there, but it is not what was written
+                    self.assertEqual(states[1:], ["IDLE"] * (len(states) - 1), name)
+                else:
+                    self.assertIn("no checksum for", " ".join(job._asdict()["messages"]), name)
+        print("DH_CHECKSUMS_FROM_THE_LAST_TOC")
 
     def _written(self, tmp: str, unencrypted: bool = False) -> tuple:
         if not os.path.ismount(self.MOUNT):

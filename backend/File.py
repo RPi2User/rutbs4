@@ -213,7 +213,12 @@ class File:
 
 # === PHASES ===================================================================
 
-    def Validate(self, runlist: str = "", dependsOn: str = "", drive: str = "") -> str:
+    def Validate(self, runlist: str = "", dependsOn: str = "", drive: str = "", waitFor: List[str] | None = None,
+                 targetLater: bool = False) -> str:
+        """
+        The checksum of the file: made if it has no value yet, else compared with it. With `targetLater` it is compared with
+        a value that `cksum.validation_target` gets before the command runs (`dependsOn` / `waitFor` see to that).
+        """
         self._accept()
         if self.cksum.type is ChecksumType.NONE:
             return dependsOn
@@ -221,14 +226,17 @@ class File:
             raise RuntimeError("[ERROR] A checksum is still pending")
 
         self.cksum.file_path = self.where
-        if self.cksum.value:
-            self.cksum.validate(self.cksum.value)
+        if targetLater:
+            self.cksum.validateLater()
             phase: FileState = FileState.VALIDATING
+        elif self.cksum.value:
+            self.cksum.validate(self.cksum.value)
+            phase = FileState.VALIDATING
         else:
             self.cksum.create()
             phase = FileState.CKSUM_CALC
         self.cksum.cmd.filesize = self.size
-        return self._queue(phase, self.cksum.cmd, runlist, dependsOn, drive)
+        return self._queue(phase, self.cksum.cmd, runlist, dependsOn, drive, waitFor)
 
     def Encrypt(self, target: str = "", runlist: str = "", dependsOn: str = "", drive: str = "",
                 waitFor: List[str] | None = None) -> str:

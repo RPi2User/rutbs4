@@ -83,10 +83,28 @@ class UT_TableOfContent(unittest.TestCase):
 
             opened: dict = TableOfContent.open(text, self.PASSPHRASE)
             files: list = opened["body"]["folder"]["files"]
-            self.assertEqual([f["path"]["rel_path"] for f in files], ["a.txt", "b b.txt", "sub/c.txt"])
+            self.assertEqual([f["path"]["rel_path"] for f in files], ["sub/c.txt", "b b.txt", "a.txt"])      # the largest first
             self.assertEqual([f["id"] for f in files], [1, 2, 3])
             restored: list = [(f["encryption"]["key"]["value"], f["encryption"]["key"]["iv"]) for f in files]
             self.assertEqual(sorted(restored), sorted(keys))
+
+    def test_BB_firstTocHasNoChecksums(self) -> None:
+        "The first TOC has the plan and the keys but no checksum values, the last one has them; the comparison accepts that"
+        with tempfile.TemporaryDirectory() as tmp:
+            toc: TableOfContent = self._toc(tmp)
+            for f in toc.folder.files:
+                f.cksum.value = "ab" * 32
+            first: dict = TableOfContent.open(toc.seal(self.PASSPHRASE, checksums=False), self.PASSPHRASE)
+            last: dict = TableOfContent.open(toc.seal(self.PASSPHRASE), self.PASSPHRASE)
+            self.assertEqual([f["cksum"]["value"] for f in first["body"]["folder"]["files"]], ["", "", ""])
+            self.assertEqual([f["cksum"]["type"] for f in first["body"]["folder"]["files"]], ["SHA256"] * 3)
+            self.assertEqual([f["cksum"]["value"] for f in last["body"]["folder"]["files"]], ["ab" * 32] * 3)
+            self.assertEqual(TableOfContent.differences(first, last), [])
+            last["body"]["folder"]["files"][0]["cksum"]["type"] = "MD5"
+            self.assertEqual(TableOfContent.differences(first, last), ["file 1: cksum.type differs"])
+            first["body"]["folder"]["files"][1]["cksum"]["value"] = "cd" * 32       # a first TOC that has one must agree
+            self.assertIn("file 2: cksum.value differs", TableOfContent.differences(first, last))
+        print("BB_FIRST_TOC_NO_CHECKSUMS")
 
     def test_C_wrongPassphrase(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
