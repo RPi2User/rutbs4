@@ -23,6 +23,11 @@
   5. *Fingerprint:* decided and built 2026-11-29: the known one is always used, only an explicit format makes or changes it (DESIGN.md, `Fingerprint`, `format_tape.py`).
      Still open: the block size benchmark overwrites the begin of the tape, so a tape without a chip needs a format afterwards.
 - **Benchmark:** the ideal rate of LTO-8 is that of a full height drive (360 MB/s), a half height one has 300; the warning always comes there.
+- **Restore reads every file a second time after the tape** (found 2026-11-29): the checksums are in the last TOC, so the validation of a file
+  can only start when the tape is read to its end, and it reads the restored file again. 50 GiB took 15 min on the tape and 32 min more
+  for the validation (2 threads on one HDD, `--threads 1` would be about 7 min). To think about: make the checksum of the decrypted bytes
+  while they are written (`tee`), compare it when the last TOC is read; that saves the second read but does not check what is on the disk.
+- **Thread limit on a single disk:** the default of 4 is meant for a RAID of four disks. On a single HDD (mule) it is `--threads 1`, the operator sets it.
 - **REST backend:** does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive` arguments), `Status` and `TableOfContent` are
   undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after". Not part of this refactor, the way the
   drive is driven (Job, TapeDrive, WriteJob, ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with it:
