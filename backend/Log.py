@@ -1,7 +1,12 @@
+import atexit
+import json
 import logging
+import logging.handlers
 import os
+import queue
 import sys
 import time
+import urllib.request
 from typing import Dict, Optional, TextIO
 
 
@@ -21,11 +26,14 @@ class Log:
 
         TBKD_LOG=TAPE=DEBUG,REST=WARNING
 
+    With `TBKD_LOGD=http://127.0.0.1:5534/log` (or `remote` of `Log.setup`) every entry is also sent to the log service
+    (`logd.py`). A thread does that, so a slow or missing service never stops the program; what it cannot send is dropped.
+
     | `Log.`                | Description                                                  |
     |-----------------------|--------------------------------------------------------------|
     | `Log.DOMAINS`         | the domains, an entry always belongs to one of them          |
     | `Log.get(domain)`     | the logger of a domain, `ValueError` if there is none        |
-    | `Log.setup(spec)`     | sets handler and levels, call once from `main()`             |
+    | `Log.setup(spec)`     | sets handlers and levels, call once from `main()`            |
     | `Log.parse(spec)`     | "TAPE=DEBUG,REST=WARNING" -> {"TAPE": 10, "REST": 30}        |
     """
 
@@ -54,19 +62,52 @@ class Log:
         return levels
 
     @staticmethod
-    def setup(spec: Optional[str] = None, stream: Optional[TextIO] = None, journal: Optional[bool] = None) -> None:
-        "`spec` defaults to `TBKD_LOG`, `stream` to stderr, `journal` to whether `JOURNAL_STREAM` is set"
+    def setup(spec: Optional[str] = None, stream: Optional[TextIO] = None, journal: Optional[bool] = None,
+              remote: Optional[str] = None) -> None:
+        "`spec` defaults to `TBKD_LOG`, `stream` to stderr, `journal` to whether `JOURNAL_STREAM` is set, `remote` to `TBKD_LOGD`"
         levels = Log.parse(os.environ.get("TBKD_LOG", "") if spec is None else spec)
+        url: str = os.environ.get("TBKD_LOGD", "") if remote is None else remote
+        global _sender
+        if _sender is not None:
+            _sender.stop()          # what is still on its way is sent first
+            _sender = None
         root = logging.getLogger(Log.ROOT)
         for old in list(root.handlers):
             root.removeHandler(old)
         handler = logging.StreamHandler(stream or sys.stderr)
         handler.setFormatter(_Formatter("JOURNAL_STREAM" in os.environ if journal is None else journal))
         root.addHandler(handler)
+        if url:
+            waiting: queue.SimpleQueue = queue.SimpleQueue()
+            root.addHandler(logging.handlers.QueueHandler(waiting))
+            _sender = logging.handlers.QueueListener(waiting, _Remote(url))
+            _sender.start()
         root.propagate = False
         root.setLevel(logging.DEBUG)
         for domain in Log.DOMAINS:
             Log.get(domain).setLevel(levels.get(domain, logging.INFO))
+
+
+_sender: Optional[logging.handlers.QueueListener] = None
+atexit.register(lambda: _sender.stop() if _sender is not None else None)
+
+
+class _Remote(logging.Handler):
+
+    "Sends an entry to the log service, one request each. Nothing that goes wrong here is reported, it would be an entry again."
+
+    TIMEOUT = 2.0
+
+    def __init__(self, url: str) -> None:
+        super().__init__()
+        self.url = url
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            body: bytes = json.dumps({"domain": record.name.rsplit(".", 1)[-1], "level": record.levelname, "message": record.getMessage()}).encode()
+            urllib.request.urlopen(urllib.request.Request(self.url, body, method="POST"), timeout=self.TIMEOUT).close()
+        except Exception:
+            pass
 
 
 class _Formatter(logging.Formatter):

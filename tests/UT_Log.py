@@ -1,7 +1,10 @@
 import io
+import json
 import logging
 import re
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # Module imports
 from backend.Log import Log
@@ -60,6 +63,38 @@ class UT_Log(unittest.TestCase):
         Log.get("TOC").info("once")
         self.assertEqual(self.out.getvalue(), "<6>TOC   once\n")
         print(".E_TWICE")
+
+    def test_AF_remote(self) -> None:
+        "every entry is also sent to the log service; the program ends after the last one was sent; no service is no problem"
+        got: list = []
+
+        class Receiver(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(204)
+                self.end_headers()
+            def log_message(self, *args) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            Log.setup("TAPE=DEBUG", self.out, journal=True, remote="http://127.0.0.1:%d/log" % server.server_address[1])
+            Log.get("TAPE").debug("d")
+            Log.get("JOB").debug("hidden")
+            Log.get("JOB").error("e\nf")
+            Log.setup("", self.out, journal=True)                          # stops the sender: all is sent before it returns
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(got, [{"domain": "TAPE", "level": "DEBUG", "message": "d"}, {"domain": "JOB", "level": "ERROR", "message": "e\nf"}])
+        self.assertEqual(self.out.getvalue(), "<7>TAPE  d\n<3>JOB   e\n<3>JOB   f\n")
+
+        Log.setup("", self.out, journal=True, remote="http://127.0.0.1:9/log")      # nobody listens there
+        Log.get("TOC").info("lost")
+        Log.setup("", self.out, journal=True)
+        self.assertTrue(self.out.getvalue().endswith("<6>TOC   lost\n"))
+        print(".F_REMOTE")
 
 if __name__ == '__main__':
     unittest.main()
