@@ -143,14 +143,15 @@ gantt
     checksum file 18 :00:07:03, 00:07:22
 ```
 
-**Restore** (that was before the checksum was made in the stream, see todo.md), 47 min 20 s: the tape reads without a gap in 15 min (20 GiB at 77 MB/s). The checksums can only be compared when the last
-TOC is read, so every validation starts after the tape is done. Two of them at the same time on one HDD are slow (44 and 37 MB/s, together
-less than the 118 MB/s of one reader, measured with `dd`): the 32 minutes after the tape are the limit of the disk, not of the tape. With
-`--threads 1` they would take about 7 minutes.
+**Restore**, 15 min 41 s, the checksum is made in the pipe while the tape is read (`... | tee file | openssl sha256 -r`): the tape reads
+without a gap (20 GiB in 4 min 40 s, 77 MB/s), the compare after the last TOC reads nothing, the bars at the end are only that. Only the tape step
+touches the disk, one stream at a time. The first restore of this tape read every file a second time after the tape
+(a validation by `openssl` on the file, 47 min 20 s, two readers on one HDD at 44 and 37 MB/s). The bars at the begin that last a second are the
+first TOC and the rewinds.
 
 ```mermaid
 gantt
-    title Restore, 18 files 50 GiB, LTO-3, 2 threads, one HDD
+    title Restore, 50 GiB, 2 threads, checksum in the stream
     dateFormat HH:mm:ss
     axisFormat %H:%M
     section TAPE
@@ -159,47 +160,47 @@ gantt
     rewind :00:00:00, 00:00:01
     rewind :00:00:00, 00:00:01
     read :00:00:00, 00:00:01
-    read file 1 :00:00:00, 00:04:38
-    read file 2 :00:04:38, 00:06:01
-    read file 3 :00:06:01, 00:07:24
-    read file 4 :00:07:24, 00:08:10
-    read file 5 :00:08:10, 00:08:56
-    read file 6 :00:08:56, 00:09:42
-    read file 7 :00:09:42, 00:10:29
-    read file 8 :00:10:29, 00:11:15
-    read file 9 :00:11:15, 00:11:38
-    read file 10 :00:11:38, 00:12:01
-    read file 11 :00:12:01, 00:12:24
-    read file 12 :00:12:24, 00:12:47
-    read file 13 :00:12:47, 00:13:10
-    read file 14 :00:13:10, 00:13:32
-    read file 15 :00:13:32, 00:13:55
-    read file 16 :00:13:55, 00:14:18
-    read file 17 :00:14:18, 00:14:41
-    read file 18 :00:14:41, 00:15:05
-    read :00:15:05, 00:15:06
-    rewind :00:15:05, 00:15:47
+    read file 1 :00:00:00, 00:04:40
+    read file 2 :00:04:40, 00:06:06
+    read file 3 :00:06:06, 00:07:32
+    read file 4 :00:07:32, 00:08:18
+    read file 5 :00:08:18, 00:09:02
+    read file 6 :00:09:02, 00:09:47
+    read file 7 :00:09:47, 00:10:32
+    read file 8 :00:10:32, 00:11:16
+    read file 9 :00:11:16, 00:11:39
+    read file 10 :00:11:39, 00:12:01
+    read file 11 :00:12:01, 00:12:23
+    read file 12 :00:12:23, 00:12:45
+    read file 13 :00:12:45, 00:13:07
+    read file 14 :00:13:07, 00:13:29
+    read file 15 :00:13:29, 00:13:51
+    read file 16 :00:13:51, 00:14:13
+    read file 17 :00:14:13, 00:14:35
+    read file 18 :00:14:35, 00:14:59
+    read :00:14:59, 00:15:00
+    rewind :00:14:59, 00:15:40
     section CPU
-    true :00:15:05, 00:15:06
-    validate file 1 :00:15:05, 00:44:24
-    validate file 2 :00:15:05, 00:22:52
-    validate file 3 :00:22:52, 00:26:19
-    validate file 4 :00:26:19, 00:29:32
-    validate file 5 :00:29:32, 00:32:40
-    validate file 6 :00:32:40, 00:35:32
-    validate file 7 :00:35:32, 00:38:34
-    validate file 8 :00:38:34, 00:41:32
-    validate file 9 :00:41:32, 00:43:01
-    validate file 10 :00:43:01, 00:44:27
-    validate file 11 :00:44:24, 00:45:08
-    validate file 12 :00:44:27, 00:45:11
-    validate file 13 :00:45:08, 00:45:52
-    validate file 14 :00:45:11, 00:45:55
-    validate file 15 :00:45:52, 00:46:35
-    validate file 16 :00:45:55, 00:46:38
-    validate file 17 :00:46:35, 00:47:19
-    validate file 18 :00:46:38, 00:47:19
-    true :00:47:19, 00:47:20
+    true :00:14:59, 00:15:00
+    validate file 1 :00:14:59, 00:15:00
+    validate file 2 :00:14:59, 00:15:00
+    validate file 3 :00:14:59, 00:15:00
+    validate file 4 :00:14:59, 00:15:00
+    validate file 5 :00:14:59, 00:15:00
+    validate file 6 :00:14:59, 00:15:00
+    validate file 7 :00:14:59, 00:15:00
+    validate file 8 :00:14:59, 00:15:00
+    validate file 9 :00:14:59, 00:15:00
+    validate file 10 :00:14:59, 00:15:00
+    validate file 11 :00:14:59, 00:15:00
+    validate file 12 :00:14:59, 00:15:00
+    validate file 13 :00:14:59, 00:15:00
+    validate file 14 :00:14:59, 00:15:00
+    validate file 15 :00:14:59, 00:15:00
+    validate file 16 :00:14:59, 00:15:00
+    validate file 17 :00:14:59, 00:15:00
+    validate file 18 :00:14:59, 00:15:00
+    true :00:15:40, 00:15:41
 ```
 
 ## Urgent entries (system commands)

@@ -24,8 +24,8 @@
      Still open: the block size benchmark overwrites the begin of the tape, so a tape without a chip needs a format afterwards.
 - **Benchmark:** the ideal rate of LTO-8 is that of a full height drive (360 MB/s), a half height one has 300; the warning always comes there.
 - **Restore: checksum in the stream** (decided and built 2026-11-29): the checksum of the decrypted bytes is made while the tape is read
-  (`dd | openssl -d | tee file | openssl sha256 -r`), the compare is a step after the last TOC, no second read. The first measurement
-  (2 threads, 50 GiB, one HDD) read every file twice and took 47 min instead of 15 min on the tape. It does not check what the disk made of the bytes.
+  (`dd | openssl -d | tee file | openssl sha256 -r`), the compare is a step after the last TOC, no second read. Measured on mule: 15 min 41 s for 50 GiB
+  (2 threads, one HDD), 18 of 18 files identical; the first version read every file twice and took 47 min. It does not check what the disk made of the bytes.
 - **Thread limit on a single disk:** the default of 4 is meant for a RAID of four disks. On a single HDD (mule) it is `--threads 1`, the operator sets it.
 - **REST backend:** does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive` arguments), `Status` and `TableOfContent` are
   undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after". Not part of this refactor, the way the
