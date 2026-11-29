@@ -16,14 +16,23 @@
   - `ReadJob.queue()` makes the empty target files before the spool: if it is refused then, they stay and the next try says "exists already"
     (since `0d18afe`, before that the spool was left behind instead).
   - `Job.KillAtExit()` is called by the command line programs; the REST backend needs it as well when it is ported.
-- Ctrl+C leaves the spool directory behind (seen on both hosts).
-- **Tests:**
-  - The fixtures `cksum/test100.raw` and `encryption/test100.raw` were not found on the local file systems of the three machines (network shares not searched): run `UT_Checksum` and `UT_Encryption` with
-    them, or make the tests independent of fixtures.
-  - `UT_TableOfContent.G` fails in about one of four runs (`/proc/<pid>/io`, see SOURCES.md).
-  - `UnitTest.sh` should end with an error if a test failed.
+- **Plan for the small things (2026-11-29), in this order; nothing of it is built yet:**
+  1. *Ctrl+C leaves the spool behind (seen on both hosts).* Cause: Ctrl+C is a `KeyboardInterrupt`, `Job.KillAtExit()` flushes the queue
+     (kills what runs) but the closing step that removes the spool is a queued Entry and never runs. Fix: `Spool.create()` registers
+     `atexit.register(self.remove)` (`remove()` can be called twice, it ignores what is gone; it refuses a path that is no spool). About
+     10 lines. Test: a child process starts a `WriteJob` on a fake drive, the test sends it SIGINT and SIGTERM, then the spool directory is gone.
+  2. *`UT_TableOfContent.G` "fails in one of four runs".* Not reproducible any more: 0 failures in 40 single runs and 15 runs of the file
+     (2026-11-29). Plan: 200 runs under load (`stress` on 8 CPUs) on this host and on mule. No failure: remove this entry and the note in
+     SOURCES.md. A failure: keep its output (which text was compared), fix the test so that it does not depend on the `/proc/<pid>/io` message.
+  3. *Fixtures `cksum/test100.raw` and `encryption/test100.raw`.* Obsolete: `UT_Checksum` and `UT_Encryption` make their files with
+     `fixtures.raw()` (seeded, 16 MiB), nothing is searched on a disk. Remove the entry.
+  4. *`UnitTest.sh` should end with an error if a test failed.* Obsolete: it is `exec python3 -m unittest ...`, the exit code is that of
+     unittest (checked: 1 after a failing test). Remove the entry.
+  5. *DESIGN.md says the TOC takes the fingerprint of the chip if there is one.* True since `0a587c8` (`WriteJob(fingerprint=)`, the scripts
+     read it from the cartridge memory). Only the second half is open: a tape whose chip is refused (LTO-3 on the `aic79xx` HBA) gets a
+     new fingerprint every time it is written, so it is not the same tape for the TOC copies. Decide: accept (as now), or keep the
+     fingerprint of the first TOC on the tape and read it back when the tape is written again.
 - **Benchmark:** the ideal rate of LTO-8 is that of a full height drive (360 MB/s), a half height one has 300; the warning always comes there.
-- **Docs:** DESIGN.md says the TOC takes the fingerprint of the chip if there is one; it always makes a new one today.
 - **REST backend:** does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive` arguments), `Status` and `TableOfContent` are
   undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after".
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).
