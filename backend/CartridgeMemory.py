@@ -22,7 +22,8 @@ class CartridgeMemory:
     | `0x0802`  | ASCII  | 8     | `version`, the backend version as 4 hex digits   |
     | `0x0803`  | text   | 160   | `fingerprint`, a UUID                            |
 
-    Reading and writing are steps of the queue of the drive, like `Rewind()`. Nothing is read by itself.
+    Reading and writing are steps of the queue of the drive, like `Rewind()`. A `CartridgeMemory` reads nothing by itself;
+    `TapeDrive` queues the first read whenever it finds a tape, `format()` reads back what it wrote.
 
     Example:
         cm = CartridgeMemory("/dev/nst0", td.id)
@@ -38,7 +39,7 @@ class CartridgeMemory:
     | `CartridgeMemory.`  | Description                                                          |
     |---------------------|----------------------------------------------------------------------|
     | `read()`            | Queues the reading of the chip, returns the entry id                 |
-    | `format()`          | Queues the writing of name, version and a NEW fingerprint, see `entry` |
+    | `format()`          | Queues the writing of name, version and a NEW fingerprint, then the reading back, see `entry` |
     | `cmd`, `entry`      | The last `Command` and its `Job` Entry id, `None` / `""` if none     |
     | `appName`, `version`, `fingerprint`, `error` | `""` if unknown                            |
     """
@@ -58,7 +59,7 @@ class CartridgeMemory:
         self._version: str = ""
         self._fingerprint: str = ""
         self._error: str = ""
-        self._pending: Dict[str, str] | None = None     # what a running write will make of the fields, {} for a read
+        self._pending: str = ""                 # the step that runs: "READ", "WRITE" or "" if none
 
 # --- PUBLIC FUNCTIONS ----------------------------------------------------------------------------
 
@@ -82,9 +83,9 @@ class CartridgeMemory:
         self._refresh()
         return self._error
 
-    def _add(self, call: CallCommand, pending: Dict[str, str]) -> str:
+    def _add(self, call: CallCommand, pending: str) -> str:
         self._refresh()
-        if self._pending is not None:
+        if self._pending:
             raise RuntimeError("ERROR: A step on the cartridge memory is still running")
         if not self.device:
             raise ValueError("ERROR: No device for the cartridge memory")
@@ -95,13 +96,17 @@ class CartridgeMemory:
 
     def read(self) -> str:
         """Queues the reading, returns the entry id. The fields follow when it succeeded."""
-        return self._add(CallCommand(self.ioctl.readAttributes, self.device), {})
+        return self._add(CallCommand(self.ioctl.readAttributes, self.device), "READ")
 
     def format(self) -> str:
-        """Always makes a new fingerprint. Queues the writing, returns the entry id; the fields follow when it succeeded."""
-        pending: Dict[str, str] = {"appName": self.APP_NAME, "version": Version.text(), "fingerprint": str(uuid.uuid4())}
-        return self._add(CallCommand(self.ioctl.writeAttributes, self.device,
-                                     [pending["appName"], "%04x" % Version.word(), pending["fingerprint"]]), pending)
+        """Always makes a new fingerprint. Queues the writing and the reading back, returns the entry id; the fields are what the chip says."""
+        values: List[str] = [self.APP_NAME, "%04x" % Version.word(), str(uuid.uuid4())]
+
+        def writeAndRead(device: str) -> bytes:
+            self.ioctl.writeAttributes(device, values)
+            return self.ioctl.readAttributes(device)
+
+        return self._add(CallCommand(writeAndRead, self.device), "WRITE")
 
     @staticmethod
     def parse(data: bytes) -> Dict[int, str]:
@@ -133,7 +138,7 @@ class CartridgeMemory:
 
     def _refresh(self) -> None:
         """Takes over a finished step; a running one changes nothing yet."""
-        if self._pending is None or self.cmd is None:
+        if not self._pending or self.cmd is None:
             return
         try:
             if Job.Get(self.entry).state not in Job.FINISHED:
@@ -143,15 +148,12 @@ class CartridgeMemory:
         self.cmd.status()
         if self.cmd.running:
             return
-        pending: Dict[str, str] = self._pending
-        self._pending = None
+        step: str = self._pending
+        self._pending = ""
         if not self.cmd.didRun or self.cmd.exitCode != 0:
-            self._error = ("WRITE" if pending else "READ") + " ATTRIBUTE failed: " + " ".join(self.cmd.status_msg + self.cmd.stderr)
-            if not pending:
+            self._error = step + " ATTRIBUTE failed: " + " ".join(self.cmd.status_msg + self.cmd.stderr)
+            if step == "READ":
                 self._appName = self._version = self._fingerprint = ""
-        elif pending:
-            self._appName, self._version, self._fingerprint = pending["appName"], pending["version"], pending["fingerprint"]
-            self._error = ""
         else:
             self._takeOver()
 

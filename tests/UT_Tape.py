@@ -34,6 +34,8 @@ class FakeChip:
         if self.fail:
             raise TD_Error(1, self.fail)
         self.written.append((device, values))
+        self.answer = UT_Tape._answer(UT_Tape._attr(0x0801, 0x01, values[0].encode().ljust(32)) + UT_Tape._attr(0x0802, 0x01, values[1].encode().ljust(8)) +
+                                      UT_Tape._attr(0x0803, 0x02, values[2].encode().ljust(160, b"\0")))      # what the chip holds now
 
 
 class UT_Tape(unittest.TestCase):
@@ -252,6 +254,7 @@ class UT_Tape(unittest.TestCase):
         self.assertEqual(args[2], first)
         self.assertRegex(first, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
         self.assertEqual((cm.appName, cm.version, cm.error), ("tbkd", Version.text(), ""))
+        self.assertEqual(ioctl.asked, ["/dev/nstX"])    # the fields are what the chip says: it was read back
 
         cm.format()
         Job.Wait([cm.entry])
