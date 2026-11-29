@@ -42,8 +42,10 @@ class WriteJob:
 
     `queue()` refuses the request up front if the folder is empty, the tape is missing or write
     protected, the files do not fit the native capacity of the tape, or the spool mount has less
-    free space than the input (the spool holds all encrypted files until the end).
-    `tocDir` is where a copy of the last TOC is kept (optional).
+    free space than the biggest `Folder.SPOOL_FILES` files in a row (the spool holds the encrypted copies that
+    the drive has not taken yet, each is removed after its write, see `Folder.queueWrite()`).
+    `tocDir` is where a copy of the last TOC is kept (optional). `fingerprint` is the identity of the tape, as
+    it is in its cartridge memory (see `CartridgeMemory`); without one the job makes a new one.
 
     Without a passphrase the request is refused ("Passphrase for encryption required"), unless
     `unencrypted=True`: then the TOC removes all encryption (see `TableOfContent.removeEncryption()`),
@@ -53,7 +55,7 @@ class WriteJob:
 
     def __init__(self, inputDir: str, tapeDrive: TapeDrive, passphrase: str, spoolMount: str, tocDir: str = "",
                  checksum: ChecksumType = ChecksumType.SHA256, encryption: E_Mode = E_Mode.AES256CBC,
-                 eject: bool = False, unencrypted: bool = False):
+                 eject: bool = False, unencrypted: bool = False, fingerprint: str = ""):
         if unencrypted and passphrase:
             raise ValueError("A passphrase and unencrypted exclude each other")
         if not unencrypted and not passphrase:
@@ -70,7 +72,7 @@ class WriteJob:
         self.firstToc: str = ""         # entry id of the write of the first TOC
 
         self.folder: Folder = Folder(inputDir, checksum, encryption)
-        self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit))
+        self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit, fingerprint))
         if unencrypted:
             self.toc.removeEncryption()
         self.spool: Spool = Spool(spoolMount, self.toc.header.fingerprint)
@@ -85,8 +87,12 @@ class WriteJob:
             raise ValueError("The tape is write protected")
         if tape.type.native_capacity and total > tape.type.native_capacity:
             raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.type.native_capacity) + " bytes)")
-        if self.folder.encMode is not E_Mode.NONE and total > self.spool.mount.avail:
-            raise ValueError("The spool mount has " + str(self.spool.mount.avail) + " bytes free, the input is " + str(total) + " bytes")
+        if self.folder.encMode is not E_Mode.NONE:
+            sizes: List[int] = [f.size for f in self.folder.files]
+            most: int = max(sum(sizes[i:i + Folder.SPOOL_FILES]) for i in range(len(sizes)))     # the spool holds that many in a row
+            if most > self.spool.mount.avail:
+                raise ValueError("The spool mount has " + str(self.spool.mount.avail) + " bytes free, " + str(Folder.SPOOL_FILES) +
+                                 " files in a row need up to " + str(most) + " bytes")
 
     def _write(self, name: str, text: str) -> str:
         path: str = os.path.join(self.spool.path, name)
@@ -120,10 +126,10 @@ class WriteJob:
 
         self.drive.Rewind(runlist=r, dependsOn=known)
         self.firstToc = self.drive.Write(os.path.join(self.spool.path, "toc_start.json"), runlist=r, prepare=self._firstToc,
-                                          blocksize=self.drive.tocBlock())
+                                          blocksize=TapeDrive.TOC_BLOCK)
         self.folder.queueWrite(self.drive, r, self.spool, checksums)
         self.drive.Write(os.path.join(self.spool.path, "toc_end.json"), runlist=r, always=True, prepare=self._lastToc,
-                         blocksize=self.drive.tocBlock())
+                         blocksize=TapeDrive.TOC_BLOCK)
         rewound: str = self.drive.Rewind(runlist=r, always=True)
         if self.eject:
             self.drive.Eject(runlist=r)                 # only after success: a failed job aborts it

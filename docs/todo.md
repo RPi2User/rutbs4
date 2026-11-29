@@ -10,10 +10,8 @@
   - LTO-8: does `nstX` of the second path say `EBUSY` while a write runs on the first one? (see the drive state machine)
   - LTO-8: a rewind from the end of a full tape.
 - **From the review of 2026-11-22**, read in the code, not reproduced:
-  - An exception in `Job.Refresh()` ends the `JobScheduler` thread without a word.
   - A status query between two `dd` of a job opens the device for a moment; the next `dd` could get `EBUSY` and the job fails.
   - `ReadJob` checks the free space of spool and target one by one, not together if both are on one mount.
-  - LTO-7 M8 counts as 6 TB instead of 9 TB.
   - `Job.Flush(killRunning=False)` removes a finished parent of an entry that still waits for others (`waitFor`): `LookupError` at the next tick?
   - `ReadJob.queue()` makes the empty target files before the spool: if it is refused then, they stay and the next try says "exists already"
     (since `0d18afe`, before that the spool was left behind instead).
@@ -82,6 +80,14 @@
     "look in the trailer". So the tape can start as soon as the first file is encrypted, no barrier on all checksums.
     This replaces the rule "both TOCs are equivalent" (DESIGN.md) once it is built; the leading TOC then has the plan and
     the keys, not the checksums.
+  - **Seen 2026-11-29 (LTO-8, 227 files, 4 threads): the drive idles for the whole checksum phase** (43 min and 86 of 914 entries
+    later nothing is on the tape yet). The tape should start as soon as the checksum of the **first** file is done.
+  - **Order: the largest file first, then the next smaller one down to the smallest** (ties by relative path, so it is still fixed when the
+    job is created and does not depend on timing). Replaces "sorted by relative path" (DESIGN.md). Why: the biggest file keeps the
+    tape busy for the longest time, and meanwhile checksum and encryption prepare the smaller ones, which take less time each.
+    With a random order a small file can be followed by a file that is not ready yet: the drive stops and has to reposition.
+  - Needs: the leading TOC without checksums (see above), and the `waitFor` of the first TOC on all checksums goes away; each write
+    waits for the checksum of its own file only. The trailing TOC still waits for all of them.
   - Every byte is read **at least twice**: (1) always, to make the checksum; (2) to write it, or to encrypt and write it.
     Reading twice is wanted: if the link to the SAN fails under the stress of the first read, a single pass would put
     corrupt data on the tape.

@@ -24,9 +24,9 @@ class UT_Folder(unittest.TestCase):
     Tests A:
         - AA-AC: File collection, own Key/IV and Command per File, odd file names
         - AD:    Sub directories are scanned, tape order = sorted relative paths, ids start at 1
-        - AE:    Encrypted Files go to the spool, named after the tape file number
+        - AE:    Encrypted Files go to the spool, named after the tape file number, and are removed once written
         - B:     Single File end-to-end via Job against a FakeTapeDrive
-        - C:     Job-chain structure for checksum -> encrypt -> write, and NONE/NONE
+        - C:     Job-chain structure for checksum -> encrypt -> write -> remove the copy, the spool window, and NONE/NONE
         - D:     A failing File aborts the rest of the write
     Depdencies:
     - openssl (to build the expected ciphertext for the roundtrip check)
@@ -159,8 +159,9 @@ class UT_Folder(unittest.TestCase):
                 self._waitAll(entries)
 
                 self.assertEqual(Job.Get(entries[0]).state, EntryState.COMPLETED)
-                self.assertTrue(os.path.exists(os.path.join(spool.path, "0001.crypt")))
-                self.assertFalse(os.path.exists(os.path.join(src, "f.txt.crypt")))   # nothing next to the original
+                self.assertEqual(os.listdir(spool.path), [])                         # the copy went to the tape and is gone
+                self.assertGreater(os.path.getsize(os.path.join(tmp, "faketape.bin")), 0)
+                self.assertEqual(os.listdir(src), ["f.txt"])                         # the original stays, nothing next to it
             finally:
                 spool.remove()
         print("AE_SPOOL")
@@ -204,7 +205,7 @@ class UT_Folder(unittest.TestCase):
 
     def test_CA_chainStructure(self) -> None:
         with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dst:
-            for n in range(2):
+            for n in range(Folder.SPOOL_FILES + 1):
                 with open(os.path.join(src, f"f{n}.txt"), "w") as f:
                     f.write("x" * 100)
 
@@ -212,13 +213,18 @@ class UT_Folder(unittest.TestCase):
             td: TapeDrive = self._fakeTape(dst)
 
             entries = folder.queueWrite(td)
-            self.assertEqual(len(entries), 2)
+            self.assertEqual(len(entries), Folder.SPOOL_FILES + 1)
 
-            for write_id in entries:
-                write_entry = Job.Get(write_id)
+            for n, last_id in enumerate(entries):
+                remove_entry = Job.Get(last_id)                             # the last step of a File: the encrypted copy goes
+                self.assertTrue(remove_entry.command.cmd.startswith("rm -- "))
+                self.assertTrue(remove_entry.always)                        # also after an abort
+                write_entry = Job.Get(remove_entry.dependsOn)
                 self.assertEqual(write_entry.tape, td.path)
                 encrypt_entry = Job.Get(write_entry.dependsOn)
                 self.assertIn("openssl", encrypt_entry.command.cmd)
+                # the encryption does not run ahead of the drive: it waits for the removal SPOOL_FILES before it
+                self.assertEqual(encrypt_entry.waitFor, [entries[n - Folder.SPOOL_FILES]] if n >= Folder.SPOOL_FILES else [])
                 checksum_entry = Job.Get(encrypt_entry.dependsOn)
                 self.assertIn("openssl sha256", checksum_entry.command.cmd)
                 self.assertEqual(checksum_entry.dependsOn, "")
@@ -265,7 +271,8 @@ class UT_Folder(unittest.TestCase):
             self._waitAll(entries)
             Job.limit = Job.DEFAULT_THREADLIMIT
 
-            self.assertEqual(Job.Get(entries[0]).state, EntryState.COMPLETED)   # was on its way already
+            self.assertEqual(Job.Get(entries[0]).state, EntryState.COMPLETED)   # was on its way already, its copy is removed
+            self.assertFalse(os.path.exists(folder.files[0].cryptPath))
             self.assertEqual(Job.Get(entries[1]).state, EntryState.FAILED)
             self.assertEqual(Job.Get(entries[2]).state, EntryState.FAILED)      # aborted ...
             self.assertFalse(folder.files[2].cksum.cmd.didRun)                  # ... before anything ran

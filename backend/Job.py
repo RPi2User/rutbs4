@@ -6,6 +6,7 @@ import signal
 import sys
 import threading
 import time
+import traceback
 import uuid
 from typing import Callable, Dict, List, Optional
 
@@ -441,7 +442,12 @@ class Job():
                     e.state = EntryState.FAILED
                     continue
 
-            e.command.start()
+            try:
+                e.command.start()
+            except Exception as ex:         # no process (out of memory, no file descriptor left): this Entry fails, the scheduler goes on
+                e.error = type(ex).__name__ + ": " + str(ex)
+                e.state = EntryState.FAILED
+                continue
             e.state = EntryState.RUNNING
 
     @staticmethod
@@ -476,15 +482,23 @@ class JobScheduler(threading.Thread):
         super().__init__(daemon=True)
         self.running: bool = True
         self.delay: int = delayMs
+        self.error: str = ""        # the last exception of Refresh(), "" if there was none
 
     def _asdict(self) -> dict:
-        return {"running": self.running, "delay_ms": self.delay}
+        return {"running": self.running, "delay_ms": self.delay, "error": self.error}
 
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)
 
-    # This method calls Job.Refresh() every n ms
+    # This method calls Job.Refresh() every n ms. A bug in Refresh() must not end the thread: nobody would notice that nothing
+    # runs any more. The error is printed (once per kind) and kept in `error`, then it goes on.
     def run(self) -> None:
         while self.running:
-            Job.Refresh()
+            try:
+                Job.Refresh()
+            except Exception:
+                error: str = traceback.format_exc()
+                if error != self.error:
+                    print("[ERROR] Job.Refresh() failed, the scheduler goes on:\n" + error, file=sys.stderr, flush=True)
+                self.error = error
             time.sleep(self.delay / 1000)

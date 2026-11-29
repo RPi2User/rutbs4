@@ -25,7 +25,7 @@ class TD_Pool:
     | `TD_Pool.`          | Description                                                       |
     |---------------------|-------------------------------------------------------------------|
     | `scan()`            | Reads sysfs only, returns one dict per drive (no SCSI command)    |
-    | `gatherDrives()`    | `scan()`, then one `TapeDrive` per drive (asks the drive, INQUIRY) |
+    | `gatherDrives()`    | `scan()`, then one `TapeDrive` per drive (asks the drive, INQUIRY); done by the constructor, call it again to look anew |
     | `drives`            | the `TapeDrive` objects of the last `gatherDrives()`              |
     | `messages`          | what was refused and why                                          |
     """
@@ -38,6 +38,7 @@ class TD_Pool:
         self.driveClass: type[TapeDrive] = driveClass       # the tests make fakes
         self.drives: List[TapeDrive] = []
         self.messages: List[str] = []
+        self.gatherDrives()
 
     @staticmethod
     def _natural(name: str) -> tuple:
@@ -114,6 +115,7 @@ class TD_Pool:
             drive: TapeDrive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"])
             drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
             drive.model = drive.model or info["model"]
+            drive.reserve()         # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
             self.drives.append(drive)
 
         if not self.drives and not self.messages:

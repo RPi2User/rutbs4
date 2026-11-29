@@ -6,6 +6,7 @@ import unittest
 from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.File import FileState
+from backend.Folder import Folder
 from backend.Job import Job
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
@@ -23,11 +24,13 @@ class UT_WriteJob(unittest.TestCase):
         - A: rewind, TOC, files, TOC, rewind in this order; the last TOC is COMPLETE and holds the results
         - B: eject only on request
         - C: a file fails after the first TOC: no further file, the last TOC says FAILED, rewind still runs, no eject
-        - D: requests that are refused up front
+        - D: requests that are refused up front, the spool needs room for SPOOL_FILES files in a row, not for all
         - E: the drive idles until every checksum is known; both TOCs are equivalent (checksums included)
         - F: a file that cannot be read: the tape is not touched at all, no TOC is written
         - G: no passphrase needs unencrypted=True, and unencrypted excludes a passphrase
         - H: unencrypted: plain files on the tape, plain TOC without keys, no spool
+        - I: the spool never holds more than SPOOL_FILES encrypted copies, however many files there are
+        - J: the fingerprint of the tape (from its cartridge memory) is the one of the TOCs and of the spool
     The fake tape is truncated by every write, so only the last tape file (the last TOC) is left on it.
     Depdencies:
     - openssl, a mount point for the spool: /dev/shm, or TBKD_TEST_MOUNT=<mount point>
@@ -170,12 +173,25 @@ class UT_WriteJob(unittest.TestCase):
             with self.assertRaises(ValueError):
                 WriteJob(big, self._drive(tmp, Tape(TapeType.of(E_TapeType.LTO_1))), self.PASSPHRASE, self.MOUNT).queue()
 
+            row: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT)
+            sizes: list = [f.size for f in row.folder.files]
+            need: int = max(sum(sizes[i:i + Folder.SPOOL_FILES]) for i in range(len(sizes)))
+            self.assertLess(need, sum(sizes))                           # that is the point: less than the whole folder
+            row.spool.mount.avail = need - 1
+            with self.assertRaises(ValueError):                         # not even room for the files in a row
+                row.queue()
+            row.spool.mount.avail = need
+            row.queue()                                                 # room for those is enough
+            row.wait(60)
+            self.assertEqual(row.state, "COMPLETED", str(row))
+            self.assertFalse(os.path.exists(row.spool.path))
+
             job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT)
             job.queue()
             with self.assertRaises(RuntimeError):                       # only once
                 job.queue()
             job.wait(60)
-            self.assertEqual(self._log(tmp), ["rewind", "rewind"])      # the refused ones did nothing to the tape
+            self.assertEqual(self._log(tmp), ["rewind"] * 4)            # the refused ones did nothing to the tape: two runs, two rewinds each
         print("D_REFUSED_UP_FRONT")
 
     def test_E_idleUntilBothTocsCouldBeWritten(self) -> None:
@@ -263,6 +279,42 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(os.listdir(src).count("a.bin"), 1)                     # nothing was added next to the originals
             self.assertFalse(any(n.endswith(".crypt") for n in os.listdir(src)))
         print("H_UNENCRYPTED")
+
+
+    def test_I_spoolStaysSmall(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src: str = os.path.join(tmp, "in")
+            os.makedirs(src)
+            for n in range(12):
+                with open(os.path.join(src, "f%02d.bin" % n), "wb") as f:
+                    f.write(os.urandom(200000))
+            job: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT)
+            job.queue()
+
+            most: int = 0
+            while not job.wait(0.005):
+                most = max(most, len([n for n in os.listdir(job.spool.path) if n.endswith(".crypt")]) if os.path.isdir(job.spool.path) else 0)
+
+            self.assertEqual(job.state, "COMPLETED", str(job))
+            self.assertGreater(most, 0)                                 # it was looked at while it ran
+            self.assertLessEqual(most, Folder.SPOOL_FILES)
+        print("I_SPOOL_STAYS_SMALL")
+
+    def test_J_fingerprintFromTheCartridge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            src: str = self._input(tmp)
+            job: WriteJob = WriteJob(src, td, self.PASSPHRASE, self.MOUNT, fingerprint="cm-fingerprint")
+            self.assertEqual(job.toc.header.fingerprint, "cm-fingerprint")
+            self.assertTrue(job.spool.path.endswith("_cm-fingerprint"))
+            job.queue()
+            self.assertTrue(job.wait(60))
+            with open(td.path) as f:
+                self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "cm-fingerprint")
+
+            other: WriteJob = WriteJob(src, self._drive(tmp), self.PASSPHRASE, self.MOUNT)
+            self.assertNotEqual(other.toc.header.fingerprint, "cm-fingerprint")       # without one it makes its own
+        print("J_FINGERPRINT_FROM_THE_CARTRIDGE")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import contextlib
 import fcntl
 import io
+import json
 import os
 import struct
 import subprocess
@@ -61,8 +62,8 @@ class UT_TapeDrive(unittest.TestCase):
         self.assertEqual(commands[0], "TD_Ioctl.rewind('/dev/nst0')")
         self.assertEqual(commands[1], "TD_Ioctl.eject('/dev/nst0')")
         self.assertEqual(commands[2], "dd if='/in/some file' of='/dev/nst0' iflag=fullblock conv=nocreat status=none bs=384K")
-        self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=256K")                # no fullblock, see TapeDrive
-        self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=256K count=4096")
+        self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=64K")                 # no fullblock, see TapeDrive; the TOC block is the default
+        self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=64K count=4096")
         self.assertTrue(all(Job.Get(e).tape == td.id for _, e in td.entries))      # one at a time per drive
         self.assertFalse(any(c.startswith("mt ") for c in commands))
         self.assertTrue(all(Job.Get(e).command.env == {"LC_ALL": "C"} for _, e in td.entries[2:5]))     # dd speaks English
@@ -130,13 +131,11 @@ class UT_TapeDrive(unittest.TestCase):
         for bad in ("", "0", "1G", "1K; reboot", "-1", "1 K", "$(x)", "1K\n"):
             with self.assertRaises(ValueError, msg=bad):
                 TapeDrive.blockBytes(bad)
-        self.assertEqual([TapeDrive.readBlock(b) for b in ("", "128K", "256K", "1M")], ["256K", "256K", "256K", "1M"])
+        self.assertEqual(TapeDrive.TOC_BLOCK, "64K")        # a TOC is always this, whatever the drive writes for the files
 
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
-            self.assertEqual((td.blocksize, td.tocBlock()), ("128K", "128K"))
-            td.blocksize = "1M"; self.assertEqual(td.tocBlock(), "128K")
-            td.blocksize = "64K"; self.assertEqual(td.tocBlock(), "64K")        # the drive takes nothing bigger
+            self.assertEqual(td.blocksize, "128K")
             td.Write("/x", blocksize="256K"); td.Read("/y", blocksize="4M")
             commands: list = [Job.Get(e).command.cmd for _, e in td.entries]
             self.assertIn("bs=256K", commands[0])
@@ -171,6 +170,9 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl.eject = refuse                                                         # type: ignore
             td: TapeDrive = TapeDrive("/dev/null", "")
             td.tapeOverride(Tape(TapeType.of(E_TapeType.LTO_3)))
+            self.assertTrue(td.tape.override)
+            td.refreshTape()
+            self.assertEqual(td.tape.type.type, E_TapeType.LTO_3)                          # an operator's word is not asked again
             entry: str = td.Rewind()
             self.assertIsInstance(Job.Get(entry).command, CallCommand)
             self.assertTrue(Job.Wait([entry], 10))
@@ -178,7 +180,7 @@ class UT_TapeDrive(unittest.TestCase):
 
             entry = td.Eject()
             self.assertTrue(Job.Wait([entry], 10))
-            self.assertEqual((td.state, td.tape.state), (TD_State.NO_TAPE, E_Tape.NO_TAPE))
+            self.assertEqual((td.state, td.tape.state, td.tape.override), (TD_State.NO_TAPE, E_Tape.NO_TAPE, False))     # a new, empty tape
             self.assertEqual(Job.Get(entry).command.stderr, ["eject /dev/null: ENOMEDIUM"])
         finally:
             TD_Ioctl.rewind, TD_Ioctl.eject = real
@@ -271,6 +273,101 @@ class UT_TapeDrive(unittest.TestCase):
         finally:
             TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load = real
         print("GD_UNLOADED_AND_LOAD")
+
+    def test_GE_loadGathersTheTape(self) -> None:
+        "After a Load the drive asks what tape it is, and `tape` is current without anybody reading `state` first"
+        online: dict = {"noTape": False, "writeProtect": True, "beginOfTape": False, "online": True, "density": 0x5E, "blocksize": 0}
+        unloaded: dict = dict(online, online=False, density=0, writeProtect=False)
+        real = (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load)
+        asked: dict = {"status": unloaded}
+        try:
+            TD_Ioctl.status = lambda device: dict(asked["status"])                          # type: ignore
+            TD_Ioctl.serial = lambda device: ""                                             # type: ignore
+            TD_Ioctl.ready = lambda device: {"ready": False, "sense_key": 2, "asc": 0x04, "ascq": 0x02}   # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            self.assertEqual((td.tape.state, td.tape.cartridgeMemory.entry), (E_Tape.UNLOADED, ""))     # no tape, no chip
+
+            def load(device):
+                asked["status"] = online                                                    # the cartridge is up now
+            TD_Ioctl.load = load                                                            # type: ignore
+            self.assertTrue(Job.Wait([td.Load()], 10))
+            tape: Tape = td.tape                                                            # no `td.state` before
+            self.assertEqual((tape.state, tape.type.type, tape.write_protect, tape.begin_of_tape),
+                             (E_Tape.WRITE_PROTECT, E_TapeType.LTO_8, True, False))
+            self.assertEqual(tape.cartridgeMemory.device, "/dev/null")
+            entry: str = tape.cartridgeMemory.entry                                         # the chip is queued to be read, nobody asked
+            self.assertNotEqual(entry, "")
+            self.assertEqual(Job.Get(entry).tape, td.id)
+            Job.Wait([entry], 10)
+        finally:
+            TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load = real
+        print("GE_LOAD_GATHERS_THE_TAPE")
+
+    def test_GF_reservation(self) -> None:
+        "The drive is reserved with the key of the machine: what is sent, what a conflict says, what the drive reports"
+        sent: list = []
+        real = (TD_Ioctl._scsi, TD_Ioctl.MACHINE_ID, TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready)
+        answers: list = []
+        try:
+            def scsi(device, cdb, size=0, data=b"", timeoutMs=0):
+                sent.append((cdb.hex(), data.hex()))
+                if isinstance(answers[0:1] and answers[0], Exception):
+                    raise answers.pop(0)
+                return answers.pop(0) if size else b""
+            TD_Ioctl._scsi = staticmethod(scsi)                                             # type: ignore
+            with tempfile.TemporaryDirectory() as tmp:
+                TD_Ioctl.MACHINE_ID = os.path.join(tmp, "machine-id")
+                self.assertEqual(TD_Ioctl.key(), b"tbkd\0\0\0\0")                           # no machine id
+                with open(TD_Ioctl.MACHINE_ID, "w") as f:
+                    f.write("b1e69a4a26a2467e8c8f0d3b6e3f1a22\n")
+                key: bytes = TD_Ioctl.key()
+                self.assertEqual(key.hex(), "b1e69a4a26a2467e")
+
+                TD_Ioctl.reserve("/dev/nst0")                                               # register (6), then reserve (1, type 3)
+                zero: str = "00" * 8
+                self.assertEqual(sent, [("5f06000000000000180" + "0", zero + key.hex() + zero),
+                                        ("5f01030000000000180" + "0", key.hex() + zero + zero)])
+                sent.clear()
+                TD_Ioctl.release("/dev/nst0")                                               # release (2), then register key 0
+                self.assertEqual(sent, [("5f02030000000000180" + "0", key.hex() + zero + zero),
+                                        ("5f06000000000000180" + "0", zero + zero + zero)])
+
+                answers[:] = [SCSI_Refused("SCSI command 0x5f refused: status 0x18", b"", 0x18)]
+                with self.assertRaises(TD_Error) as conflict:
+                    TD_Ioctl.reserve("/dev/nst0")
+                self.assertEqual(conflict.exception.exitCode, TD_Ioctl.RESERVED)
+
+                other: bytes = bytes.fromhex("1111111111111111")
+                answers[:] = [(1).to_bytes(4, "big") + (16).to_bytes(4, "big") + key + other,
+                              (1).to_bytes(4, "big") + (16).to_bytes(4, "big") + other + bytes(8)]
+                self.assertEqual(TD_Ioctl.reservation("/dev/nst0"), {"keys": [key.hex(), other.hex()], "holder": other.hex(), "mine": False})
+                answers[:] = [(2).to_bytes(4, "big") + (0).to_bytes(4, "big"), (2).to_bytes(4, "big") + (0).to_bytes(4, "big")]
+                self.assertEqual(TD_Ioctl.reservation("/dev/nst0"), {"keys": [], "holder": "", "mine": False})
+
+            TD_Ioctl.status = lambda device: {"noTape": True, "writeProtect": False, "beginOfTape": False, "online": False, "density": 0, "blocksize": 0}    # type: ignore
+            TD_Ioctl.serial = lambda device: ""                                             # type: ignore
+            TD_Ioctl.ready = lambda device: {}                                              # type: ignore
+            held: dict = {"keys": ["aa"], "holder": "aa", "mine": True}
+            real_pr = (TD_Ioctl.reserve, TD_Ioctl.release, TD_Ioctl.reservation)
+            try:
+                TD_Ioctl.reservation = lambda device: dict(held)                            # type: ignore
+                td: TapeDrive = TapeDrive("/dev/null", "")
+                self.assertEqual(td.reservation, held)                                      # a drive is asked who holds it, when it is made
+
+                def refuse(device):
+                    raise TD_Error(TD_Ioctl.RESERVED, "reserve " + device + ": Reservation conflict")
+                TD_Ioctl.reserve = refuse                                                   # type: ignore
+                self.assertFalse(td.reserve())
+                self.assertIn("Reservation conflict", td.error)
+                TD_Ioctl.reserve = lambda device: None                                      # type: ignore
+                self.assertTrue(td.reserve())
+                self.assertEqual(json.loads(str(td))["reservation"], held)
+                self.assertEqual(TapeDrive.FAILURES[TD_Ioctl.RESERVED], TD_State.RESERVED)
+            finally:
+                TD_Ioctl.reserve, TD_Ioctl.release, TD_Ioctl.reservation = real_pr
+        finally:
+            TD_Ioctl._scsi, TD_Ioctl.MACHINE_ID, TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready = real
+        print("GF_RESERVATION")
 
     def test_H_ioctlHelper(self) -> None:
         import errno

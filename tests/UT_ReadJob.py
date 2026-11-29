@@ -278,7 +278,7 @@ class UT_ReadJob(unittest.TestCase):
             self.assertEqual(len([n for n in os.listdir(job.tocDir) if n.endswith(".plain.json")]), 2)
         print("DA_WHOLE_WAY")
 
-    def _refused(self, name: str, spoil) -> None:
+    def _refused(self, name: str, spoil) -> ReadJob:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
             td, _ = self._written(tmp)
             spoil(td)
@@ -286,6 +286,7 @@ class UT_ReadJob(unittest.TestCase):
             self.assertEqual(job.state, "FAILED", name)
             self.assertIn("must not be trusted", str(job))
             self.assertEqual(os.listdir(job.tocDir), [], name)
+            return job
 
     def test_DB_lastTocDecides(self) -> None:
         last: int = 5
@@ -298,7 +299,9 @@ class UT_ReadJob(unittest.TestCase):
         print("DB_LAST_TOC")
 
     def test_DC_missingFile(self) -> None:
-        self._refused("no file 2", lambda td: os.remove(os.path.join(td.directory, "2")))
+        job: ReadJob = self._refused("no file 2", lambda td: os.remove(os.path.join(td.directory, "2")))
+        reason: str = job._asdict()["messages"][0]
+        self.assertNotIn("exit code -1", reason)       # the step that never started only follows, the one that failed is named
         print("DC_MISSING_FILE")
 
     def test_DD_firstTocSaysFailed(self) -> None:
@@ -335,7 +338,7 @@ class UT_ReadJob(unittest.TestCase):
     def _realDrive(self):
         if os.environ.get("TBKD_TEST_TAPE") != "1":
             self.skipTest("TBKD_TEST_TAPE=1 is not set: this test overwrites the tape in the drive")
-        drives: list = TD_Pool().gatherDrives()
+        drives: list = TD_Pool().drives
         if not drives:
             self.skipTest("no tape drive")
         return drives[0]

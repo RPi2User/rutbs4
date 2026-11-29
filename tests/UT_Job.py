@@ -280,6 +280,43 @@ class UT_Job(unittest.TestCase):
         self.assertIsNone(Job.scheduler)
         print("H_WORK")
 
+    def test_AV_startFails(self) -> None:
+        "A Command that cannot be started fails its Entry with the reason; the others go on"
+        class NoProcess(Command):
+            def start(self):
+                raise OSError("Too many open files")
+        bad: str = Job.Add(NoProcess("true"))
+        good: str = Job.Add(Command("true"))
+        self._refreshUntilDone()
+        self.assertEqual((Job.Get(bad).state, Job.Get(good).state), (EntryState.FAILED, EntryState.COMPLETED))
+        self.assertEqual(Job.Get(bad).error, "OSError: Too many open files")
+        print("AV_START_FAILS")
+
+    def test_AW_schedulerSurvives(self) -> None:
+        "An exception in Refresh() does not end the scheduler thread: it is kept in `error` and the work goes on"
+        real = Job._updateJobState
+        calls: list = []
+
+        def broken() -> None:
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("bug in Refresh")
+            real()
+        Job._updateJobState = staticmethod(broken)      # type: ignore
+        try:
+            entry: str = Job.Add(Command("true"))
+            Job.Work(10)
+            end: float = time() + 5
+            while Job.Get(entry).state is not EntryState.COMPLETED:
+                self.assertLess(time(), end)
+                sleep(.02)
+            self.assertTrue(Job.scheduler.is_alive())   # type: ignore
+            self.assertIn("bug in Refresh", Job.scheduler.error)    # type: ignore
+            self.assertIn("bug in Refresh", Job._asdict()["scheduler"]["error"])
+        finally:
+            Job._updateJobState = real                  # type: ignore
+        print("AW_SCHEDULER_SURVIVES")
+
     def test_AK_prepare(self) -> None:
         """
         prepare() runs right before the Command starts, never before the parent is done.

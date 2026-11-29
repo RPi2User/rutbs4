@@ -118,6 +118,8 @@ One file on disk, which goes through all phases itself.
   does not exist. Reads the size and creates a default `Checksum` (SHA256) and `Encryption`.
 - Phases: `Validate()`, `Encrypt(target="")`, `Write(tapeDrive)`, `Read(tapeDrive, target)`,
   `Decrypt(target)`. Each builds one `Command`, hands it to `Job` and returns the entry id;
+  `Write()` of an encrypted file adds a last entry that removes the encrypted copy (a closing step, the
+  original stays) and returns its id; `Encrypt()` also takes `waitFor`;
   pass it as `dependsOn` to the next phase. All take `runlist` and `dependsOn`. A phase with
   nothing to do (checksum NONE, encryption NONE) returns `dependsOn`.
 - `Validate()` creates the checksum if there is none yet, else it compares to the stored one.
@@ -156,13 +158,14 @@ is the TOC.
 - `queueWrite(tapeDrive, runlist="", spool=None, checksums=None)` queues, per file, the phases
   `Validate()` → `Encrypt()` → `Write()` (with `checksums` from `queueChecksums()` the first one is
   queued already) and returns the ids of the tape-write entries. Nothing is started here.
-  With a runlist id, a failing file stops the files after it. With a spool, the encrypted
+  `Encrypt()` of a file waits for the removal of the copy of the file `Folder.SPOOL_FILES` (2) before it,
+  so the spool holds two encrypted files at most. With a runlist id, a failing file stops the files after it. With a spool, the encrypted
   files go there (`0001.crypt`), else next to the originals.
 
 Notes:
 - Raises `SystemError` if `find` could not read everything: the tape would be incomplete without a word.
 - The checksum is taken from the plain file, before encryption.
-- Without a spool the `.crypt` files are created next to the originals and not removed.
+- Without a spool the `.crypt` files are created next to the originals; they are removed after the write too.
 
 ### Job.py
 
@@ -213,7 +216,9 @@ Describes the inserted tape: its `TapeType` and its state. `Tape()` is no tape, 
 written, `Tape(TapeType.detect(0x5E), write_protect=True)` one that cannot.
 
 - Fields: `type` (`TapeType`), `write_protect`, `begin_of_tape`, `state` (`NO_TAPE`, `WRITE_PROTECT`, `ONLINE`, `UNKNOWN`, `NOT_READY`, `UNLOADED`),
-  `blocksize`, `cartridgeMemory`.
+  `override` (the operator said what it is), `blocksize`, `cartridgeMemory`.
+- The tape knows what happens to it, `TapeDrive` only tells it which step it was: `Tape.of(status, sense)` (what the driver says),
+  `rewound()`, `loaded()`, `moved()` (only a rewind says begin of tape), `refusal()` (why a job cannot start, `""` if it can).
 
 ### TapeDrive.py
 
@@ -221,21 +226,21 @@ One tape drive. It does four things, each one a step in the Job queue that retur
 id (pass it as `dependsOn`): `Rewind()`, `Eject()` and `Load()` (through the `st` driver, see `TD_Ioctl.py`), `Write(source, blocksize="")`
 (`dd` to the `nst` device, one tape file) and `Read(target, blocksize="")` (`dd` from the `nst` device, the
 next tape file); `WriteRandom(size, blocksize)` writes test data for the block size benchmark. There is no `mt` and no sg3_utils.
-The long comment at the top of the file explains the SCSI commands and is worth reading.
+The comment of the class explains the SCSI commands and is worth reading.
 
 - `TapeDrive(path, generic_path, blocksize="128K", paths=None, wwid="")` —
   `path` is the non-rewinding device (`/dev/nst0`), `generic_path` the SCSI generic device
   (`/dev/sg0`), information only, nothing opens it. The constructor asks vendor / model (sysfs), the serial and the tape (ioctls).
   `wwid` is the id the kernel gives the logical unit (read from sysfs if not given), `paths` all
   `(nst, sg)` pairs of a drive with several cables, `id` the key for the Job (`wwid`, else the path).
-- All steps take `runlist`, `dependsOn`, `always` and `prepare` (see Job).
+- All steps take `runlist`, `dependsOn`, `always` and `prepare` (see Job) as keywords.
 - `state` (`TD_State`) is derived from the Job entries: `IDLE`, `QUEUED`, the running step, or if the last finished step
   failed `ERROR`, `NO_TAPE`, `BUSY`, `NOT_READY` or `UNLOADED` (the last four from a rewind, an eject or a load); the next good step clears it.
-  `tape.begin_of_tape` follows the steps. A good rewind turns an `UNKNOWN` tape into `ONLINE`.
+  The tape follows the steps (`Tape.rewound()` etc.); a good rewind turns an `UNKNOWN` tape into `ONLINE`, an eject makes a new, empty `Tape()`.
 - `refreshTape()` asks again what tape is in the drive (`MTIOCGET`), the jobs do it before they start. If nobody answers (the drive is
   busy, hung, or no tape drive) what is known is kept and a tape is `E_Tape.UNKNOWN`; that is no reason to refuse a job.
-- `TapeDrive.blockBytes("256K")` validates a block size, it may come from the clear text header of a tape.
-- `tapeOverride(Tape(...))` tells a drive that cannot say what tape it holds. Without hardware only the tests go:
+- `TapeDrive.blockBytes("256K")` validates a block size, it may come from the clear text header of a tape. A TOC is always written and read in `TapeDrive.TOC_BLOCK` (64K).
+- `tapeOverride(Tape(...))` tells a drive that cannot say what tape it holds (`tape.override`, until it is ejected). Without hardware only the tests go:
   `FakeTapeDrive` (`tests/fixtures.py`) asks nobody, `path` is a regular file, `rewindCommand` / `ejectCommand`
   (their command line is the template for every step) replace the ioctls.
 
@@ -315,8 +320,7 @@ serial number. The `sg` device, the `wwid`, vendor and model are optional: witho
 - `TD_Pool(sysfs=..., dev="/dev", driveClass=TapeDrive)`, the tests hand in `FakeTapeDrive`.
 - `scan()` reads sysfs only (no SCSI command) and returns one dict per drive: `wwid`,
   `vendor`, `model`, `paths` (`[(nst, sg), ...]`, sorted by nst number, `sg` is `""` if there is none).
-- `gatherDrives()` returns one `TapeDrive` per drive (it queries the drive) and keeps them
-  in `drives`.
+- The constructor calls `gatherDrives()`: one `TapeDrive` per drive (it queries the drive), kept in `drives`; call it again to look anew.
 - A drive is never hidden: every tape with an `nst` device is listed. Paths that cannot be
   proven to be one drive (no `wwid`, or the same `wwid` with another vendor / model) are
   listed on their own, with a `[WARNING]` in `messages`. Only a tape without `nst` device
@@ -368,14 +372,15 @@ The complete run list of one write request, queued in one go:
 `all checksums → rewind → first TOC → per file: encrypt, write → last TOC → rewind [→ eject]`.
 
 ```python
-job = WriteJob(input_dir, td, "passphrase", "/stornvme")     # td from TD_Pool().gatherDrives()[0]
+job = WriteJob(input_dir, td, "passphrase", "/stornvme")     # td from TD_Pool().drives[0]
 job.queue()      # checks the request, creates the spool, queues everything
 job.wait()       # blocks; or poll job.state: NEW, RUNNING, COMPLETED, FAILED
 print(job)       # state and the state of every file
 ```
 
 - `WriteJob(inputDir, tapeDrive, passphrase, spoolMount, tocDir="", checksum=SHA256,
-  encryption=AES256CBC, eject=False, unencrypted=False)`.
+  encryption=AES256CBC, eject=False, unencrypted=False, fingerprint="")`. `fingerprint` is the one in the
+  cartridge memory of the tape; without one a new one is made.
 - No passphrase is refused ("Passphrase for encryption required") unless `unencrypted=True`; then
   the TOC removes all encryption and a passphrase is refused as well (they exclude each other).
   `encryption=NONE` without `unencrypted` is refused too.
@@ -387,7 +392,7 @@ print(job)       # state and the state of every file
   one is on the tape), only the closing rewind runs. After a later failure no further file is
   written, the last TOC and the rewind still run, the eject does not. A copy of the last TOC goes to `tocDir`.
 - `queue()` refuses: no files, no tape, write protected tape, files larger than the native
-  capacity, spool mount with less free space than the input.
+  capacity, spool mount with less free space than the two biggest files in a row.
 - The spool directory is removed at the end.
 - `eject=True` is the only way a WriteJob ejects.
 
@@ -416,14 +421,16 @@ job.wait()                    # then job.state: COMPLETED only if every file is 
 ### write_folder_to_tape.py
 
 Command line wrapper around one `WriteJob`, from a sprint. It goes away once the REST API can do
-the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for.
+the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for. The fingerprint of the tape is read from
+its cartridge memory (a tape without one gets a new fingerprint in the TOC only, the chip stays as it is).
 
 ```
 TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /stornvme
 ```
 
-Options: `--checksum`, `--encryption`, `--threads` (default 4), `--toc-dir`, `--eject` (off by
-default). It always takes the first drive found.
+Options: `--checksum`, `--encryption`, `--threads` (default 4), `--toc-dir`, `--interval` (default 30),
+`--eject` (off by default). It always takes the first drive found. While the job runs, every `--interval`
+seconds one line of progress and the commands of the entries that run now are printed.
 
 ### benchmark_tape.py
 
@@ -462,7 +469,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Encryption.py` | key generation, Validate → Encrypt → Decrypt → Validate for all modes, wrong key | `openssl` |
 | `UT_AsDict.py` | the `_asdict()` / `__str__()` rule: JSON, snake_case keys, no envelopes, the static classes | — |
 | `UT_TapeType.py` | prepared data, detect by density, custom | — |
-| `UT_Tape.py` | the tape and its JSON; the cartridge memory (with a fake in place of `TD_Ioctl`) | — |
+| `UT_Tape.py` | the tape, what the driver says, what the steps do to it, its JSON; the cartridge memory (with a fake in place of `TD_Ioctl`) | — |
 | `UT_CallCommand.py` | a function as a Command: result, exit code, queue, given up, JSON | — |
 | `UT_TD_Pool.py` | fake sysfs: two paths of one drive, natural sg order, nothing hidden | — |
 | `UT_Spool.py` | the mount is found, spool create / remove, refusals | `findmnt`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
@@ -492,10 +499,9 @@ design and disappear with the steps listed in [DESIGN.md](DESIGN.md).
    the restore runs.
 2. With a regular file as fake tape, each `dd` truncates the file: only the last file
    written remains (the last TOC). Tests without hardware can therefore not read back several files.
-3. **The spool needs as much free space as the whole input.** Nothing holds back the
-   encryption while the tape is slower, and a spool file is not deleted after the drive has
-   taken it (only the clean-up at the end does). `WriteJob` refuses a request whose input is
-   larger than the free space of the spool mount.
+3. **The spool needs room for the two biggest files in a row** (`Folder.SPOOL_FILES`), not for the whole
+   input: the encryption waits for the drive and the encrypted copy is removed after its write. The
+   restore still keeps everything in the spool until the end.
 4. The drive is not asked whether it can take a step; `TapeDrive` only knows its own Job entries.
 5. `rest/` (`Host`, `Response`, `rbs_backend.py`) cannot be imported.
 6. `docs/sequenceDiagrams.md`, `docs/JOB.MD` and `docs/todo.md`

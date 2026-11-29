@@ -170,7 +170,8 @@ refused up front if the first TOC says `FAILED` or a target file exists.
 - Everything that can run in parallel does, limited by the thread limit of the host.
   A drive handles one command at a time, strictly in the order of the run list.
   Checksums run first and the drive waits for all of them (`Job.Add(waitFor=...)`), encryption
-  follows, and finished files wait in the spool until the drive takes them.
+  follows, and the encrypted files wait in the spool until the drive takes them. The encryption does not run
+  ahead of the drive (at most two encrypted files exist) and every encrypted copy is removed once it is on the tape.
 - If a step fails the job is aborted: no further file is written, the trailing TOC is
   written with state `FAILED`, the tape is rewound, it is not ejected.
 - Jobs live in memory, there is no database. The backend is restarted only outside of backup
@@ -296,8 +297,8 @@ There is no second, blocking way to run a phase. The phases are implemented in
   behind the file mark after a short last block and returns several tape files as one). Writing uses `dd conv=nocreat`: if the drive
   is gone `dd` must fail and not make a regular file `/dev/nstX` in memory. No `dd` may read at the end of the
   data (see above). The buffer of `dd` must be at least as big as the block that was written and not bigger than the HBA allows: on an
-  `aic79xx` 4M works, 8M does not (`EBUSY`); a smaller buffer than the block fails with `ENOMEM`. Therefore 256K, or the block size of the TOC header if that is
-  bigger (256K as tapes up to 2026-11 have such blocks); the TOC itself is written in blocks of 128K, or of the block size of the drive if that is smaller.
+  `aic79xx` 4M works, 8M does not (`EBUSY`); a smaller buffer than the block fails with `ENOMEM`. Therefore the TOC is always written and read in blocks of 64K
+  (it is read before its header is known), and a file is read with the block size of the TOC header.
 - Position: the backend only knows "at begin of tape" or "not". It rewinds itself before
   it starts a job.
 - **Everything else about a drive is an ioctl on `nstX`, too** (decided 2026-11-22, there is no sg3_utils, no `mt` and no `/dev/sgX` any more;
@@ -375,10 +376,9 @@ Everything below comes after the milestones and is postponed:
    on purpose. The old `format` step of the run list is gone: a format is a request of its own.
 4. **The REST API** on the new core; then remove `write_folder_to_tape.py` and `read_tape_to_folder.py`.
 5. **Drive state machine.** The drive is asked for its state before each step (see "Drives"). Next big item.
-6. Spool: hold back the encryption while the tape is slower, delete spool files after they were written.
-7. System commands: done, see "System commands". What stays: `Host` (REST layer, still on the old `tbk`) has its own `subprocess.run` calls until it is rebuilt on the new core.
-8. Abort and kill of a running job as API requests (see "Job").
-9. **(RC)** The block size benchmark inside the format (see 3).
+6. System commands: done, see "System commands". What stays: `Host` (REST layer, still on the old `tbk`) has its own `subprocess.run` calls until it is rebuilt on the new core.
+7. Abort and kill of a running job as API requests (see "Job").
+8. **(RC)** The block size benchmark inside the format (see 3).
 
 ## System commands
 

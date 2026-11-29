@@ -21,6 +21,7 @@ class Folder:
     """
 
     SCAN_DEADLINE_MS: int = 60000   # a big tree on a slow disk; not a system command in the 2 s sense
+    SPOOL_FILES: int = 2            # encrypted copies that exist at the same time (the one on its way to the tape, the next one)
 
     def __init__(self, path: str, checksumType: ChecksumType = ChecksumType.SHA256, encryptionMode: E_Mode = E_Mode.NONE):
         self.files: List[File] = []
@@ -75,19 +76,24 @@ class Folder:
         not written anymore (see Job).
 
         With a spool (already created) the encrypted Files are put there, named after their
-        tape file number. Without one they are put next to the originals.
+        tape file number. Without one they are put next to the originals. Either way the encrypted
+        copy is removed once it is on the tape (see `File.Write()`), and `Encrypt()` of a File
+        waits for that of the File `SPOOL_FILES` before it: the encryption must not run ahead of
+        the drive, so the spool holds `SPOOL_FILES` encrypted Files at most and not the whole folder.
 
-        Returns the Job entry ids of the tape-write Entries, so the caller can wait
-        for them to reach EntryState.COMPLETED/FAILED.
+        Returns the last Job entry id of every File (the removal of its encrypted copy, or the
+        tape write if there is none), so the caller can wait for them to reach EntryState.COMPLETED/FAILED.
         """
-        write_entries: List[str] = []
+        done: List[str] = []
 
         for n, file in enumerate(self.files):
             entry: str = checksums[n] if checksums else file.Validate(runlist=runlist, drive=tapeDrive.id)
-            entry = file.Encrypt(spool.file(file.id) if spool else "", runlist=runlist, dependsOn=entry, drive=tapeDrive.id)
-            write_entries.append(file.Write(tapeDrive, runlist=runlist, dependsOn=entry))
+            behind: List[str] = [done[n - self.SPOOL_FILES]] if n >= self.SPOOL_FILES else []
+            entry = file.Encrypt(spool.file(file.id) if spool else "", runlist=runlist, dependsOn=entry, drive=tapeDrive.id,
+                                 waitFor=behind)
+            done.append(file.Write(tapeDrive, runlist=runlist, dependsOn=entry))
 
-        return write_entries
+        return done
 
     # SYSTEM
     def __str__(self) -> str:

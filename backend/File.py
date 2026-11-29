@@ -93,13 +93,19 @@ class File:
     |------------------------------------------|------------------------------------------------|
     | `Validate()`                             | no checksum yet: create it, else compare to it |
     | `Encrypt(target="")`                     | plain file -> `target` (default `<path>.crypt`) |
-    | `Write(tapeDrive)`                       | (encrypted) file -> tape                       |
+    | `Write(tapeDrive)`                       | (encrypted) file -> tape, then the encrypted copy is removed |
     | `Read(tapeDrive, target)`                | next tape file -> `target`                     |
     | `Decrypt(target)`                        | encrypted file -> `target`                     |
 
     All take `runlist=""` and `dependsOn=""`; Validate, Encrypt and Decrypt also `drive=""` (the drive id of the
-    request, see `Job`; Write and Read take it from the TapeDrive). `Read()` reads at the current tape position,
-    positioning is the job of the TapeDrive.
+    request, see `Job`; Write and Read take it from the TapeDrive). `Encrypt()` also takes `waitFor`, more entries
+    that must be done first (the spool uses it to stay small, see `Folder.queueWrite()`).
+
+    `Write()` of an encrypted file queues a last entry: `rm` of the encrypted copy, as soon as the drive has it
+    (no phase of its own: `File.state` says what happened on the tape, not whether the copy is gone yet).
+    It is a closing step, so it also runs after an abort. The original is never touched.
+    `Write()` returns the id of that last entry (of the write itself if there is no copy to remove).
+    `Read()` reads at the current tape position, positioning is the job of the TapeDrive.
 
     `File.state` is derived from the Job entries of the phases, it never has to be set:
 
@@ -224,7 +230,8 @@ class File:
         self.cksum.cmd.filesize = self.size
         return self._queue(phase, self.cksum.cmd, runlist, dependsOn, drive)
 
-    def Encrypt(self, target: str = "", runlist: str = "", dependsOn: str = "", drive: str = "") -> str:
+    def Encrypt(self, target: str = "", runlist: str = "", dependsOn: str = "", drive: str = "",
+                waitFor: List[str] | None = None) -> str:
         self._accept()
         if self.encryption_scheme.mode is E_Mode.NONE:
             return dependsOn
@@ -234,7 +241,7 @@ class File:
         self.encryption_scheme.encrypt(self.path.path, target)
         self.cryptPath = self.encryption_scheme.targetPath
         self.encryption_scheme.cmd.filesize = self.size
-        return self._queue(FileState.ENCRYPT, self.encryption_scheme.cmd, runlist, dependsOn, drive)
+        return self._queue(FileState.ENCRYPT, self.encryption_scheme.cmd, runlist, dependsOn, drive, waitFor)
 
     @property
     def onTape(self) -> bool:
@@ -251,7 +258,11 @@ class File:
                 raise RuntimeError("[ERROR] Encrypt() before Write()")
             source = self.cryptPath     # the tape gets the ciphertext
 
-        return self._record(FileState.WRITE, tapeDrive.Write(source, self.size, runlist, dependsOn))
+        written: str = self._record(FileState.WRITE, tapeDrive.Write(source, self.size, runlist=runlist, dependsOn=dependsOn))
+        if source == self.path.path:
+            return written              # a plain file is the original: it stays
+        # The copy has done its job. A closing step: a later failure must not leave it in the spool.
+        return Job.Add(Command("rm -- " + Command.quote(source)), dependsOn=written, runlist=runlist, always=True, drive=tapeDrive.id)
 
     def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "") -> str:
         self._accept()
@@ -263,7 +274,7 @@ class File:
         else:
             self.cryptPath = target     # Decrypt() takes it from here
 
-        return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist, dependsOn, blocksize=blocksize))
+        return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn, blocksize=blocksize))
 
     def Decrypt(self, target: str, runlist: str = "", dependsOn: str = "", drive: str = "") -> str:
         self._accept()
@@ -332,8 +343,9 @@ class File:
         if self.state in {FileState.INIT, FileState.ERROR, FileState.MISMATCH, FileState.REMOVED}:
             raise RuntimeError("[ERROR] File " + str(self.id) + " is " + self.state.name + ", no further phase possible")
 
-    def _queue(self, phase: FileState, cmd: Command, runlist: str, dependsOn: str, drive: str = "") -> str:
-        return self._record(phase, Job.Add(cmd, dependsOn=dependsOn, runlist=runlist, drive=drive))
+    def _queue(self, phase: FileState, cmd: Command, runlist: str, dependsOn: str, drive: str = "",
+               waitFor: List[str] | None = None) -> str:
+        return self._record(phase, Job.Add(cmd, dependsOn=dependsOn, runlist=runlist, drive=drive, waitFor=waitFor))
 
     def _record(self, phase: FileState, entry: str) -> str:
         self.entries.append((phase, entry))
