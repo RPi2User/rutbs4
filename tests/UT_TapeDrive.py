@@ -369,6 +369,37 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl._scsi, TD_Ioctl.MACHINE_ID, TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready = real
         print("GF_RESERVATION")
 
+    def test_GG_noQuestionWhileBusy(self) -> None:
+        "A drive with orders is not asked (a question between two dd would make the next one fail with EBUSY); when it is idle it is"
+        asked: list = []
+        online: dict = {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x44, "blocksize": 0}
+        real = (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.reservation, TD_Ioctl.rewind, TD_Ioctl.load)
+        Job.Flush()
+        try:
+            TD_Ioctl.status = lambda device: asked.append("status") or dict(online)         # type: ignore
+            TD_Ioctl.serial = lambda device: asked.append("serial") or "S1"                 # type: ignore
+            TD_Ioctl.reservation = lambda device: asked.append("reservation") or {}         # type: ignore
+            TD_Ioctl.rewind = lambda device: None                                           # type: ignore
+            TD_Ioctl.load = lambda device: None                                             # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            Job.Flush()                                                                     # the chip of the new tape waits in the queue
+            self.assertEqual(sorted(asked), ["reservation", "serial", "status"])
+
+            asked.clear()
+            rewind: str = td.Rewind()                                                       # an order waits: nobody asks
+            td.refreshTape(); td.refreshDrive(); td.reserve(); td.requireTape()
+            self.assertEqual((asked, td.serial, td.tape.state), ([], "S1", E_Tape.ONLINE))   # what is known stays
+
+            load: str = td.Load()
+            self.assertTrue(Job.Wait([rewind, load], 10))                                   # the load is over, the drive is idle
+            self.assertEqual(td.state, TD_State.IDLE)
+            self.assertIn("status", asked)                                                  # and now it is asked what tape it is
+            self.assertEqual((td.tape.state, td.tape.begin_of_tape), (E_Tape.ONLINE, False))
+        finally:
+            TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.reservation, TD_Ioctl.rewind, TD_Ioctl.load = real
+            Job.Flush()
+        print("GG_NO_QUESTION_WHILE_BUSY")
+
     def test_H_ioctlHelper(self) -> None:
         import errno
         self.assertEqual([TD_Ioctl.exitCode(n) for n in (errno.ENOMEDIUM, errno.EBUSY, errno.EIO)], [10, 11, 1])
@@ -417,6 +448,7 @@ class UT_TapeDrive(unittest.TestCase):
         def drive(**answer) -> TapeDrive:
             base: dict = {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x44, "blocksize": 0}
             real = (TD_Ioctl.status, TD_Ioctl.serial)
+            Job.Flush()         # the chip of the last drive waits in the queue of "/dev/null", and nobody asks a drive that has orders
             try:
                 TD_Ioctl.status = lambda device: {**base, **answer}       # type: ignore
                 TD_Ioctl.serial = lambda device: "1210173183"              # type: ignore
@@ -441,6 +473,7 @@ class UT_TapeDrive(unittest.TestCase):
         unknown: TapeDrive = drive(density=0x99)                            # a tape, but nobody knows which
         self.assertEqual((unknown.tape.state, unknown.tape.type.type.name, unknown.tape.type.native_capacity), (E_Tape.ONLINE, "UNKNOWN", 0))
 
+        Job.Flush()
         td = TapeDrive("/dev/null", "")                                     # not a tape drive at all: no answer
         self.assertEqual((td.tape.state, td.serial, td.state), (E_Tape.UNKNOWN, "", TD_State.IDLE))
         self.assertTrue(td.error)

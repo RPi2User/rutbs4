@@ -117,6 +117,7 @@ class TapeDrive:
         self.entries: List[Tuple[TD_State, str]] = []   # (step, Job entry id), in the order added
         self._taken: set = set()                        # entries whose result is already taken over
         self._state: TD_State = TD_State.IDLE
+        self._gather: bool = False                      # a load finished while orders were waiting: ask what tape it is when the drive is idle
         self.refreshDrive()
         self.refreshTape()
 
@@ -243,6 +244,9 @@ class TapeDrive:
             self._state = TD_State.QUEUED
         else:
             self._state = failure or TD_State.IDLE
+            if self._gather:
+                self.refreshTape()
+                self._tape.loaded()
 
     @staticmethod
     def _failure(step: TD_State, exitCode: int) -> TD_State:
@@ -256,7 +260,7 @@ class TapeDrive:
             case TD_State.REWIND:
                 self._tape.rewound()
             case TD_State.LOAD:
-                self.refreshTape()      # now the drive can tell what tape it is: type, write protect, chip
+                self._gather = True     # now the drive can tell what tape it is: type, write protect, chip (`refresh()` asks)
                 self._tape.loaded()
             case TD_State.WRITE | TD_State.READ:
                 self._tape.moved()
@@ -268,7 +272,13 @@ class TapeDrive:
     # A hung drive can not hang the caller: after ASK_TIMEOUT the call is given up (its thread ends when the drive answers).
 
     def _ask(self, question, report: bool = True):
-        """The answer of `question(path)`, None if it failed or took too long (and, with `report`, the reason in `error`)."""
+        """
+        The answer of `question(path)`, None if it failed or took too long (and, with `report`, the reason in `error`).
+        Not while an order waits or runs on the drive: the `st` driver allows one open at a time, a question between two `dd`
+        of a job would make the next one fail with EBUSY. What is known stays; `refresh()` asks again when the drive is idle.
+        """
+        if Job.Occupied(self.id):
+            return None
         call: CallCommand = Job.Run(CallCommand(question, self.path), int(self.ASK_TIMEOUT * 1000))     # type: ignore
         if call.exitCode == 0:
             return call.result
@@ -280,16 +290,17 @@ class TapeDrive:
         """Vendor, model and serial. The drive works without them."""
         self.vendor = self.sysfsRead(self.path, "vendor") or self.vendor
         self.model = self.sysfsRead(self.path, "model") or self.model
-        self.serial = self._ask(TD_Ioctl.serial) or ""
-        self.reservation = self._ask(TD_Ioctl.reservation, report=False) or {}
+        self.serial = self._ask(TD_Ioctl.serial) or self.serial
+        self.reservation = self._ask(TD_Ioctl.reservation, report=False) or self.reservation
 
     def refreshTape(self) -> None:
         """
         What tape is in the drive (MTIOCGET). `UNKNOWN` if the drive does not tell (it is busy, or it is no real
         drive), `NO_TAPE` if the driver says so. An unknown density is a tape of an unknown LTO version.
         """
-        if self._tape.override:
+        if self._tape.override or Job.Occupied(self.id):
             return
+        self._gather = False
         status: dict | None = self._ask(TD_Ioctl.status)
         if status is None:              # keep what is known
             if self._tape.state is E_Tape.NO_TAPE:
@@ -312,7 +323,7 @@ class TapeDrive:
 
     def _reservation(self, operation) -> bool:
         done: bool = self._ask(lambda path: operation(path) or True) is True
-        self.reservation = self._ask(TD_Ioctl.reservation, report=False) or {}
+        self.reservation = self._ask(TD_Ioctl.reservation, report=False) or self.reservation
         return done
 
     def requireTape(self) -> None:

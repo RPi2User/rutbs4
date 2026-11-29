@@ -167,6 +167,7 @@ class Job():
     |--------------------|----------------------------------------------------------|
     | `Job.Add()`        | Adds a Command, returns the Entry id (`urgent=True`: starts it now) |
     | `Job.Run()`        | Urgent Command, blocks, returns the finished Command     |
+    | `Job.Occupied()`   | True if an Entry of a drive is waiting or running               |
     | `Job.Failed()`     | True if an Entry of a runlist failed (closing steps excluded) |
     | `Job.Get()`        | Returns the Entry of an id, raises LookupError           |
     | `Job.Registry()`   | Returns all Entries as dict                              |
@@ -236,6 +237,12 @@ class Job():
         while Job.Get(_id).state not in Job.FINISHED:
             time.sleep(0.002)
         return cmd
+
+    @staticmethod
+    def Occupied(tape: str) -> bool:
+        "True if an Entry of this drive is waiting or running. Whoever asks the drive then, makes the next `dd` fail with EBUSY (one open at a time)."
+        with Job.lock:
+            return any(e.tape == tape and e.state not in Job.FINISHED for e in Job.queue)
 
     @staticmethod
     def Failed(runlist: str) -> bool:
