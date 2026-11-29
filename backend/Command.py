@@ -61,7 +61,7 @@ class Command:
     **Progress** (`Command.progress()`, 0 to 1, `-1` if nothing tells)
     | Var              | Type         | Description                                                            |
     |------------------|--------------|------------------------------------------------------------------------|
-    | `self.filesize`  | `int`        | Bytes the command has to read: progress = bytes read (`rchar`) / filesize |
+    | `self.filesize`  | `int`        | Bytes the command has to read: progress = bytes read (`rchar`, the most of any program of a pipe) / filesize |
     | `self.expected_ms` | `int`      | For work with no bytes to count (rewind, eject, load): progress = time / expected, never 1 before it is done |
     | `self.elapsed_ms()` | `int`     | Time since the start, 0 if it was not started                          |
 
@@ -234,10 +234,8 @@ class Command:
             return 1.0 if self.exitCode == 0 else -1.0
         if not self.didRun:
             return 0.0
-        if self.filesize > 0:
-            for line in self.io:
-                if line.startswith("rchar:"):
-                    return min(int(line.split(":")[1]) / self.filesize, 0.99)
+        if self.filesize > 0 and self.rchar >= 0:
+            return min(self.rchar / self.filesize, 0.99)
         if self.expected_ms > 0:
             return min(self.elapsed_ms() / self.expected_ms, 0.99)
         return -1.0
@@ -297,6 +295,7 @@ class Command:
         self.permError: bool = False
         self.io: List[str] = []
         self.io_path: str = ""
+        self.rchar: int = -1        # bytes read so far, the most of the process and of the programs of its pipe, -1 unknown
 
         self.exitCode: int = -1
         self.stdout: List[str] = []
@@ -307,11 +306,34 @@ class Command:
             try:
                 with open(self.io_path, "r") as f:
                     self.io = [line.rstrip('\n') for line in f.readlines()]
+                self.rchar = max([self._rchar(self.io)] + [self._childRchar(child) for child in self._children()])
             except PermissionError:
                 self.status_msg.append("[INFO] Insufficient Permissions: Can't read file " + self.io_path)
                 self.permError = True
             except (FileNotFoundError, ProcessLookupError):
                 pass    # ended meanwhile, or killed while another program of its pipe is still there
+
+    @staticmethod
+    def _rchar(io: List[str]) -> int:
+        for line in io:
+            if line.startswith("rchar:"):
+                return int(line.split(":")[1])
+        return -1
+
+    def _children(self) -> List[int]:
+        "The programs of a pipe are children of the shell that was started. A single program has none."
+        try:
+            with open("/proc/" + str(self.pid) + "/task/" + str(self.pid) + "/children") as f:
+                return [int(pid) for pid in f.read().split()]
+        except (OSError, ValueError):
+            return []
+
+    def _childRchar(self, pid: int) -> int:
+        try:
+            with open("/proc/" + str(pid) + "/io") as f:
+                return self._rchar([line.rstrip('\n') for line in f.readlines()])
+        except OSError:
+            return -1       # ended meanwhile, or not ours to read
 
     def _write_stdin(self, data: bytes) -> None:
         try:

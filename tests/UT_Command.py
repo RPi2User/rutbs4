@@ -661,6 +661,14 @@ class UT_Command(unittest.TestCase):
         self.assertEqual(bad.progress(), -1.0)                                 # it did not end well
         print("BA_PROGRESS")
 
+    def test_BB_progress_pipe(self) -> None:
+        """The programs of a pipe are counted: the shell itself reads nothing"""
+        p: Command = Command("dd if=/dev/zero bs=1M count=100000 status=none | dd of=/dev/null bs=1M status=none", filesize=100000 * 1048576)
+        Job.Add(p); Job.Refresh(); sleep(0.5); Job.Refresh()
+        self.assertTrue(0.0 < p.progress() < 0.99, p.progress())
+        p.kill()
+        print("BB_PROGRESS_PIPE")
+
 
 if __name__ == '__main__':
     unittest.main()
