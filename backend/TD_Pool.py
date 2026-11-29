@@ -115,6 +115,7 @@ class TD_Pool:
             drive: TapeDrive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"])
             drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
             drive.model = drive.model or info["model"]
+            drive.reserve()         # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
             self.drives.append(drive)
 
         if not self.drives and not self.messages:

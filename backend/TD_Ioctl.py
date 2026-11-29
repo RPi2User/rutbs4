@@ -17,6 +17,10 @@ asked at once, they do not move the tape and never wait for long, see `TapeDrive
 | `serial(device)`                  | INQUIRY, VPD page 0x80                                               |
 | `readAttributes(device)`          | The cartridge memory, the raw answer                                 |
 | `writeAttributes(device, values)` | The cartridge memory: name, version, label                           |
+| `key()`                           | Our reservation key: the first 8 bytes of `/etc/machine-id` (`tbkd` if there is none) |
+| `reserve(device)`                 | Registers `key()` and reserves the drive exclusively (PERSISTENT RESERVE OUT) |
+| `release(device)`                 | Releases the reservation and removes the registration, only with our key |
+| `reservation(device)`             | PERSISTENT RESERVE IN: `{"keys": [...], "holder": "", "mine": bool}` |
 
 Every function raises `TD_Error` (an `OSError`) if the driver refuses. Its `exitCode` is what a step says to `TapeDrive`:
 
@@ -26,6 +30,7 @@ Every function raises `TD_Error` (an `OSError`) if the driver refuses. Its `exit
 | `BUSY` 11       | somebody else has the device open, e.g. a running dd (EBUSY)  |
 | `NOT_READY` 12  | the drive loads or unloads a tape right now                   |
 | `UNLOADED` 13   | a cartridge is in the drive, but unloaded (after an eject, until it is taken out) |
+| `RESERVED` 14   | somebody else holds the reservation of the drive (SCSI status 0x18)  |
 | 1               | everything else                                               |
 
 What a drive says is a help, never the truth: `TapeDrive` keeps the state in software. Where a drive says nothing useful
@@ -69,9 +74,10 @@ class SG_Header(ctypes.Structure):
 class SCSI_Refused(OSError):
     "A SCSI command that the drive, the HBA or the kernel refused; `sense` is what the drive said, if anything."
 
-    def __init__(self, message: str, sense: bytes = b"") -> None:
+    def __init__(self, message: str, sense: bytes = b"", status: int = 0) -> None:
         super().__init__(errno.EIO, message)
         self.sense: bytes = sense
+        self.status: int = status       # SCSI status, 0x18 is a reservation conflict
 
 
 class TD_Error(OSError):
@@ -100,6 +106,7 @@ class TD_Ioctl:
     BUSY: int = 11
     NOT_READY: int = 12
     UNLOADED: int = 13
+    RESERVED: int = 14
 
     # SG_IO, linux/sg.h
     SG_Header = SG_Header
@@ -112,6 +119,16 @@ class TD_Ioctl:
     WRITE_ATTRIBUTE: int = 0x8D
     ATTRIBUTE_BUFFER: int = 8192
     ATTRIBUTES: list = [(0x0801, 1, 32), (0x0802, 1, 8), (0x0803, 2, 160)]      # id, format (1 ASCII, 2 text), length
+
+    # PERSISTENT RESERVE IN / OUT (SPC). Exclusive access: nobody on another path or host can use the drive, only the holder. The
+    # reservation belongs to the path (initiator port), not to the program: a process of this host on the same path is not stopped.
+    PR_IN: int = 0x5E
+    PR_OUT: int = 0x5F
+    PR_READ_KEYS, PR_READ_RESERVATION = 0, 1
+    PR_RESERVE, PR_RELEASE, PR_REGISTER_IGNORE = 1, 2, 6      # register and ignore an existing key: also after a restart
+    PR_EXCLUSIVE: int = 3
+    RESERVATION_CONFLICT: int = 0x18
+    MACHINE_ID: str = "/etc/machine-id"
 
 # --- THE STEPS -----------------------------------------------------------------------------------
 
@@ -197,10 +214,54 @@ class TD_Ioctl:
         return struct.pack(">I", len(body)) + body
 
     @staticmethod
+    def key() -> bytes:
+        "The key that registers us: the first 8 bytes of the machine id, so every host has its own. `tbkd` where there is none."
+        try:
+            with open(TD_Ioctl.MACHINE_ID) as f:
+                return bytes.fromhex(f.read().strip()[:16].ljust(16, "0"))
+        except (OSError, ValueError):
+            return b"tbkd".ljust(8, b"\0")
+
+    @staticmethod
+    def reserve(device: str) -> None:
+        """The drive is ours alone. Register the key (also if it is registered already), then reserve; TD_Error `RESERVED` if somebody else holds it."""
+        def work() -> None:
+            TD_Ioctl._reserveOut(device, TD_Ioctl.PR_REGISTER_IGNORE, 0, b"\0" * 8, TD_Ioctl.key())
+            TD_Ioctl._reserveOut(device, TD_Ioctl.PR_RESERVE, TD_Ioctl.PR_EXCLUSIVE, TD_Ioctl.key(), b"\0" * 8)
+        TD_Ioctl._guarded("reserve", device, work)
+
+    @staticmethod
+    def release(device: str) -> None:
+        "Gives the drive back: release, then remove the registration. A reservation of somebody else is not touched (`RESERVED`)."
+        def work() -> None:
+            TD_Ioctl._reserveOut(device, TD_Ioctl.PR_RELEASE, TD_Ioctl.PR_EXCLUSIVE, TD_Ioctl.key(), b"\0" * 8)
+            TD_Ioctl._reserveOut(device, TD_Ioctl.PR_REGISTER_IGNORE, 0, b"\0" * 8, b"\0" * 8)       # registers key 0: removes ours
+        TD_Ioctl._guarded("release", device, work)
+
+    @staticmethod
+    def reservation(device: str) -> dict:
+        "Who is registered and who holds the drive (hex keys). `mine` is True if it is us."
+        def ask() -> dict:
+            def read(action: int) -> bytes:
+                return TD_Ioctl._scsi(device, struct.pack(">BBxxxxxHx", TD_Ioctl.PR_IN, action, 512), 512, timeoutMs=2000)
+            keys: bytes = read(TD_Ioctl.PR_READ_KEYS)
+            held: bytes = read(TD_Ioctl.PR_READ_RESERVATION)
+            count: int = min(int.from_bytes(keys[4:8], "big"), len(keys) - 8) // 8
+            holder: str = held[8:16].hex() if int.from_bytes(held[4:8], "big") >= 16 else ""
+            return {"keys": [keys[8 + 8 * n:16 + 8 * n].hex() for n in range(count)], "holder": holder,
+                    "mine": holder != "" and holder == TD_Ioctl.key().hex()}
+        return TD_Ioctl._guarded("reservation", device, ask)
+
+    @staticmethod
     def exitCode(number: int) -> int:
         return {errno.ENOMEDIUM: TD_Ioctl.NO_MEDIUM, errno.EBUSY: TD_Ioctl.BUSY}.get(number, 1)
 
 # --- PRIVATE FUNCTIONS ---------------------------------------------------------------------------
+
+    @staticmethod
+    def _reserveOut(device: str, action: int, kind: int, key: bytes, newKey: bytes) -> None:
+        "PERSISTENT RESERVE OUT: the parameter list is 24 bytes, the key of the caller (RK), then the key to register (SARK)."
+        TD_Ioctl._scsi(device, struct.pack(">BBBxxIx", TD_Ioctl.PR_OUT, action, kind, 24), data=key + newKey + b"\0" * 8)
 
     @staticmethod
     def _guarded(operation: str, device: str, work):
@@ -209,6 +270,8 @@ class TD_Ioctl:
             return work()
         except OSError as e:
             code: int = TD_Ioctl.exitCode(e.errno or 0)
+            if isinstance(e, SCSI_Refused) and e.status == TD_Ioctl.RESERVATION_CONFLICT:
+                code = TD_Ioctl.RESERVED
             if operation == "rewind" and e.errno == errno.EIO:
                 code = TD_Ioctl._whyNotReady(device) or code
             raise TD_Error(code, operation + " " + device + ": " + errno.errorcode.get(e.errno or 0, "") + " " + str(e.strerror or e)) from e
@@ -287,6 +350,6 @@ class TD_Ioctl:
         if header.status or header.host_status or header.driver_status & 0x0F:
             raise SCSI_Refused("SCSI command 0x%02x refused: status 0x%02x, host 0x%02x, driver 0x%02x, sense %s" %
                                (cdb[0], header.status, header.host_status, header.driver_status, sense.raw[:header.sb_len_wr].hex()),
-                               sense.raw[:header.sb_len_wr])
+                               sense.raw[:header.sb_len_wr], header.status)
         return buffer.raw[:size - header.resid] if size else b""
 

@@ -54,6 +54,9 @@ class FakeTapeDrive(TapeDrive):
     def refreshTape(self) -> None:
         pass
 
+    def _reservation(self, operation) -> bool:
+        return True
+
     def _ioctl(self, operation: str) -> Command:
         template: Command | None = {"rewind": self.rewindCommand, "eject": self.ejectCommand}.get(operation)
         if template is None:

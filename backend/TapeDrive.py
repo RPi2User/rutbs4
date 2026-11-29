@@ -25,6 +25,7 @@ class TD_State(Enum):
     BUSY = -3       # the last rewind / eject found the device opened by somebody else
     NOT_READY = -4  # the last rewind found the drive loading or unloading a tape
     UNLOADED = -5   # the last rewind found a cartridge in the drive that is not loaded
+    RESERVED = -6   # the last order was refused: somebody else holds the reservation of the drive
 
 class TapeDrive:
 
@@ -85,7 +86,8 @@ class TapeDrive:
                                     # block size of the files, is known. The drive hands out each block as it was written: a buffer
                                     # smaller than the block fails, bigger than the limit of the HBA fails (aic79xx: 4M works, 8M is EBUSY)
     FAILURES: dict = {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY,
-                      TD_Ioctl.NOT_READY: TD_State.NOT_READY, TD_Ioctl.UNLOADED: TD_State.UNLOADED}    # exit code of a rewind, eject or load
+                      TD_Ioctl.NOT_READY: TD_State.NOT_READY, TD_Ioctl.UNLOADED: TD_State.UNLOADED,
+                      TD_Ioctl.RESERVED: TD_State.RESERVED}    # exit code of a rewind, eject or load
 
     @staticmethod
     def sysfsRead(path: str, attribute: str, root: str = SYSFS) -> str:
@@ -109,6 +111,7 @@ class TapeDrive:
         self.serial: str = ""
         self.blocksize: str = blocksize
         self.error: str = ""                            # why the drive was not asked successfully, "" if it was
+        self.reservation: dict = {}                     # who holds the drive, see `refreshDrive()`, empty if it does not say
         self._tape: Tape = Tape()
         self.command: Command | None = None             # the last Command of the drive
         self.entries: List[Tuple[TD_State, str]] = []   # (step, Job entry id), in the order added
@@ -278,6 +281,7 @@ class TapeDrive:
         self.vendor = self.sysfsRead(self.path, "vendor") or self.vendor
         self.model = self.sysfsRead(self.path, "model") or self.model
         self.serial = self._ask(TD_Ioctl.serial) or ""
+        self.reservation = self._ask(TD_Ioctl.reservation, report=False) or {}
 
     def refreshTape(self) -> None:
         """
@@ -297,6 +301,19 @@ class TapeDrive:
         self._tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
         if self._tape.state in {E_Tape.ONLINE, E_Tape.WRITE_PROTECT}:
             self._tape.cartridgeMemory.read()       # a step of the queue: the tape is described when the drive gets to it
+
+    def reserve(self) -> bool:
+        "The drive is ours alone (`TD_Ioctl.reserve`): nobody on another path or host can use it until `release()`. False and `error` if it did not work."
+        return self._reservation(TD_Ioctl.reserve)
+
+    def release(self) -> bool:
+        "Gives the drive back, only the operator does that (REST). A reservation of somebody else stays."
+        return self._reservation(TD_Ioctl.release)
+
+    def _reservation(self, operation) -> bool:
+        done: bool = self._ask(lambda path: operation(path) or True) is True
+        self.reservation = self._ask(TD_Ioctl.reservation, report=False) or {}
+        return done
 
     def requireTape(self) -> None:
         """Before a job: is there a tape? ValueError if not, or if the drive is not ready. `UNKNOWN` is no reason to refuse."""
@@ -326,6 +343,7 @@ class TapeDrive:
             "state": self.state.name,
             "error": self.error,
             "blocksize": self.blocksize,
+            "reservation": self.reservation,
             "tape": self.tape._asdict(),
             "command" : None if self.command is None else self.command._asdict()
         }
