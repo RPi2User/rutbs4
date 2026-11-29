@@ -26,6 +26,10 @@ class Log:
 
         TBKD_LOG=TAPE=DEBUG,REST=WARNING
 
+    In a terminal (not a file, not the journal, not with `NO_COLOR` set) the level is coloured, and in the journal of a Job `TAPE` and
+    `CPU` have colours of their own and the way an Entry ended is green (COMPLETED), red (FAILED) or yellow (KILLED). A caller says what
+    to paint with `extra={"kind": "TAPE", "result": "COMPLETED"}`.
+
     With `TBKD_LOGD=http://127.0.0.1:5534/log` (or `remote` of `Log.setup`) every entry is also sent to the log service
     (`logd.py`). A thread does that, so a slow or missing service never stops the program; what it cannot send is dropped.
 
@@ -63,8 +67,11 @@ class Log:
 
     @staticmethod
     def setup(spec: Optional[str] = None, stream: Optional[TextIO] = None, journal: Optional[bool] = None,
-              remote: Optional[str] = None) -> None:
-        "`spec` defaults to `TBKD_LOG`, `stream` to stderr, `journal` to whether `JOURNAL_STREAM` is set, `remote` to `TBKD_LOGD`"
+              remote: Optional[str] = None, color: Optional[bool] = None) -> None:
+        """
+        `spec` defaults to `TBKD_LOG`, `stream` to stderr, `journal` to whether `JOURNAL_STREAM` is set, `remote` to `TBKD_LOGD`,
+        `color` to whether the stream is a terminal (and `NO_COLOR` is not set); the journal is never coloured
+        """
         levels = Log.parse(os.environ.get("TBKD_LOG", "") if spec is None else spec)
         url: str = os.environ.get("TBKD_LOGD", "") if remote is None else remote
         global _sender
@@ -75,7 +82,10 @@ class Log:
         for old in list(root.handlers):
             root.removeHandler(old)
         handler = logging.StreamHandler(stream or sys.stderr)
-        handler.setFormatter(_Formatter("JOURNAL_STREAM" in os.environ if journal is None else journal))
+        journal = "JOURNAL_STREAM" in os.environ if journal is None else journal
+        if color is None:
+            color = handler.stream.isatty() and "NO_COLOR" not in os.environ
+        handler.setFormatter(_Formatter(journal, color and not journal))
         root.addHandler(handler)
         if url:
             waiting: queue.SimpleQueue = queue.SimpleQueue()
@@ -112,18 +122,28 @@ class _Remote(logging.Handler):
 
 class _Formatter(logging.Formatter):
 
-    def __init__(self, journal: bool) -> None:
+    PAINT: Dict[str, str] = {"TAPE": "1;36", "CPU": "1;35", "SYS": "2", "COMPLETED": "1;32", "FAILED": "1;31", "KILLED": "1;33",
+                             "DEBUG": "2", "WARNING": "33", "ERROR": "1;31", "CRITICAL": "1;31"}
+
+    def __init__(self, journal: bool, color: bool = False) -> None:
         super().__init__()
         self.journal = journal
+        self.color = color
+
+    def paint(self, word: str, text: str) -> str:
+        "the first `word` in `text` with colour, the rest as it is"
+        return text.replace(word, "\033[" + self.PAINT[word] + "m" + word + "\033[0m", 1) if self.color and word in self.PAINT else text
 
     def format(self, record: logging.LogRecord) -> str:
         domain = record.name.rsplit(".", 1)[-1]
         text = record.getMessage()
         if record.exc_info:
             text += "\n" + self.formatException(record.exc_info)
+        text = self.paint(getattr(record, "kind", ""), text)
+        text = self.paint(getattr(record, "result", ""), text)
         if self.journal:
             prefix = f"<{Log.PRIORITY.get(record.levelno, 6)}>{domain:<5} "
         else:
             when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(record.created)) + f".{int(record.msecs):03d}"
-            prefix = f"{when} {record.levelname:<7} {domain:<5} "
+            prefix = f"{when} {self.paint(record.levelname, record.levelname.ljust(7))} {domain:<5} "
         return "\n".join(prefix + line for line in text.splitlines() or [""])

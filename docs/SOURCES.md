@@ -198,6 +198,8 @@ Notes:
 One logger per domain (`REST`, `TAPE`, `JOB`, `TOC`, `SCHED`), all to stderr. Under systemd a line is `<priority>DOMAIN message`
 (journald adds the time, `journalctl -p err` works), in a terminal it gets time and level in front. `TBKD_LOG=TAPE=DEBUG,REST=WARNING`
 sets the level per domain, the rest stays INFO. `Log.setup()` is called once from `main()`, the backend only calls `Log.get("TAPE")`.
+In a terminal (not a file, not the journal, not with `NO_COLOR`) the level is coloured; in the journal of a Job `TAPE` (cyan) and `CPU` (magenta) have
+colours of their own and the result of an Entry is green (COMPLETED), red (FAILED) or yellow (KILLED), the closing line `job COMPLETED` of the scripts as well.
 `TBKD_LOGD=http://127.0.0.1:5534/log` sends every entry to the log service as well (a thread does it, a missing service stops nothing).
 The service itself must not have it set.
 
@@ -473,7 +475,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | File | Covers | Needs |
 |------|--------|-------|
 | `UT_Version.py` | 16 bit version value | — |
-| `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening) | — |
+| `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal | — |
 | `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a message cannot fake a line | — |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
 | `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |

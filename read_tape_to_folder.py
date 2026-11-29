@@ -10,6 +10,7 @@ Example (real LTO drive, the first drive found):
 
 import argparse
 import getpass
+import logging
 import os
 import sys
 
@@ -73,6 +74,7 @@ def main() -> int:
     print(f"Restoring {len(job.files)} files to {args.target}")
     job.wait()
     print(job)
+    Log.get("JOB").log(logging.INFO if job.state == "COMPLETED" else logging.ERROR, "job %s", job.state, extra={"kind": "", "result": job.state})
     return 0 if job.state == "COMPLETED" else 1
 
 

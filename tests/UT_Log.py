@@ -96,5 +96,29 @@ class UT_Log(unittest.TestCase):
         self.assertTrue(self.out.getvalue().endswith("<6>TOC   lost\n"))
         print(".F_REMOTE")
 
+    def test_AG_color(self) -> None:
+        "in a terminal TAPE, CPU and the result of an Entry have colours; a file and the journal have none"
+        Log.setup("", self.out, journal=False, color=True)
+        Log.get("JOB").info("%s", "END   TAPE COMPLETED 1.0s WRITE f.bin", extra={"kind": "TAPE", "result": "COMPLETED"})
+        Log.get("JOB").error("%s", "END   CPU  FAILED 1.0s CKSUM_CALC COMPLETED.bin", extra={"kind": "CPU", "result": "FAILED"})
+        first, second = self.out.getvalue().splitlines()
+        self.assertIn("END   \033[1;36mTAPE\033[0m \033[1;32mCOMPLETED\033[0m 1.0s WRITE f.bin", first)    # cyan and green
+        self.assertIn("\033[1;31mERROR\033[0m", second)
+        self.assertIn("\033[1;35mCPU\033[0m  \033[1;31mFAILED\033[0m", second)                              # magenta and red
+        self.assertTrue(second.endswith("COMPLETED.bin"))                                                      # only the first word is painted
+
+        for journal, color in ((False, False), (True, True)):
+            self.out.truncate(0)
+            self.out.seek(0)
+            Log.setup("", self.out, journal=journal, color=color)
+            Log.get("JOB").error("%s", "END   TAPE FAILED", extra={"kind": "TAPE", "result": "FAILED"})
+            self.assertNotIn("\033", self.out.getvalue())
+        self.out.truncate(0)
+        self.out.seek(0)
+        Log.setup("", self.out, journal=False)                                  # a StringIO is no terminal
+        Log.get("JOB").error("x")
+        self.assertNotIn("\033", self.out.getvalue())
+        print(".G_COLOR")
+
 if __name__ == '__main__':
     unittest.main()

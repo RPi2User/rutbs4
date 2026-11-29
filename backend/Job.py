@@ -443,7 +443,7 @@ class Job():
                 level = logging.ERROR
         else:
             line += " " * 18
-        log.log(level, "%s", line + e.name)
+        log.log(level, "%s", line + e.name, extra={"kind": kind, "result": e.state.name if what == "END" else ""})
         if what == "END" and e.state in {EntryState.FAILED, EntryState.KILLED}:
             last: str = e.command.stderr[-1].strip() if e.command.stderr else ""
             log.log(level, "%s: exit code %s%s%s", e.name, e.command.exitCode, ", " if e.command.status_msg else "",
