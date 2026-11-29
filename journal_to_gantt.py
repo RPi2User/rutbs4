@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 """
-The journal of a write or restore (the START / END lines of `Job.logger`) as a Mermaid Gantt chart for the documentation.
+The journal of a write or restore (the `JOB  START` / `JOB  END` lines of `Log`) as a Mermaid Gantt chart for the documentation.
 
 The time starts at 00:00:00 with the first line, and the file names are replaced by numbers (in the order they appear), so
 the chart can be published. TAPE is what the drive did, CPU what ran next to it: where the bars overlap, it ran at the same time.
 
+    python3 write_folder_to_tape.py --dir ... 2> write.log
     python3 journal_to_gantt.py write.log --title "50 GiB, 2 threads" > chart.md
 
-The system commands (reading the cartridge memory) are left out.
+The lines are those of a terminal (`2026-11-29 14:02:31.482 INFO    JOB   START TAPE ...`) or of
+`journalctl -u <unit> -o short-iso-precise`. Other lines are ignored.
+
+The system commands (`SYS`, reading the cartridge memory) are left out.
 """
 import argparse
 import re
 import sys
+from datetime import datetime
 from typing import Dict, List, Tuple
 
-LINE = re.compile(r"^(\d\d):(\d\d):(\d\d)\.(\d{3}) (START|END)\s+(TAPE|CPU)\s+(.*)$")
+STAMP = re.compile(r"^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)(?:\.(\d+))?")
+LINE = re.compile(r"\bJOB\s+(START|END)\s+(TAPE|CPU)\s+(.*)$")
 END = re.compile(r"^(COMPLETED|FAILED|KILLED)\s+[\d.]+s (.*)$")
 PHASES = {"CKSUM_CALC": "checksum", "VALIDATING": "validate", "WRITE": "write", "READ": "read"}
 
@@ -22,29 +28,24 @@ PHASES = {"CKSUM_CALC": "checksum", "VALIDATING": "validate", "WRITE": "write", 
 def parse(lines: List[str]) -> List[Tuple[float, str, str, str, str]]:
     "(seconds since the first line, START or END, TAPE or CPU, name, how it ended)"
     out: List[Tuple[float, str, str, str, str]] = []
-    first: float | None = None
-    last: float = 0.0
-    day: float = 0.0
+    first: datetime | None = None
     for line in lines:
-        found = LINE.match(line.rstrip("\n"))
-        if not found:
+        found = LINE.search(line.rstrip("\n"))
+        stamp = STAMP.match(line)
+        if not found or not stamp:
             continue
-        h, m, s, ms, what, kind, rest = found.groups()
-        seconds: float = int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+        year, month, day, h, m, s, fraction = stamp.groups()
+        when: datetime = datetime(int(year), int(month), int(day), int(h), int(m), int(s), int(((fraction or "0") + "000000")[:6]))
         if first is None:
-            first = seconds
-        if seconds + day < last:
-            day += 86400            # past midnight
-        last = seconds + day
+            first = when
+        what, kind, rest = found.groups()
         result: str = ""
         if what == "END":
             ended = END.match(rest)
             if not ended:
                 continue
             result, rest = ended.groups()
-        if rest.startswith("TD_Ioctl.readAttributes"):
-            continue
-        out.append((last - first, what, kind, rest, result))
+        out.append(((when - first).total_seconds(), what, kind, rest, result))
     return out
 
 
@@ -84,7 +85,7 @@ def chart(events: List[Tuple[float, str, str, str, str]], title: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="The journal of a job as a Mermaid Gantt chart, time from 00:00:00, file names as numbers.")
-    parser.add_argument("log", help="The output of write_folder_to_tape.py or read_tape_to_folder.py")
+    parser.add_argument("log", help="The STDERR of write_folder_to_tape.py or read_tape_to_folder.py, or the output of journalctl -o short-iso-precise")
     parser.add_argument("--title", default="Concurrency", help="Title of the chart")
     args = parser.parse_args()
     with open(args.log) as f:

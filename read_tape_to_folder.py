@@ -13,6 +13,7 @@ import getpass
 import os
 import sys
 
+from backend.Log import Log
 from backend.Job import Job
 from backend.ReadJob import ReadJob
 from backend.TD_Pool import TD_Pool
@@ -31,7 +32,7 @@ def main() -> int:
     args = parse_args()
     Job.KillAtExit()
     Job.limit = args.threads
-    Job.logger = lambda line: print(line, flush=True)    # which Entry started and ended when: the concurrency can be read from it
+    Log.setup()      # which Entry started and ended when (domain JOB): the concurrency can be read from it
 
     pool = TD_Pool()
     drives = pool.drives

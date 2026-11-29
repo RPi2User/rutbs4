@@ -1,4 +1,6 @@
+import io
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -9,6 +11,7 @@ from time import sleep, time
 # Module imports
 from backend.Job import Job, JobState, Entry, EntryState
 from backend.Command import Command
+from backend.Log import Log
 
 
 class UT_Job(unittest.TestCase):
@@ -579,31 +582,48 @@ class UT_Job(unittest.TestCase):
 
 
     def test_AZ_journal(self) -> None:
-        """Start and end of every queued Entry, with the time: so the concurrency can be read afterwards. System commands are not written."""
-        lines: list = []
-        Job.logger = lines.append
+        """Start and end of every queued Entry in the domain JOB, so the concurrency can be read afterwards. System commands are DEBUG."""
+        out: io.StringIO = io.StringIO()
+        Log.setup("", out, journal=True)
         try:
-            Job.Run(Command("true"))                                            # urgent: not in the journal
+            Job.Run(Command("true"))                                            # urgent: DEBUG, not shown
             ok: str = Job.Add(Command("sleep 0.2"), name="sleeps")
-            bad: str = Job.Add(Command("false"), tape="drive", name="fails")
+            bad: str = Job.Add(Command("sh -c 'echo broken >&2; exit 3'"), tape="drive", name="fails")
             unnamed: str = Job.Add(Command("true"))
-            self.assertTrue(Job.Wait([ok, bad, unnamed], 10))
-            Job.logger = lambda line: 1 / 0                                      # a broken log must not stop a backup
-            self.assertTrue(Job.Wait([Job.Add(Command("true"))], 10))
+            slow: str = Job.Add(Command("sleep 5"), name="too slow", deadlineMs=200)
+            prep: str = Job.Add(Command("true"), prepare=lambda: 1 / 0, name="needs a file")
+            self.assertTrue(Job.Wait([ok, bad, unnamed, slow, prep], 10))
         finally:
-            Job.logger = None
+            lines: list = out.getvalue().splitlines()
+            Log.setup("", io.StringIO(), journal=True)
+        entries: list = [l for l in lines if re.match(r"^<\d>JOB   (START|END)", l)]
 
-        self.assertEqual(len(lines), 6, lines)
-        self.assertRegex(lines[0], r"^\d\d:\d\d:\d\d\.\d{3} START ")
-        self.assertEqual(len([l for l in lines if " START " in l]), 3)
-        sleeps: str = [l for l in lines if " END " in l and l.endswith("sleeps")][0]
+        self.assertEqual(len([l for l in entries if " START " in l]), 4)       # the one that fails in prepare never starts
+        sleeps: str = [l for l in entries if " END " in l and l.endswith("sleeps")][0]
+        self.assertTrue(sleeps.startswith("<6>"), sleeps)
         self.assertIn("COMPLETED", sleeps)
         self.assertRegex(sleeps, r" 0\.[2-9]s ")                                # how long it ran
         self.assertIn("CPU", sleeps)
-        failed: str = [l for l in lines if " END " in l and l.endswith("fails")][0]
-        self.assertTrue("FAILED" in failed and "TAPE" in failed, failed)
-        self.assertTrue(any(l.endswith("true") for l in lines))                  # no name: the command
+        failed: str = [l for l in entries if " END " in l and l.endswith("fails")][0]
+        self.assertTrue(failed.startswith("<3>") and "FAILED" in failed and "TAPE" in failed, failed)
+        self.assertIn("<3>JOB   fails: exit code 3, STDERR: broken", lines)      # why
+        killed: str = [l for l in entries if " END " in l and l.endswith("too slow")][0]
+        self.assertTrue(killed.startswith("<4>") and "KILLED" in killed, killed)
+        self.assertTrue(any(l.endswith("true") for l in entries))                # no name: the command
+        self.assertTrue(any(l.startswith("<3>JOB   needs a file: prepare failed, ZeroDivisionError") for l in lines), lines)
+        self.assertFalse(any("SYS" in l for l in lines))                         # the urgent command is not written
         print("AZ_JOURNAL")
+
+    def test_BA_urgent_is_debug(self) -> None:
+        "a system command is written with JOB=DEBUG"
+        out: io.StringIO = io.StringIO()
+        Log.setup("JOB=DEBUG", out, journal=True)
+        try:
+            Job.Run(Command("true"))
+        finally:
+            Log.setup("", io.StringIO(), journal=True)
+        self.assertEqual([l[:19] for l in out.getvalue().splitlines() if "SYS" in l], ["<7>JOB   START SYS ", "<7>JOB   END   SYS "])
+        print("BA_URGENT_DEBUG")
 
 if __name__ == '__main__':
     print("UT_Job:")

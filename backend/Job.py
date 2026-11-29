@@ -1,7 +1,7 @@
 import atexit
-from datetime import datetime
 from enum import Enum
 import json
+import logging
 import os
 import signal
 import sys
@@ -12,6 +12,9 @@ import uuid
 from typing import Callable, Dict, List, Optional
 
 from backend.Command import Command
+from backend.Log import Log
+
+log = Log.get("JOB")
 
 class EntryState(Enum):
     KILLED = -2     # deadline exceeded, the process was killed (or given up)
@@ -199,7 +202,6 @@ class Job():
     limit: int = DEFAULT_THREADLIMIT            # max. parallel CPU/Disk Entries
     lock: threading.RLock = threading.RLock()   # Add() and the scheduler thread share the queue
     scheduler: Optional["JobScheduler"] = None
-    logger: Optional[Callable[[str], None]] = None   # gets one line when a queued Entry starts and when it ends, see `Job.journal`
 
 # --- PUBLIC FUNCTIONS ----------------------------------------------------------------------------
 
@@ -218,6 +220,7 @@ class Job():
                 Job.urgent.append(_u)
                 Job._register(_u)
                 Job._trimUrgent()
+                Job.journal(_u, "START")
                 return _u.id
 
             for parent in ([dependsOn] if dependsOn else []) + list(waitFor or []):
@@ -226,11 +229,12 @@ class Job():
             _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive, name=name)
             Job.queue.append(_e)
             Job._register(_e)
+            log.debug("queued %s: %s, drive %s, runlist %s, after %s", _e.id, _e.name, tape or "-", runlist or "-", ", ".join(_e.parents) or "-")
             Job._updateState(_e)        # parent might already be COMPLETED
             if _e.runlist in Job.aborted and not _e.always:
                 _e.state = EntryState.FAILED
             if Job.state is JobState.EMPTY:
-                Job.state = JobState.IDLE
+                Job._setState(JobState.IDLE)
             return _e.id
 
     @staticmethod
@@ -294,9 +298,13 @@ class Job():
         with Job.lock:
             mine = lambda e: not drive or e.drive == drive
             if killRunning:
+                killed: int = 0
                 for entry in Job.queue + Job.urgent:
                     if mine(entry) and entry.state is EntryState.RUNNING:
                         entry.command.kill()
+                        killed += 1
+                if killed:
+                    log.warning("flush: %d running Entries killed%s", killed, " of drive " + drive if drive else "")
                 Job.queue[:] = [e for e in Job.queue if not mine(e)]
                 Job.urgent[:] = [e for e in Job.urgent if not mine(e)]
             else:
@@ -380,7 +388,10 @@ class Job():
 
     @staticmethod
     def _updateAborted() -> None:
-        Job.aborted = {e.runlist for e in Job.queue if e.runlist and e.state in {EntryState.FAILED, EntryState.KILLED}}
+        aborted: set = {e.runlist for e in Job.queue if e.runlist and e.state in {EntryState.FAILED, EntryState.KILLED}}
+        for runlist in sorted(aborted - Job.aborted):
+            log.warning("runlist %s is aborted, what is left of it does not run (the closing steps do)", runlist)
+        Job.aborted = aborted
 
     @staticmethod
     def _updateStates() -> None:
@@ -416,22 +427,27 @@ class Job():
     @staticmethod
     def journal(e: Entry, what: str) -> None:
         """
-        One line for `Job.logger` when a queued Entry starts and ends: the time (to the millisecond), `START` or `END`,
-        `TAPE` or `CPU` (a drive, or CPU and disk work), how it ended and how long it ran, and its name. Read side by side the
-        lines show what ran at the same time. Urgent system commands are not written, they would only be noise.
+        One line for the domain JOB when an Entry starts and ends: `START` or `END`, `TAPE` or `CPU` (a drive, or CPU and disk
+        work; `SYS` for an urgent system command), how it ended and how long it ran, and its name. The time comes from `Log`. Read
+        side by side the lines show what ran at the same time. Urgent system commands are DEBUG, they would only be noise.
+        A failed Entry gets a second line with its exit code and the last line it wrote to STDERR.
         """
-        if Job.logger is None or e.urgent:
-            return
-        now: datetime = datetime.now()
-        line: str = (now.strftime("%H:%M:%S.") + "%03d" % (now.microsecond // 1000) + " " + what.ljust(5) + " " + ("TAPE" if e.tape else "CPU ").ljust(4) + " ")
+        kind: str = "SYS" if e.urgent else "TAPE" if e.tape else "CPU"
+        level: int = logging.DEBUG if e.urgent else logging.INFO
+        line: str = what.ljust(5) + " " + kind.ljust(4) + " "
         if what == "END":
-            line += (e.state.name.ljust(9) + ("%.1fs" % (e.command.elapsed_ms() / 1000)).rjust(8) + " ")
+            line += e.state.name.ljust(9) + ("%.1fs" % (e.command.elapsed_ms() / 1000)).rjust(8) + " "
+            if not e.urgent and e.state is EntryState.KILLED:
+                level = logging.WARNING
+            elif not e.urgent and e.state is EntryState.FAILED:
+                level = logging.ERROR
         else:
             line += " " * 18
-        try:
-            Job.logger(line + e.name)
-        except Exception:       # a broken log must not stop a backup
-            pass
+        log.log(level, "%s", line + e.name)
+        if what == "END" and e.state in {EntryState.FAILED, EntryState.KILLED}:
+            last: str = e.command.stderr[-1].strip() if e.command.stderr else ""
+            log.log(level, "%s: exit code %s%s%s", e.name, e.command.exitCode, ", " if e.command.status_msg else "",
+                    "; ".join(e.command.status_msg) + (", STDERR: " + last if last else ""))
 
     @staticmethod
     def _trimUrgent() -> None:
@@ -479,6 +495,7 @@ class Job():
                 except Exception as ex:     # whatever the Command needed could not be made: it must not run
                     e.error = type(ex).__name__ + ": " + str(ex)
                     e.state = EntryState.FAILED
+                    log.error("%s: prepare failed, %s", e.name, e.error)
                     continue
 
             try:
@@ -486,6 +503,7 @@ class Job():
             except Exception as ex:         # no process (out of memory, no file descriptor left): this Entry fails, the scheduler goes on
                 e.error = type(ex).__name__ + ": " + str(ex)
                 e.state = EntryState.FAILED
+                log.error("%s: the process did not start, %s", e.name, e.error)
                 continue
             e.state = EntryState.RUNNING
             if e.deadlineMs > 0:
@@ -542,11 +560,17 @@ class Job():
     @staticmethod
     def _updateJobState() -> None:
         if len(Job.queue) == 0:
-            Job.state = JobState.EMPTY
+            Job._setState(JobState.EMPTY)
         elif any(e.state is EntryState.RUNNING for e in Job.queue):
-            Job.state = JobState.WORKING
+            Job._setState(JobState.WORKING)
         else:
-            Job.state = JobState.IDLE
+            Job._setState(JobState.IDLE)
+
+    @staticmethod
+    def _setState(new: JobState) -> None:
+        if new is not Job.state:
+            log.info("job %s -> %s", Job.state.name, new.name)
+            Job.state = new
 
 class JobScheduler(threading.Thread):
 
@@ -571,6 +595,6 @@ class JobScheduler(threading.Thread):
             except Exception:
                 error: str = traceback.format_exc()
                 if error != self.error:
-                    print("[ERROR] Job.Refresh() failed, the scheduler goes on:\n" + error, file=sys.stderr, flush=True)
+                    log.error("Job.Refresh() failed, the scheduler goes on:\n%s", error)
                 self.error = error
             time.sleep(self.delay / 1000)

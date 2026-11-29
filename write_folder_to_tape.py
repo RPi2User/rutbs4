@@ -18,6 +18,7 @@ import time
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
 from backend.Fingerprint import Fingerprint
+from backend.Log import Log
 from backend.Job import EntryState, Job
 from backend.TD_Pool import TD_Pool
 from backend.WriteJob import WriteJob
@@ -66,7 +67,7 @@ def main() -> int:
     unencrypted = args.encryption == "none"
     passphrase = "" if unencrypted else os.environ.get("TBKD_PASSPHRASE") or getpass.getpass("Passphrase for this tape: ")
     Job.limit = args.threads
-    Job.logger = lambda line: print(line, flush=True)    # which Entry started and ended when: the concurrency can be read from it
+    Log.setup()      # which Entry started and ended when (domain JOB): the concurrency can be read from it
 
     pool = TD_Pool()
     drives = pool.drives
