@@ -85,8 +85,9 @@
   - **Seen 2026-11-29 (LTO-8, 227 files, 4 threads): the drive idles for the whole checksum phase** (43 min and 86 of 914 entries
     later nothing is on the tape yet). The tape should start as soon as the checksum of the **first** file is done.
   - **Order: the largest file first, then the next smaller one down to the smallest** (ties by relative path, so it is still fixed when the
-    job is created and does not depend on timing). Replaces "sorted by relative path" (DESIGN.md). The big checksum starts first, the
-    many small ones run while the drive writes the big ones, so the checksum threads stay ahead of the drive.
+    job is created and does not depend on timing). Replaces "sorted by relative path" (DESIGN.md). Why: the biggest file keeps the
+    tape busy for the longest time, and meanwhile checksum and encryption prepare the smaller ones, which take less time each.
+    With a random order a small file can be followed by a file that is not ready yet: the drive stops and has to reposition.
   - Needs: the leading TOC without checksums (see above), and the `waitFor` of the first TOC on all checksums goes away; each write
     waits for the checksum of its own file only. The trailing TOC still waits for all of them.
   - Every byte is read **at least twice**: (1) always, to make the checksum; (2) to write it, or to encrypt and write it.
