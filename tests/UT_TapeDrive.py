@@ -64,6 +64,9 @@ class UT_TapeDrive(unittest.TestCase):
         self.assertEqual(commands[2], "dd if='/in/some file' of='/dev/nst0' iflag=fullblock conv=nocreat status=none bs=384K")
         self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=64K")                 # no fullblock, see TapeDrive; the TOC block is the default
         self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=64K count=4096")
+        td.Read("/out/x", 11, checksum="openssl sha256 -r")
+        self.assertEqual(Job.Get(td.entries[-1][1]).command.cmd,           # file and checksum in one pipe
+                         "bash -o pipefail -c " + Command.quote("dd if='/dev/nst0' status=none bs=64K | tee '/out/x' | openssl sha256 -r"))
         self.assertTrue(all(Job.Get(e).tape == td.id for _, e in td.entries))      # one at a time per drive
         self.assertEqual([Job.Get(e).command.expected_ms for _, e in td.entries[:2]], [90_000, 20_000])     # rewind, eject: a time for the progress
         self.assertEqual([Job.Get(e).deadlineMs for _, e in td.entries[:2]], [600_000, 600_000])             # a hung drive is given up

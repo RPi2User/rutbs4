@@ -19,7 +19,7 @@ class ReadJob:
     the passphrase after seeing which tape is loaded:
 
         open():   rewind -> read the first TOC -> rewind
-        queue():  rewind -> read the first TOC -> per file: read, decrypt, checksum -> read the last TOC -> rewind
+        queue():  rewind -> read the first TOC -> per file: read, decrypt, checksum in one pipe -> read the last TOC -> compare -> rewind
 
         >>> job = ReadJob(td, "/data/restore", "/stornvme", tocDir="/data/tocs")
         >>> job.open()                       # the clear text header: which tape is this?
@@ -185,7 +185,7 @@ class ReadJob:
         d.Read("/dev/null", runlist=r, count=self.TOC_BLOCKS)      # the first TOC is known already, read past it
         decrypted: List[str] = []
         for f in self.files:
-            decrypted.append(f.Read(d, f.path.path, runlist=r, blocksize=blocksize))    # decrypted on the way, "" for an empty plain file
+            decrypted.append(f.Read(d, f.path.path, runlist=r, blocksize=blocksize, checksum=True))   # decrypted and summed on the way, "" for an empty plain file
         step = d.Read(runlist=r, count=self.TOC_BLOCKS)
         self._lastRead: str = step
         self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id)

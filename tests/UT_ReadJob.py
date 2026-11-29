@@ -295,6 +295,8 @@ class UT_ReadJob(unittest.TestCase):
                 with open(f.path.path, "rb") as a, open(os.path.join(tmp, "out", f.path.relPath), "rb") as b:
                     self.assertEqual(a.read(), b.read(), f.path.relPath)
             self.assertEqual(td.reads, ["0", "0", "1", "2", "3", "4", "5"])     # nothing skipped, nothing behind the last TOC
+            for f in job.files:     # the checksum was made while the tape was read, the compare reads nothing
+                self.assertEqual([Job.Get(e).command.cmd for p, e in f.entries if p is FileState.VALIDATING], ["true"], f.path.relPath)
             self.assertEqual(len([n for n in os.listdir(job.tocDir) if n.endswith(".plain.json")]), 2)
         print("DA_WHOLE_WAY")
 

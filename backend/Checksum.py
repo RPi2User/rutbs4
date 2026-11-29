@@ -59,7 +59,22 @@ class Checksum:
 
         self.state = ChecksumState.CREATE
         # A new Command every time: the Job queue keeps finished Commands and refuses a second Add() of the same object
-        self.cmd = Command("openssl " + self.type.name.lower() + " -r " + Command.quote(self.file_path))
+        self.cmd = Command(self.program(self.type) + " " + Command.quote(self.file_path))
+
+    @staticmethod
+    def program(type: ChecksumType) -> str:
+        "The program that makes the checksum of a file or, without a file, of its standard input: `openssl sha256 -r`"
+        return "openssl " + type.name.lower() + " -r"
+
+    def inStream(self, cmd: Command) -> None:
+        """
+        The checksum is made by `cmd`, which has the bytes of the file in its standard input (the tape is read into the file and the
+        checksum in one pipe). The target comes later (`validation_target`), the compare is the `_status()` after `cmd` has ended.
+        """
+        if self.state not in {ChecksumState.IDLE, ChecksumState.MISMATCH} or self.type is ChecksumType.NONE:
+            return
+        self.cmd = cmd
+        self.state = ChecksumState.VALIDATE
 
     def validate(self, target: str) -> None:
         if self.state not in {ChecksumState.IDLE, ChecksumState.MISMATCH}:
@@ -100,7 +115,8 @@ class Checksum:
             case ChecksumState.CREATE:
                 self._fin_create()
             case ChecksumState.VALIDATE:
-                self._fin_validate()
+                if self.validation_target:      # a restore knows it only from the last TOC, the stream may be done before
+                    self._fin_validate()
 
     def _fin_create(self) -> None:
         self.value = self.cmd.stdout[0].split()[0]

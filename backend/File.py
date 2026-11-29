@@ -139,6 +139,7 @@ class File:
         self._cksum: Checksum = Checksum(self.path.path)
         self._encryption: Encryption = Encryption(Key())
         self.where: str = self.path.path
+        self._streamed: bool = False                       # the checksum is made by Read(), not by a command of its own
 
         self.readSize()
 
@@ -210,6 +211,10 @@ class File:
         self._accept()
         if self.cksum.type is ChecksumType.NONE:
             return dependsOn
+        if self._streamed and targetLater:      # Read() has made the checksum, what is left is to compare it
+            self._streamed = False
+            return self._queue(FileState.VALIDATING, Command("true"), runlist, dependsOn, drive, waitFor)
+
         if self.cksum.state not in {ChecksumState.IDLE, ChecksumState.MISMATCH}:
             raise RuntimeError("[ERROR] A checksum is still pending")
 
@@ -239,14 +244,25 @@ class File:
         return self._record(FileState.WRITE, tapeDrive.Write(self.path.path, self.size, through=self.encryption_scheme,
                                                              runlist=runlist, dependsOn=dependsOn, name=self._name(FileState.WRITE)))
 
-    def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "") -> str:
-        """The next tape file into `target`, decrypted on the way if it has a key: `dd if=/dev/nstX | openssl ... -d > target`."""
+    def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "",
+             checksum: bool = False) -> str:
+        """
+        The next tape file into `target`, decrypted on the way if it has a key: `dd if=/dev/nstX | openssl ... -d > target`.
+        With `checksum` the checksum is made in the same pipe (`... | tee target | openssl sha256 -r`) and `Validate(targetLater=True)`
+        only compares it, the file is not read a second time. That does not check what the disk made of the bytes.
+        """
         self._accept()
         self.where = target
         if not self.onTape:
             return dependsOn            # it exists already, and it is empty
-        return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn,
-                                                           blocksize=blocksize, through=self.encryption_scheme, name=self._name(FileState.READ)))
+        stream: bool = checksum and self.cksum.type is not ChecksumType.NONE
+        entry: str = self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn,
+                                                                 blocksize=blocksize, through=self.encryption_scheme, name=self._name(FileState.READ),
+                                                                 checksum=Checksum.program(self.cksum.type) if stream else ""))
+        if stream:
+            self._cksum.inStream(Job.Get(entry).command)
+            self._streamed = True
+        return entry
 
 # === FILE SYSTEM (instant, no Job) ============================================
 

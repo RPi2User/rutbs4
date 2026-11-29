@@ -143,7 +143,7 @@ gantt
     checksum file 18 :00:07:03, 00:07:22
 ```
 
-**Restore**, 47 min 20 s: the tape reads without a gap in 15 min (20 GiB at 77 MB/s). The checksums can only be compared when the last
+**Restore** (that was before the checksum was made in the stream, see todo.md), 47 min 20 s: the tape reads without a gap in 15 min (20 GiB at 77 MB/s). The checksums can only be compared when the last
 TOC is read, so every validation starts after the tape is done. Two of them at the same time on one HDD are slow (44 and 37 MB/s, together
 less than the 118 MB/s of one reader, measured with `dd`): the 32 minutes after the tape are the limit of the disk, not of the tape. With
 `--threads 1` they would take about 7 minutes.

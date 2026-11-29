@@ -26,6 +26,7 @@ class UT_File(unittest.TestCase):
         - BD: a damaged tape is noticed by the last Validate()
         - BE: refused phases
         - BG: Write() leaves the original and makes no encrypted copy, the tape holds the ciphertext
+        - BH: Read(checksum=True) makes the checksum in the pipe, Validate() only compares: no second read of the file
     """
 
     def setUp(self) -> None:
@@ -230,6 +231,31 @@ class UT_File(unittest.TestCase):
                     self.assertEqual(tape.read() == b"data", mode is E_Mode.NONE, mode.name)    # the tape holds the ciphertext
                 self.assertEqual(file.state, FileState.IDLE, mode.name)
         print("BG_NO_COPY_ORIGINAL_STAYS")
+
+    def test_BH_checksumInTheStream(self) -> None:
+        for mode, damage, wrong in [(E_Mode.NONE, False, False), (E_Mode.AES256CBC, False, False), (E_Mode.NONE, False, True), (E_Mode.AES128CTR, True, False)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                td: TapeDrive = self._tape(tmp)
+                content: bytes = os.urandom(300000)
+                file: File = self._source(tmp, content, mode)
+                self.assertTrue(Job.Wait([file.Write(td, runlist="write", dependsOn=file.Validate(runlist="write"))], 30))
+                if damage:
+                    with open(td.path, "r+b") as f:
+                        f.seek(100)
+                        f.write(b"\xff\xff\xff\xff")
+
+                restored: str = os.path.join(tmp, "restored.bin")
+                read: str = file.Read(td, restored, runlist="read", checksum=True)
+                self.assertIn("tee ", Job.Get(read).command.cmd)
+                file.cksum.validation_target = "0" * 64 if wrong else file.cksum.value
+                compare: str = file.Validate(runlist="read", dependsOn=read, targetLater=True)
+                self.assertTrue(Job.Wait([compare], 30))
+                self.assertEqual(Job.Get(compare).command.cmd, "true")          # the file is not read a second time
+                self.assertEqual(file.state, FileState.MISMATCH if wrong or damage else FileState.IDLE, mode.name)
+                if not (wrong or damage):
+                    with open(restored, "rb") as f:
+                        self.assertEqual(f.read(), content, mode.name)
+        print("BH_CHECKSUM_IN_THE_STREAM")
 
     def test_BF_unknownSize(self) -> None:
         """A file whose size is unknown must not become an empty one, which has no tape file at all"""

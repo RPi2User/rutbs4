@@ -194,24 +194,32 @@ class TapeDrive:
                                filesize=count * blocksize, env={"TBKD_BENCH_KEY": os.urandom(16).hex(), "LC_ALL": "C"})
         return self._queue(TD_State.WRITE, cmd, **queue)
 
-    def Read(self, target: str = "", size: int = -1, count: int = 0, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
+    def Read(self, target: str = "", size: int = -1, count: int = 0, blocksize: str = "", through: Encryption | None = None,
+             checksum: str = "", **queue) -> str:
         """
         The next tape file, from the current position, into `target`. Ends at its file mark.
         Without `target` the content is the output of the step, `TapeDrive.Text()` takes it (a TOC is small).
         `count` > 0 stops after that many blocks, for a tape file that may be something else than expected.
         `blocksize` is the one it was written with (the header of the TOC), the TOC itself needs none.
         `through` decrypts on the way: `dd if=<drive> | openssl ... -d > target`, no encrypted copy is made, see `Write()`.
+        `checksum` is the program that makes the checksum of its standard input (`Checksum.program()`): the decrypted bytes
+        go to `target` and to it in one pipe (`... | tee target | openssl sha256 -r`), the output of the step is its line.
         """
         # No iflag=fullblock: it reads on behind the file mark. A buffer bigger than the written block is harmless.
         read: str = " status=none bs=" + (blocksize or self.TOC_BLOCK) + (" count=" + str(count) if count else "")
         env: dict = {"LC_ALL": "C"}
+        plain: bool = through is None or through.mode is E_Mode.NONE
         if not target:
             cmd: Command = Command("dd if=" + Command.quote(self.path) + read, filesize=size, raw=True, env=env)
-        elif through is None or through.mode is E_Mode.NONE:
+        elif plain and not checksum:
             cmd = Command("dd if=" + Command.quote(self.path) + " of=" + Command.quote(target) + read, filesize=size, env=env)
         else:
-            cmd = self._pipe("dd if=" + Command.quote(self.path) + read + " | " + through.filter(decrypt=True) + " > " + Command.quote(target),
-                             size, {**env, **through.env})
+            stages: List[str] = ["dd if=" + Command.quote(self.path) + read]
+            if through is not None and not plain:
+                stages.append(through.filter(decrypt=True))
+                env.update(through.env)
+            stages += ["tee " + Command.quote(target), checksum] if checksum else []
+            cmd = self._pipe(" | ".join(stages) + ("" if checksum else " > " + Command.quote(target)), size, env)
         return self._queue(TD_State.READ, cmd, **queue)
 
     @staticmethod
