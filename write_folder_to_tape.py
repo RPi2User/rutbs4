@@ -12,10 +12,11 @@ import argparse
 import getpass
 import os
 import sys
+import time
 
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
-from backend.Job import Job
+from backend.Job import EntryState, Job
 from backend.TD_Pool import TD_Pool
 from backend.WriteJob import WriteJob
 
@@ -43,6 +44,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--checksum", choices=sorted(CHECKSUM_MAP), default="sha256")
     parser.add_argument("--encryption", choices=sorted(ENCRYPTION_MAP), default="aes256cbc")
     parser.add_argument("--threads", type=int, default=4, help="Thread limit of the Job queue")
+    parser.add_argument("--interval", type=int, default=30, help="Seconds between two lists of the running entries (0: off)")
     parser.add_argument("--eject", action="store_true", help="Eject the tape after a successful write (off by default)")
     return parser.parse_args()
 
@@ -58,6 +60,16 @@ def cartridgeFingerprint(td) -> str:
     if memory.error:
         print(f"[WARNING] {memory.error}", file=sys.stderr)
     return memory.fingerprint
+
+
+def showRunning(job: WriteJob) -> None:
+    """One line of progress and the entries that run now (at most Job.limit of them, plus the one on the drive)."""
+    entries = [Job.Get(e) for e in job.entries]
+    done: int = sum(e.state in Job.FINISHED for e in entries)
+    print(time.strftime("%H:%M:%S") + f" {done}/{len(entries)} entries finished, running:", flush=True)
+    for e in entries:
+        if e.state is EntryState.RUNNING:
+            print("  " + e.command.cmd[:200], flush=True)
 
 
 def main() -> int:
@@ -88,6 +100,8 @@ def main() -> int:
 
     print(f"Writing {len(job.folder.files)} files from {args.dir} to {td.id}, tape fingerprint {job.toc.header.fingerprint}" +
           (" (from the cartridge memory)" if fingerprint else " (new, the cartridge memory has none)"))
+    while not job.wait(args.interval):
+        showRunning(job)
     job.wait()
     print(job)
     return 0 if job.state == "COMPLETED" else 1

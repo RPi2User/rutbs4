@@ -429,8 +429,9 @@ its cartridge memory (a tape without one gets a new fingerprint in the TOC only,
 TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in --spool /stornvme
 ```
 
-Options: `--checksum`, `--encryption`, `--threads` (default 4), `--toc-dir`, `--eject` (off by
-default). It always takes the first drive found.
+Options: `--checksum`, `--encryption`, `--threads` (default 4), `--toc-dir`, `--interval` (default 30),
+`--eject` (off by default). It always takes the first drive found. While the job runs, every `--interval`
+seconds one line of progress and the commands of the entries that run now are printed.
 
 ### benchmark_tape.py
 
