@@ -18,9 +18,7 @@
   - `Job.KillAtExit()` is called by the command line programs; the REST backend needs it as well when it is ported.
 - **Plan for the small things (2026-11-29), in this order:**
   1. *Ctrl+C leaves the spool behind:* done 2026-11-29, `Spool.create()` registers its removal at exit (`UT_Spool.C`, SIGINT and SIGTERM).
-  2. *`UT_TableOfContent.G` "fails in one of four runs".* Not reproducible any more: 0 failures in 40 single runs and 15 runs of the file
-     (2026-11-29). Plan: 200 runs under load (`stress` on 8 CPUs) on this host and on mule. No failure: remove this entry and the note in
-     SOURCES.md. A failure: keep its output (which text was compared), fix the test so that it does not depend on the `/proc/<pid>/io` message.
+  2. *`UT_TableOfContent.G`:* does not fail any more (0 of 300 runs on 2026-11-29: 200 under full load here, 100 on mule next to the ceph cluster); entry and note in SOURCES.md removed.
   3. *Fixtures `cksum/test100.raw` and `encryption/test100.raw`.* Obsolete: `UT_Checksum` and `UT_Encryption` make their files with
      `fixtures.raw()` (seeded, 16 MiB), nothing is searched on a disk. Remove the entry.
   4. *`UnitTest.sh` should end with an error if a test failed.* Obsolete: it is `exec python3 -m unittest ...`, the exit code is that of

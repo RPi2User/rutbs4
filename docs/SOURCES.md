@@ -483,8 +483,6 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 - Fixtures are made at run time in a temporary directory (`tests/fixtures.py`, seeded, so the same bytes every time) and removed after the test class.
 - Verified on 2026-11-18: all fourteen test files pass; `UT_ReadJob` also on the real LTO-8.
 - Verified on 2026-11-28 (host without a drive): 172 tests, 3 skipped (they need a real drive, `TBKD_TEST_TAPE=1`).
-- `UT_TableOfContent.G` fails in about one of four runs, since before 2026-11-22: right after the start `/proc/<pid>/io` may not be readable yet,
-  and the message about it is part of the text that is compared.
 
 ---
 
