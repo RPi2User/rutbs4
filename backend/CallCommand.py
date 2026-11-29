@@ -1,4 +1,5 @@
 import threading
+import time
 from typing import Any, Callable
 
 from backend.Command import Command
@@ -20,6 +21,7 @@ class CallCommand(Command):
 
     A function cannot be interrupted. `kill()` only says so: the Command keeps `running` until the function returns,
     exactly like a process that does not die. `Job` gives it up (state `KILLED`), the thread ends when the function does.
+    It is a `Command`, so it has the progress of one: `expected_ms` makes it a time, there are no bytes to count.
     """
 
     def __init__(self, function: Callable[..., Any], *args: Any) -> None:
@@ -32,6 +34,7 @@ class CallCommand(Command):
         self.closed = False
         self.running = True
         self.didRun = True
+        self.startedAt = time.monotonic()
         self._thread.start()
 
     def _call(self) -> None:
@@ -50,6 +53,7 @@ class CallCommand(Command):
             self.running = True
             return
         self.running = False
+        self.endedMs = int((time.monotonic() - self.startedAt) * 1000)
         self.exitCode = self._code
         self.closed = True
 

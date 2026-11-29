@@ -58,6 +58,13 @@ class Command:
     | `self.stderr`    | `List[str]`  | All lines of STDERR          |
     | `self.exitCode`  | `int`        | Exit code of `self.process`  |
 
+    **Progress** (`Command.progress()`, 0 to 1, `-1` if nothing tells)
+    | Var              | Type         | Description                                                            |
+    |------------------|--------------|------------------------------------------------------------------------|
+    | `self.filesize`  | `int`        | Bytes the command has to read: progress = bytes read (`rchar`) / filesize |
+    | `self.expected_ms` | `int`      | For work with no bytes to count (rewind, eject, load): progress = time / expected, never 1 before it is done |
+    | `self.elapsed_ms()` | `int`     | Time since the start, 0 if it was not started                          |
+
     **Block I/O (Disk or Tape)**
     | Var              | Type         | Description                          |
     |------------------|--------------|--------------------------------------|
@@ -102,6 +109,7 @@ class Command:
         self.filesize: int = filesize
         self.raw: bool = raw
         self.env: dict = env or {}
+        self.expected_ms: int = 0
         self._clear() # This defaults all vars
 
     @staticmethod
@@ -133,6 +141,7 @@ class Command:
         self.pid = self.process.pid
         self.running = True
         self.didRun = True
+        self.startedAt = time.monotonic()
         self.io_path = f"/proc/{self.pid}/io"
 
         # Get Status of Process after spawn
@@ -209,8 +218,29 @@ class Command:
                 self._pollIOfile()
         else:
             self.running = False
+            self.endedMs = int((time.monotonic() - self.startedAt) * 1000)
             self.exitCode = self.process.returncode
             self.cleanup()
+
+    def elapsed_ms(self) -> int:
+        if not self.startedAt:
+            return 0
+        return int((time.monotonic() - self.startedAt) * 1000) if self.running else self.endedMs
+
+    def progress(self) -> float:
+        "How far the command is, 0 to 1, `-1` if nothing tells (no `filesize`, no `expected_ms`, or the I/O file cannot be read)."
+        self.status()
+        if self.didRun and not self.running:
+            return 1.0 if self.exitCode == 0 else -1.0
+        if not self.didRun:
+            return 0.0
+        if self.filesize > 0:
+            for line in self.io:
+                if line.startswith("rchar:"):
+                    return min(int(line.split(":")[1]) / self.filesize, 0.99)
+        if self.expected_ms > 0:
+            return min(self.elapsed_ms() / self.expected_ms, 0.99)
+        return -1.0
 
     def _asdict(self) -> dict:
         self.status()
@@ -227,6 +257,8 @@ class Command:
             "status_msg": self.status_msg,
 
             "filesize": self.filesize,
+            "progress": round(self.progress(), 3),
+            "elapsed_ms": self.elapsed_ms(),
             "stdin_bytes": self.stdinSize,
             "permission_error": self.permError,
             "io_path": self.io_path,
@@ -249,6 +281,8 @@ class Command:
         # ONLY if self.cleanup() was called!
 
         self.pid: int = -1
+        self.startedAt: float = 0.0
+        self.endedMs: int = 0
         self.running: bool = False
         self.quiet: bool = True
         self.process: subprocess.Popen = None # type: ignore

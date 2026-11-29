@@ -65,6 +65,9 @@ class UT_TapeDrive(unittest.TestCase):
         self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=64K")                 # no fullblock, see TapeDrive; the TOC block is the default
         self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=64K count=4096")
         self.assertTrue(all(Job.Get(e).tape == td.id for _, e in td.entries))      # one at a time per drive
+        self.assertEqual([Job.Get(e).command.expected_ms for _, e in td.entries[:2]], [90_000, 20_000])     # rewind, eject: a time for the progress
+        self.assertEqual([Job.Get(e).deadlineMs for _, e in td.entries[:2]], [600_000, 600_000])             # a hung drive is given up
+        self.assertEqual(Job.Get(td.entries[2][1]).deadlineMs, 0)                                           # a dd takes as long as the data are big
         self.assertFalse(any(c.startswith("mt ") for c in commands))
         self.assertTrue(all(Job.Get(e).command.env == {"LC_ALL": "C"} for _, e in td.entries[2:5]))     # dd speaks English
         self.assertFalse(any("sg_" in c or "/dev/sg" in c for c in commands))

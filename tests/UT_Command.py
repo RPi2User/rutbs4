@@ -630,5 +630,37 @@ class UT_Command(unittest.TestCase):
         print("Z_STDIN_SECRET")
 
 
+    def test_BA_progress(self) -> None:
+        """Progress is bytes read of the filesize, or time of the expected time, or -1; 1 when it ended well"""
+        self.assertEqual(Command("true").progress(), 0.0)                      # not started
+        c: Command = Command("sleep 5")
+        Job.Add(c)
+        Job.Refresh(); sleep(0.2); Job.Refresh()
+        self.assertEqual(c.progress(), -1.0)                                   # running, nothing to count
+        c.kill()
+
+        t: Command = Command("sleep 0.6")
+        t.expected_ms = 1000
+        Job.Add(t); Job.Refresh(); sleep(0.3); Job.Refresh()
+        self.assertTrue(0.1 < t.progress() < 0.99, t.progress())               # time of the expected time
+        self.assertGreater(t._asdict()["elapsed_ms"], 200)
+        while t.running:
+            Job.Refresh(); sleep(0.05)
+        self.assertEqual((t.progress(), t._asdict()["progress"]), (1.0, 1.0))
+        frozen: int = t.elapsed_ms()
+        sleep(0.1)
+        self.assertEqual(t.elapsed_ms(), frozen)                               # the time stops when it ended
+
+        b: Command = Command("dd if=/dev/zero of=/dev/null bs=1M count=100000 status=none", filesize=100000 * 1048576)
+        Job.Add(b); Job.Refresh(); sleep(0.5); Job.Refresh()
+        self.assertTrue(0.0 < b.progress() < 0.99, b.progress())               # bytes read of the filesize
+        b.kill()
+
+        bad: Command = Command("false", filesize=10)
+        Job.Run(bad)
+        self.assertEqual(bad.progress(), -1.0)                                 # it did not end well
+        print("BA_PROGRESS")
+
+
 if __name__ == '__main__':
     unittest.main()

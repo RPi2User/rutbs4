@@ -87,6 +87,25 @@ class UT_CallCommand(unittest.TestCase):
         self.assertEqual(c.result, 3)
         print("E_ONE_RUN")
 
+    def test_G_progress(self) -> None:
+        "A call has no bytes to count: its progress is the time of the expected time, 1 when it returned"
+        import threading, time
+        go = threading.Event()
+        c: CallCommand = CallCommand(go.wait, 5)
+        c.expected_ms = 1000
+        self.assertEqual(c.progress(), 0.0)
+        Job.Add(c); Job.Refresh(); time.sleep(0.3)
+        self.assertTrue(0.1 < c.progress() < 0.99, c.progress())
+        go.set()
+        self.assertTrue(Job.Wait([Job.Add(CallCommand(lambda: None))], 5))
+        end: float = time.time() + 5
+        while c.running and time.time() < end:
+            Job.Refresh(); time.sleep(0.02)
+        self.assertEqual(c.progress(), 1.0)
+        self.assertEqual(CallCommand(lambda: None).progress(), 0.0)
+        self.assertEqual(c._asdict()["progress"], 1.0)
+        print("G_PROGRESS")
+
     def test_F_json(self) -> None:
         c: CallCommand = Job.Run(CallCommand(len, "abc"))           # type: ignore
         data: dict = json.loads(str(c))

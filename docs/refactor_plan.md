@@ -57,8 +57,10 @@ After step 8: 172 tests pass, 3 skipped (they need the real drive, `TBKD_TEST_TA
   `TapeDrive._ask` is gone).
 - Sense (measured 2026-11-28 on the LTO-3 and the LTO-8): `04/02` cartridge in, unloaded (`UNLOADED`, `Load()`); `3A/00` no cartridge; `04/01`
   loading. A help only: a drive that says nothing stays `NOT_READY`, the state is kept in software, only a rewind says begin of tape.
-- Open: progress (bytes from `/proc/<pid>/io` is a placeholder; time-based `expected_ms` for rewind/eject).
-  steps, common base class for `Command` and `CallCommand` once progress is designed.
+- Progress (done 2026-11-29): `Command.progress()` is 0 to 1 (`-1` if nothing tells), bytes read of `filesize` (`/proc/<pid>/io`, `rchar`) or time of `expected_ms`
+  (`TapeDrive.EXPECTED_MS` for rewind, eject, load); a finished Command is 1. `CallCommand` is a `Command`, so there was no second base class to make.
+  The throughput (bytes per second) is still to come; a pipe (`openssl | dd`) has no bytes of its own at the pid, it shows `-1`.
+- Deadline of queued steps (done 2026-11-29): `Job.Add(deadlineMs=)`, KILLED and the runlist aborted; `TapeDrive.DEADLINE_MS` for rewind, eject, load.
 - `TapeDrive` slimmed (387 → 337 lines): `Tape` owns what happens to a tape (`Tape.of()`, `rewound()`, `loaded()`, `moved()`, `refusal()`, `override`), the
   steps take `**queue`, the class attributes that repeated `__init__` are gone.
 - Context through inheritance instead of copies (Folder → File → Checksum / Encryption).
