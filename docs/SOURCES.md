@@ -438,6 +438,19 @@ tries) or takes `TBKD_PASSPHRASE`. The tape is rewound, never ejected.
 python3 read_tape_to_folder.py --target /data/restore --toc-dir /data/tocs
 ```
 
+### logd.py and tbkd-logd.service
+
+A small service that receives log entries and writes them with `Log`, so under systemd they land in the journal in the order they come.
+It uses the standard library only. `POST /log` with `{"domain": "TAPE", "level": "ERROR", "message": "..."}` (level is INFO if left out)
+answers 204, or 400 with the reason. An entry below the level of its domain (`TBKD_LOG`) is accepted and dropped. It listens on
+127.0.0.1 port 5534 and has no login: `--host 0.0.0.0` opens it to the network. The unit starts it from `/opt/rutbs4`.
+
+```
+sudo ln -s /opt/rutbs4/tbkd-logd.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now tbkd-logd
+curl -X POST http://127.0.0.1:5534/log -d '{"domain": "TAPE", "message": "hello"}'
+journalctl -u tbkd-logd -o short-iso-precise
+```
+
 ### rest/rbs_backend.py — archived
 
 Flask REST API (port 5533, Swagger via flasgger) with `/host/...` and `/drive/<alias>/...`
@@ -455,6 +468,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 |------|--------|-------|
 | `UT_Version.py` | 16 bit version value | — |
 | `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup` | — |
+| `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a message cannot fake a line | — |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
 | `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |
