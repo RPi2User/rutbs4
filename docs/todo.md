@@ -27,7 +27,11 @@
      Still open: the block size benchmark overwrites the begin of the tape, so a tape without a chip needs a format afterwards.
 - **Benchmark:** the ideal rate of LTO-8 is that of a full height drive (360 MB/s), a half height one has 300; the warning always comes there.
 - **REST backend:** does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive` arguments), `Status` and `TableOfContent` are
-  undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after".
+  undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after". Not part of this refactor, the way the
+  drive is driven (Job, TapeDrive, WriteJob, ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with it:
+  - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
+  - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
+  - `Job.KillAtExit()` at the end of the program, so no process or spool stays behind.
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).
 - **Invalidate the tape if there is no space left.** If the write fails with "No space left on device", the tape gets a
   new TOC at its begin: state `FAILED` and an **empty body**, the files are removed from it. Nobody must get the idea that
