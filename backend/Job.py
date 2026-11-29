@@ -1,4 +1,5 @@
 import atexit
+from datetime import datetime
 from enum import Enum
 import json
 import os
@@ -64,8 +65,9 @@ class Entry():
 
     def __init__(self, command: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
                  prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-                 startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "") -> None:
+                 startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "", name: str = "") -> None:
         self.id: str = str(uuid.uuid4())
+        self.name: str = name or command.cmd[:100]      # what the journal says, see `Job.journal`
         self.prepare: Callable[[], None] | None = prepare
         self.error: str = ""
         self.command: Command = command
@@ -197,13 +199,14 @@ class Job():
     limit: int = DEFAULT_THREADLIMIT            # max. parallel CPU/Disk Entries
     lock: threading.RLock = threading.RLock()   # Add() and the scheduler thread share the queue
     scheduler: Optional["JobScheduler"] = None
+    logger: Optional[Callable[[str], None]] = None   # gets one line when a queued Entry starts and when it ends, see `Job.journal`
 
 # --- PUBLIC FUNCTIONS ----------------------------------------------------------------------------
 
     @staticmethod
     def Add(cmd: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
             prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-            urgent: bool = False, deadlineMs: int | None = None, drive: str = "") -> str:
+            urgent: bool = False, deadlineMs: int | None = None, drive: str = "", name: str = "") -> str:
         with Job.lock:
             if id(cmd) in Job.commands:
                 raise ValueError("ERROR: Command already queued, create a new Command object")
@@ -220,7 +223,7 @@ class Job():
             for parent in ([dependsOn] if dependsOn else []) + list(waitFor or []):
                 Job.Get(parent)         # raises LookupError if the parent is unknown
 
-            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive)
+            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive, name=name)
             Job.queue.append(_e)
             Job._register(_e)
             Job._updateState(_e)        # parent might already be COMPLETED
@@ -401,12 +404,34 @@ class Job():
         e.command.status()
         if not e.command.running:
             e.state = EntryState.COMPLETED if e.command.exitCode == 0 else EntryState.FAILED
+            Job.journal(e, "END")
         elif e.deadlineMs > 0 and time.monotonic() > e.deadline:
             e.command.kill()
             e.command.killed = True
             e.command.status_msg.append("Deadline of " + str(e.deadlineMs) + " ms exceeded, " +
                                         ("process killed" if not e.command.running else "process does not die, given up"))
             e.state = EntryState.KILLED
+            Job.journal(e, "END")
+
+    @staticmethod
+    def journal(e: Entry, what: str) -> None:
+        """
+        One line for `Job.logger` when a queued Entry starts and ends: the time (to the millisecond), `START` or `END`,
+        `TAPE` or `CPU` (a drive, or CPU and disk work), how it ended and how long it ran, and its name. Read side by side the
+        lines show what ran at the same time. Urgent system commands are not written, they would only be noise.
+        """
+        if Job.logger is None or e.urgent:
+            return
+        now: datetime = datetime.now()
+        line: str = (now.strftime("%H:%M:%S.") + "%03d" % (now.microsecond // 1000) + " " + what.ljust(5) + " " + ("TAPE" if e.tape else "CPU ").ljust(4) + " ")
+        if what == "END":
+            line += (e.state.name.ljust(9) + ("%.1fs" % (e.command.elapsed_ms() / 1000)).rjust(8) + " ")
+        else:
+            line += " " * 18
+        try:
+            Job.logger(line + e.name)
+        except Exception:       # a broken log must not stop a backup
+            pass
 
     @staticmethod
     def _trimUrgent() -> None:
@@ -465,6 +490,7 @@ class Job():
             e.state = EntryState.RUNNING
             if e.deadlineMs > 0:
                 e.deadline = time.monotonic() + e.deadlineMs / 1000
+            Job.journal(e, "START")
 
     @staticmethod
     def _priority(e: Entry, feeding: set) -> int:

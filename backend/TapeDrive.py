@@ -231,10 +231,10 @@ class TapeDrive:
     # === STATE ===============================================================
 
     def _queue(self, step: TD_State, cmd: Command, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None,
-               deadlineMs: int | None = None) -> str:
+               deadlineMs: int | None = None, name: str = "") -> str:
         cmd.expected_ms = cmd.expected_ms or self.EXPECTED_MS.get(step, 0)
         entry: str = Job.Add(cmd, tape=self.id, dependsOn=dependsOn, runlist=runlist, always=always, prepare=prepare,
-                             deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs)
+                             deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs, name=name or step.name)
         self.entries.append((step, entry))
         self.command = cmd
         return entry

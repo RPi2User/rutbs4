@@ -106,9 +106,9 @@ class WriteJob:
         r: str = self.runlist
 
         self.drive.Rewind(runlist=r)                    # the first TOC does not wait for any checksum: the tape starts with the first file
-        self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK)
+        self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE first TOC")
         self.folder.queueWrite(self.drive, r)                   # file by file: checksum, then encrypt and write in one pipe
-        self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK)
+        self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE last TOC")
         self.drive.Rewind(runlist=r, always=True)
         if self.eject:
             self.drive.Eject(runlist=r)                 # only after success: a failed job aborts it

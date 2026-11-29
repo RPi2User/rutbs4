@@ -578,6 +578,33 @@ class UT_Job(unittest.TestCase):
         print("R_DRIVE")
 
 
+    def test_AZ_journal(self) -> None:
+        """Start and end of every queued Entry, with the time: so the concurrency can be read afterwards. System commands are not written."""
+        lines: list = []
+        Job.logger = lines.append
+        try:
+            Job.Run(Command("true"))                                            # urgent: not in the journal
+            ok: str = Job.Add(Command("sleep 0.2"), name="sleeps")
+            bad: str = Job.Add(Command("false"), tape="drive", name="fails")
+            unnamed: str = Job.Add(Command("true"))
+            self.assertTrue(Job.Wait([ok, bad, unnamed], 10))
+            Job.logger = lambda line: 1 / 0                                      # a broken log must not stop a backup
+            self.assertTrue(Job.Wait([Job.Add(Command("true"))], 10))
+        finally:
+            Job.logger = None
+
+        self.assertEqual(len(lines), 6, lines)
+        self.assertRegex(lines[0], r"^\d\d:\d\d:\d\d\.\d{3} START ")
+        self.assertEqual(len([l for l in lines if " START " in l]), 3)
+        sleeps: str = [l for l in lines if " END " in l and l.endswith("sleeps")][0]
+        self.assertIn("COMPLETED", sleeps)
+        self.assertRegex(sleeps, r" 0\.[2-9]s ")                                # how long it ran
+        self.assertIn("CPU", sleeps)
+        failed: str = [l for l in lines if " END " in l and l.endswith("fails")][0]
+        self.assertTrue("FAILED" in failed and "TAPE" in failed, failed)
+        self.assertTrue(any(l.endswith("true") for l in lines))                  # no name: the command
+        print("AZ_JOURNAL")
+
 if __name__ == '__main__':
     print("UT_Job:")
     unittest.main()

@@ -237,7 +237,7 @@ class File:
         if not self.onTape:
             return dependsOn
         return self._record(FileState.WRITE, tapeDrive.Write(self.path.path, self.size, through=self.encryption_scheme,
-                                                             runlist=runlist, dependsOn=dependsOn))
+                                                             runlist=runlist, dependsOn=dependsOn, name=self._name(FileState.WRITE)))
 
     def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "") -> str:
         """The next tape file into `target`, decrypted on the way if it has a key: `dd if=/dev/nstX | openssl ... -d > target`."""
@@ -246,7 +246,7 @@ class File:
         if not self.onTape:
             return dependsOn            # it exists already, and it is empty
         return self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn,
-                                                           blocksize=blocksize, through=self.encryption_scheme))
+                                                           blocksize=blocksize, through=self.encryption_scheme, name=self._name(FileState.READ)))
 
 # === FILE SYSTEM (instant, no Job) ============================================
 
@@ -303,7 +303,11 @@ class File:
 
     def _queue(self, phase: FileState, cmd: Command, runlist: str, dependsOn: str, drive: str = "",
                waitFor: List[str] | None = None) -> str:
-        return self._record(phase, Job.Add(cmd, dependsOn=dependsOn, runlist=runlist, drive=drive, waitFor=waitFor))
+        return self._record(phase, Job.Add(cmd, dependsOn=dependsOn, runlist=runlist, drive=drive, waitFor=waitFor, name=self._name(phase)))
+
+    def _name(self, phase: FileState) -> str:
+        "What the journal of the Job says about a phase of this file"
+        return phase.name + " " + self.path.relPath
 
     def _record(self, phase: FileState, entry: str) -> str:
         self.entries.append((phase, entry))

@@ -66,6 +66,7 @@ def main() -> int:
     unencrypted = args.encryption == "none"
     passphrase = "" if unencrypted else os.environ.get("TBKD_PASSPHRASE") or getpass.getpass("Passphrase for this tape: ")
     Job.limit = args.threads
+    Job.logger = lambda line: print(line, flush=True)    # which Entry started and ended when: the concurrency can be read from it
 
     pool = TD_Pool()
     drives = pool.drives

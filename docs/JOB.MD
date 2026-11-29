@@ -68,6 +68,20 @@ Who ticks: `Job.Work()` starts a thread that calls `Refresh()` every 500 ms (it 
 itself). `Job.Wait(ids, timeoutSec)` blocks until the entries are finished and ticks by itself, so it
 works with or without the thread. `Job.Stop()` stops the thread.
 
+## Journal
+
+`Job.logger` is a function that gets one line whenever a queued Entry starts and when it ends (not the urgent system commands).
+The command line programs print it to the standard output. Every `Entry` has a `name` (`Job.Add(name=)`, default: the first 100
+characters of the command), for a file `<PHASE> <relPath>`, for the drive `WRITE`, `REWIND`, ...:
+
+    18:02:11.345 START TAPE                   WRITE first TOC
+    18:02:11.402 END   TAPE COMPLETED    0.1s WRITE first TOC
+    18:02:11.410 START CPU                    CKSUM_CALC d03/f00003_5368709120.bin
+    18:07:44.980 END   CPU  COMPLETED  333.6s CKSUM_CALC d03/f00003_5368709120.bin
+
+The time is to the millisecond. Lines of a start and an end that overlap in time are what ran at the same time: the checksums of
+the next files, next to the write of the current one.
+
 ## Urgent entries (system commands)
 
 For small requests that must not wait for a slot: a few random bytes, `stat`, `findmnt`, a SCSI query.

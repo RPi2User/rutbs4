@@ -31,6 +31,7 @@ def main() -> int:
     args = parse_args()
     Job.KillAtExit()
     Job.limit = args.threads
+    Job.logger = lambda line: print(line, flush=True)    # which Entry started and ended when: the concurrency can be read from it
 
     pool = TD_Pool()
     drives = pool.drives
