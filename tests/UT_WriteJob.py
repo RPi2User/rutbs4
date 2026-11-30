@@ -115,7 +115,13 @@ class UT_WriteJob(unittest.TestCase):
             self.assertTrue(all(len(f["cksum"]["value"]) == 64 for f in files))        # SHA256 of every file
             self.assertTrue(all(f["state"] == "IDLE" for f in files))
 
-            self.assertEqual(len(os.listdir(tocDir)), 1)                                # the copy of the last TOC
+            copies: list = sorted(os.listdir(os.path.join(tocDir, "ut-tape")))           # the library: both TOCs
+            self.assertEqual([c.split(".", 1)[1] for c in copies], ["leading.json", "trailing.json"])
+            with open(os.path.join(tocDir, "ut-tape", copies[1])) as f, open(td.path) as tape:
+                self.assertEqual(f.read(), tape.read())                                 # the bytes that are on the tape
+            with open(os.path.join(tocDir, "ut-tape", copies[0])) as f:
+                self.assertEqual(TableOfContent.open(f.read(), self.PASSPHRASE)["header"]["state"], "IDLE")
+            self.assertEqual(job.messages, [])
         print(".A_WHOLE_RUN_LIST")
 
     def test_B_ejectOnlyOnRequest(self) -> None:
@@ -224,7 +230,8 @@ class UT_WriteJob(unittest.TestCase):
             if text != "what was on the tape":              # the first TOC went to the tape: the last TOC says what became of it
                 self.assertEqual(TableOfContent.open(text, self.PASSPHRASE)["header"]["state"], "FAILED")
             self.assertIn(self._log(tmp), (["rewind"], ["rewind", "rewind"]))      # the closing rewind, no eject
-            self.assertLessEqual(len(os.listdir(tocDir)), 1)
+            if os.path.isdir(os.path.join(tocDir, "ut-tape")):                         # a copy only of what went to the tape
+                self.assertEqual(len(os.listdir(os.path.join(tocDir, "ut-tape"))), 0 if text == "what was on the tape" else 2)
             done: list = [Job.Get(e) for e in job.entries if Job.Get(e).tape and ".crypt" in Job.Get(e).command.cmd and Job.Get(e).command.didRun]
             self.assertLessEqual(len(done), 1)                                          # none behind the failed one
         print("F_FAILED_TAPE")
@@ -305,6 +312,34 @@ class UT_WriteJob(unittest.TestCase):
                 WriteJob(src, self._drive(tmp), self.PASSPHRASE)
         print("J_FINGERPRINT_FROM_THE_CARTRIDGE")
 
+
+    def test_K_noCopyIsNoFailure(self) -> None:
+        "a library that cannot be written costs only the copies: both TOCs go to the tape, the job is good and says what is missing"
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            library: str = os.path.join(tmp, "a file, no directory")
+            open(library, "w").close()
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, fingerprint="ut-tape", tocDir=library)
+            job.queue()
+            self.assertTrue(job.wait(60))
+            self.assertEqual(job.state, "COMPLETED", str(job))
+            with open(td.path) as f:
+                self.assertEqual(TableOfContent.open(f.read(), self.PASSPHRASE)["header"]["state"], "COMPLETE")
+            self.assertEqual([m.split(" TOC")[0] for m in job.messages], ["The leading", "The trailing"])
+        print("K_NO_COPY")
+
+    def test_L_noCopyOfWhatIsNotOnTheTape(self) -> None:
+        "the write of the first TOC fails: nothing gets into the library"
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            library: str = os.path.join(tmp, "tocs")
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, fingerprint="ut-tape", tocDir=library)
+            os.remove(td.path)                      # `dd conv=nocreat`: no drive, no write
+            job.queue()
+            self.assertTrue(job.wait(60))
+            self.assertEqual(job.state, "FAILED")
+            self.assertFalse(os.path.exists(library))
+        print("L_NOT_ON_TAPE")
 
 if __name__ == "__main__":
     unittest.main()

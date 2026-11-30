@@ -297,8 +297,23 @@ class UT_ReadJob(unittest.TestCase):
             self.assertEqual(td.reads, ["0", "0", "1", "2", "3", "4", "5"])     # nothing skipped, nothing behind the last TOC
             for f in job.files:     # the checksum was made while the tape was read, the compare reads nothing
                 self.assertEqual([Job.Get(e).command.cmd for p, e in f.entries if p is FileState.VALIDATING], ["true"], f.path.relPath)
-            self.assertEqual(len([n for n in os.listdir(job.tocDir) if n.endswith(".plain.json")]), 2)
+            kept: str = os.path.join(job.tocDir, write.toc.header.fingerprint)
+            self.assertEqual(sorted(n.split(".", 1)[1] for n in os.listdir(kept)), ["leading.plain.json", "trailing.plain.json"])
         print("DA_WHOLE_WAY")
+
+    def test_DG_noCopyIsNoFailure(self) -> None:
+        "a library that cannot be written costs only the copies: the restore is good and says what is missing"
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, _ = self._written(tmp)
+            library: str = os.path.join(tmp, "a file")
+            open(library, "w").close()
+            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"), tocDir=library)
+            job.open()
+            job.queue(self.PASSPHRASE)
+            self.assertTrue(job.wait(120))
+            self.assertEqual(job.state, "COMPLETED", str(job))
+            self.assertEqual([m.split(":")[0] for m in job.messages], ["The TOCs are not in the library"])
+        print("DG_NO_COPY")
 
     def _refused(self, name: str, spoil) -> ReadJob:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
@@ -392,7 +407,8 @@ class UT_ReadJob(unittest.TestCase):
             for f in write.folder.files:
                 with open(f.path.path, "rb") as a, open(os.path.join(target, f.path.relPath), "rb") as b:
                     self.assertEqual(a.read(), b.read(), f.path.relPath)
-            self.assertEqual(len([n for n in os.listdir(tocs) if n.endswith(".plain.json")]), 2)
+            self.assertEqual(sorted(n.split(".", 1)[1] for n in os.listdir(os.path.join(tocs, write.toc.header.fingerprint))),
+                             ["leading.json", "leading.plain.json", "trailing.json", "trailing.plain.json"])
             self.assertEqual(td.state, TD_State.IDLE)                        # (reading the state derives the position)
             self.assertTrue(td.tape.begin_of_tape)                           # rewound, and still in the drive
         print("E_REAL_ROUND_TRIP")

@@ -131,21 +131,31 @@ class UT_TableOfContent(unittest.TestCase):
                              TableOfContent.readHeader(first)["fingerprint"])
             self.assertNotEqual(first, trailing)    # new salt every time
 
-    def test_E_tocDirectory(self) -> None:
+    def test_E_library(self) -> None:
+        """<directory>/<fingerprint>/<stamp>.<kind>.json, the text as it is, for the owner only; no fingerprint leaves the library"""
         with tempfile.TemporaryDirectory() as tmp:
             toc: TableOfContent = self._toc(tmp)
-            with self.assertRaises(ValueError):
-                toc.store(tmp)      # not sealed yet
-
+            library: str = os.path.join(tmp, "var", "tocs")              # made when needed
             text: str = toc.seal(self.PASSPHRASE)
-            path: str = toc.store(tmp)
+            path: str = TableOfContent.keep(library, text, "leading")
 
-            self.assertRegex(os.path.basename(path), r"^\d{8}_\d{6}_" + toc.header.fingerprint + r"\.json$")
+            self.assertEqual(os.path.dirname(path), os.path.join(library, toc.header.fingerprint))
+            self.assertRegex(os.path.basename(path), r"^\d{8}_\d{6}\.leading\.json$")
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            self.assertEqual(os.listdir(os.path.dirname(path)), [os.path.basename(path)])     # no leftover
             with open(path) as f:
                 self.assertEqual(f.read(), text)
             with open(path) as f:
-                stored: dict = TableOfContent.open(f.read(), self.PASSPHRASE)
-            self.assertEqual(stored["header"]["fingerprint"], toc.header.fingerprint)
+                self.assertEqual(TableOfContent.open(f.read(), self.PASSPHRASE)["header"]["fingerprint"], toc.header.fingerprint)
+
+            for bad in ("", "..", ".", "a/b", "../../etc", "/etc"):
+                document: dict = json.loads(text)
+                document["header"]["fingerprint"] = bad
+                with self.assertRaisesRegex(ValueError, "cannot name a directory", msg=bad):
+                    TableOfContent.keep(library, json.dumps(document), "leading")
+            with self.assertRaises(ValueError):
+                TableOfContent.keep(library, "no TOC", "leading")
+            self.assertEqual(os.listdir(library), [toc.header.fingerprint])
 
     def test_G_secretsStayOutOfTheJobRegistry(self) -> None:
         "The plain body (it holds the keys) and the passphrase go through openssl; neither is kept by the Job system"

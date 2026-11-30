@@ -41,7 +41,7 @@ class Fingerprint:
                 return ""
 
     @staticmethod
-    def format(drive: TapeDrive) -> str:
+    def format(drive: TapeDrive, tocDir: str = "") -> str:
         drive.requireTape()
         if drive.tape.write_protect:
             raise ValueError("The tape is write protected")
@@ -59,12 +59,16 @@ class Fingerprint:
         with tempfile.TemporaryDirectory() as empty:
             toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)
         toc.removeEncryption()
-        sealed: bytes = toc.seal().encode()
+        sealed: str = toc.seal()
+
+        def keep() -> None:         # when it is on the tape; a failure is logged by Job and changes nothing
+            if tocDir:
+                TableOfContent.keep(tocDir, sealed, "leading")
         with Job.lock:      # a list of its own: the chip that said no would abort it
             r: str = Job.NewList(Job.host)
             rewind: str = drive.Rewind(runlist=r)
-            written: str = drive.Write(runlist=r, blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind)
-            Job.Get(written).command.feed(sealed)
+            written: str = drive.Write(runlist=r, blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind, then=keep)
+            Job.Get(written).command.feed(sealed.encode())
             closing: str = drive.Rewind(runlist=r, dependsOn=written, always=True)
             steps = [Job.Get(e) for e in (rewind, written, closing)]
         Job.Wait([closing], 600)

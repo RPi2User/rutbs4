@@ -7,6 +7,7 @@ from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
 from backend.Folder import Folder
 from backend.Job import EntryState, Job
+from backend.Log import Log
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
 from backend.TapeDrive import TapeDrive
 
@@ -34,12 +35,15 @@ class WriteJob:
     | `wait(timeout)`    | Blocks until everything is finished, False on timeout                |
     | `state`            | `NEW`, `RUNNING`, `COMPLETED` or `FAILED`                            |
     | `folder`, `toc`    | what is written; `folder.files[n].state` is the result per file      |
+    | `messages`         | what did not go as asked although the tape may be good (no TOC copy) |
 
     `queue()` refuses the request up front if the folder is empty, the tape is missing or write
     protected or the files do not fit the native capacity of the tape. There is no encrypted copy of a file: the
     encryption is part of the tape write (`openssl ... < file | dd of=/dev/nstX`), the disk holds the originals only.
-    The two TOCs are the standard input of their `dd`, nothing is written to disk but the copy in `tocDir`.
-    `tocDir` is where a copy of the last TOC is kept (optional). `fingerprint` is the identity of the tape and required: it comes
+    The two TOCs are the standard input of their `dd`, nothing is written to disk but their copies in the library `tocDir`
+    (`TableOfContent.keep()`, no library if it is `""`). A TOC gets there when it is on the tape: after its step completed,
+    exactly the bytes that were written. A copy that cannot be kept changes nothing for the tape or the job, it is in
+    `messages` and an ERROR in the log. `fingerprint` is the identity of the tape and required: it comes
     from `Fingerprint.of()` (its cartridge memory, or its first TOC); a write never makes one, only `Fingerprint.format()` does.
 
     Without a passphrase the request is refused ("Passphrase for encryption required"), unless
@@ -68,6 +72,8 @@ class WriteJob:
         self.entries: List[str] = []
         self.firstToc: str = ""         # entry id of the write of the first TOC
         self.lastToc: str = ""          # and of the last one
+        self.messages: List[str] = []
+        self._written: dict = {}        # "leading" / "trailing" -> the TOC as it goes to the tape
 
         self.folder: Folder = Folder(inputDir, checksum, encryption)
         self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit, fingerprint))
@@ -87,16 +93,27 @@ class WriteJob:
 
     def _firstToc(self) -> None:
         """Runs right before the first TOC is written: the plan and the keys, no checksum values (they are in the last TOC)."""
-        Job.Get(self.firstToc).command.feed(self.toc.seal(self.passphrase, checksums=False).encode())
+        self._written["leading"] = self.toc.seal(self.passphrase, checksums=False)
+        Job.Get(self.firstToc).command.feed(self._written["leading"].encode())
 
     def _lastToc(self) -> None:
         """Runs right before the last TOC is written, when the results of all files are known."""
         if Job.Get(self.firstToc).state is not EntryState.COMPLETED:
             raise RuntimeError("The first TOC is not on the tape, the tape was not touched")
         self.toc.header.state = TOC_State.FAILED if Job.Failed(self.runlist) else TOC_State.COMPLETE
-        Job.Get(self.lastToc).command.feed(self.toc.seal(self.passphrase).encode())
-        if self.tocDir:
-            self.toc.store(self.tocDir)
+        self._written["trailing"] = self.toc.seal(self.passphrase)
+        Job.Get(self.lastToc).command.feed(self._written["trailing"].encode())
+
+    def _keep(self, kind: str) -> None:
+        """Runs after a TOC went to the tape."""
+        if not self.tocDir:
+            return
+        try:
+            TableOfContent.keep(self.tocDir, self._written[kind], kind)
+        except (OSError, ValueError) as ex:
+            message: str = "The " + kind + " TOC is on the tape, but not in the library: " + str(ex)
+            self.messages.append(message)
+            Log.get("TOC").error("%s", message)
 
     def queue(self) -> List[str]:
         if self.entries:
@@ -107,9 +124,11 @@ class WriteJob:
             r: str = Job.NewList(self.toc.header.fingerprint, self.runlist)
 
             self.drive.Rewind(runlist=r)                    # the first TOC does not wait for any checksum: the tape starts with the first file
-            self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE first TOC")
+            self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE first TOC",
+                                              then=lambda: self._keep("leading"))
             self.folder.queueWrite(self.drive, r)                   # file by file: checksum, then encrypt and write in one pipe
-            self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE last TOC")
+            self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE last TOC",
+                                             then=lambda: self._keep("trailing"))
             self.drive.Rewind(runlist=r, always=True)
             if self.eject:
                 self.drive.Eject(runlist=r)                 # only after success: a failed job aborts it
@@ -135,6 +154,7 @@ class WriteJob:
             "state": self.state,
             "fingerprint": self.toc.header.fingerprint,
             "drive": self.drive.id,
+            "messages": self.messages,
             "files": [{"id": f.id, "path": f.path.relPath, "state": f.state.name} for f in self.folder.files],
         }
 

@@ -1,13 +1,13 @@
 import json
 import os
 import uuid
-from datetime import datetime
 from typing import List
 
 from backend.Command import Command
 from backend.Checksum import ChecksumType
 from backend.File import File, FileState
 from backend.Job import EntryState, Job
+from backend.Log import Log
 from backend.Mount import Mount
 from backend.TableOfContent import TableOfContent, TOC_State
 from backend.TapeDrive import TapeDrive
@@ -112,14 +112,9 @@ class ReadJob:
     # === STEP 2: THE FILES ===================================================
 
     def _keep(self, first: dict, last: dict) -> None:
-        """Both TOCs in clear text, readable for the owner only."""
-        header: dict = last["header"]
-        stamp: str = datetime.fromisoformat(header["created"]).strftime("%Y%m%d_%H%M%S")
-        for name, toc in (("first", first), ("last", last)):
-            path: str = os.path.join(self.tocDir, stamp + "_" + header["fingerprint"] + "." + name + ".plain.json")
-            fd: int = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as f:
-                json.dump(toc, f, indent=2)
+        """Both TOCs in clear text into the library, readable for the owner only."""
+        TableOfContent.keep(self.tocDir, json.dumps(first, indent=2), "leading.plain")
+        TableOfContent.keep(self.tocDir, json.dumps(last, indent=2), "trailing.plain")
 
     def _check(self, entries: List[dict]) -> None:
         total: int = sum(e["size"] for e in entries)
@@ -151,12 +146,17 @@ class ReadJob:
                 if file.cksum.type is not ChecksumType.NONE and not entry["cksum"]["value"]:
                     raise RuntimeError("the last TOC has no checksum for " + file.path.relPath)
                 file.cksum.validation_target = entry["cksum"]["value"]
-            if self.tocDir:
-                self._keep(self._plan, last)
         except Exception as ex:
             raise RuntimeError("The tape is not valid: " + str(ex)) from ex
         finally:
             self._passphrase = ""
+        if self.tocDir:
+            try:
+                self._keep(self._plan, last)
+            except (OSError, ValueError) as ex:      # the tape is good, only the copy is missing
+                message: str = "The TOCs are not in the library: " + str(ex)
+                self.messages.append(message)
+                Log.get("TOC").error("%s", message)
 
     def queue(self, passphrase: str = "") -> List[str]:
         if self.entries:

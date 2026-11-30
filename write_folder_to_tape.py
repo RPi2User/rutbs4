@@ -43,7 +43,7 @@ ENCRYPTION_MAP = {
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dir", required=True, help="Folder to write, sub directories included")
-    parser.add_argument("--toc-dir", default="", help="Directory that keeps a copy of the last TOC")
+    parser.add_argument("--toc-dir", default="", help="TOC library that gets a copy of both TOCs")
     parser.add_argument("--checksum", choices=sorted(CHECKSUM_MAP), default="sha256")
     parser.add_argument("--encryption", choices=sorted(ENCRYPTION_MAP), default="aes256cbc")
     parser.add_argument("--threads", type=int, default=4, help="Thread limit of the Job queue")

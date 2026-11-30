@@ -1,6 +1,7 @@
 import json
 import os
 import platform
+import re
 import uuid
 
 from typing import List
@@ -112,6 +113,8 @@ class TableOfContent:
     """
 
 
+    DIRECTORY_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")      # a fingerprint that may name a directory of the library
+
     def __init__(self, folder: Folder, header: TOC_Header) -> None:
         self.folder: Folder = folder    # all files below the input directory, in tape order
         self.header: TOC_Header = header
@@ -175,15 +178,27 @@ class TableOfContent:
         self.sealed = json.dumps({"header": self.header._asdict(), "body": encrypted.decode()}, indent=2)
         return self.sealed
 
-    def store(self, directory: str) -> str:
-        """Keeps a copy of the sealed TOC in the TOC directory and returns its path."""
-        if not self.sealed:
-            raise ValueError("seal() the TOC before storing it")
-
-        stamp: str = datetime.fromisoformat(self.header.timeStamp).strftime("%Y%m%d_%H%M%S")
-        path: str = os.path.join(directory, stamp + "_" + self.header.fingerprint + ".json")
-        with open(path, "w") as f:
-            f.write(self.sealed)
+    # THE LIBRARY
+    @staticmethod
+    def keep(directory: str, text: str, kind: str) -> str:
+        """
+        Keeps a TOC in the library, `<directory>/<fingerprint>/<YYYYMMDD_hhmmss>.<kind>.json`, and returns the path. `text`
+        is the TOC as it is, `kind` is "leading" or "trailing" (with ".plain" for an opened one). The stamp is when it was
+        made. Only the owner can read it. ValueError: no TOC, or a fingerprint that cannot name a directory (it may come
+        from a tape or its chip); OSError: it cannot be written.
+        """
+        header: dict = TableOfContent.readHeader(text)
+        fingerprint: str = str(header.get("fingerprint", ""))
+        if not TableOfContent.DIRECTORY_NAME.fullmatch(fingerprint):
+            raise ValueError("The fingerprint " + repr(fingerprint) + " cannot name a directory of the library")
+        stamp: str = datetime.fromisoformat(header["created"]).strftime("%Y%m%d_%H%M%S")
+        folder: str = os.path.join(directory, fingerprint)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path: str = os.path.join(folder, stamp + "." + kind + ".json")
+        fd: int = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(path + ".tmp", path)         # never half a TOC in the library
         return path
 
     # READ

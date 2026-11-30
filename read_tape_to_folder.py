@@ -24,7 +24,7 @@ from backend.TableOfContent import TOC_WrongPassphrase
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--target", required=True, help="Folder to restore into (must not hold the files yet)")
-    parser.add_argument("--toc-dir", default="", help="Directory that keeps both TOCs in clear text after a good restore")
+    parser.add_argument("--toc-dir", default="", help="TOC library that gets both TOCs in clear text after a good restore")
     parser.add_argument("--threads", type=int, default=4, help="Thread limit of the Job queue")
     return parser.parse_args()
 
