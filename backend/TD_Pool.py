@@ -25,7 +25,7 @@ class TD_Pool:
     | `TD_Pool.`          | Description                                                       |
     |---------------------|-------------------------------------------------------------------|
     | `scan()`            | Reads sysfs only, returns one dict per drive (no SCSI command)    |
-    | `gatherDrives()`    | `scan()`, then one `TapeDrive` per drive (asks the drive, INQUIRY); done by the constructor, call it again to look anew |
+    | `gatherDrives()`    | `scan()`, then one `TapeDrive` per drive (asks the drive, INQUIRY); done by the constructor, call it again to look anew: a drive that is known keeps its object (and state), a new one is added, one that is gone is dropped |
     | `drives`            | the `TapeDrive` objects of the last `gatherDrives()`              |
     | `messages`          | what was refused and why                                          |
     """
@@ -109,14 +109,18 @@ class TD_Pool:
         return list(groups.values())
 
     def gatherDrives(self) -> List[TapeDrive]:
-        self.drives = []
+        known: Dict[tuple, TapeDrive] = {(d.wwid, tuple(d.paths)): d for d in self.drives}
+        drives: List[TapeDrive] = []
         for info in self.scan():
-            first = info["paths"][0]
-            drive: TapeDrive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"])
-            drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
-            drive.model = drive.model or info["model"]
-            drive.reserve()         # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
-            self.drives.append(drive)
+            drive: TapeDrive | None = known.get((info["wwid"], tuple(info["paths"])))
+            if drive is None:
+                first = info["paths"][0]
+                drive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"])
+                drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
+                drive.model = drive.model or info["model"]
+                drive.reserve()         # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
+            drives.append(drive)
+        self.drives = drives
 
         if not self.drives and not self.messages:
             self.messages.append("[INFO] No Drives Found")

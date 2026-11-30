@@ -316,7 +316,8 @@ serial number. The `sg` device, the `wwid`, vendor and model are optional: witho
 - `TD_Pool(sysfs=..., dev="/dev", driveClass=TapeDrive)`, the tests hand in `FakeTapeDrive`.
 - `scan()` reads sysfs only (no SCSI command) and returns one dict per drive: `wwid`,
   `vendor`, `model`, `paths` (`[(nst, sg), ...]`, sorted by nst number, `sg` is `""` if there is none).
-- The constructor calls `gatherDrives()`: one `TapeDrive` per drive (it queries the drive), kept in `drives`; call it again to look anew.
+- The constructor calls `gatherDrives()`: one `TapeDrive` per drive (it queries the drive), kept in `drives`; call it again to look anew,
+  a known drive keeps its object and with it its state.
 - A drive is never hidden: every tape with an `nst` device is listed. Paths that cannot be
   proven to be one drive (no `wwid`, or the same `wwid` with another vendor / model) are
   listed on their own, with a `[WARNING]` in `messages`. Only a tape without `nst` device

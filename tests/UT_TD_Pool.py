@@ -133,5 +133,29 @@ class UT_TD_Pool(unittest.TestCase):
         print("E_ONLY_NST")
 
 
+    def test_F_gatherKeepsKnownDrives(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root: str = os.path.join(tmp, "class")
+            self._device(root, "sg1", nst="nst0", wwid="naa.1")
+            self._device(root, "sg2", nst="nst1")
+            pool: TD_Pool = TD_Pool(root, "/dev", FakeTapeDrive)
+            first, second = pool.drives
+
+            self._device(root, "sg3", nst="nst2", wwid="naa.3")                 # plugged in meanwhile
+            drives = pool.gatherDrives()
+            self.assertEqual([d.path for d in drives], ["/dev/nst0", "/dev/nst1", "/dev/nst2"])
+            self.assertIs(drives[0], first)                                     # the same object, its state survives
+            self.assertIs(drives[1], second)
+
+            for name in os.listdir(os.path.join(root, "scsi_tape")):
+                if name.startswith(("nst0", "st0")) or name in {"0", "0a"}:
+                    os.remove(os.path.join(root, "scsi_tape", name, "device"))
+                    os.rmdir(os.path.join(root, "scsi_tape", name))
+            drives = pool.gatherDrives()                                        # gone
+            self.assertEqual([d.path for d in drives], ["/dev/nst1", "/dev/nst2"])
+            self.assertIs(drives[0], second)
+        print("F_KEEPS_KNOWN")
+
+
 if __name__ == "__main__":
     unittest.main()
