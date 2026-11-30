@@ -85,7 +85,7 @@ class UT_AsDict(unittest.TestCase):
                 "TapeType": TapeType.of(E_TapeType.LTO_8),
                 "CartridgeMemory": CartridgeMemory(),
                 "TapeDrive": td,
-                "TD_Pool": TD_Pool(os.path.join(tmp, "sysfs")),
+                "TD_Pool": TD_Pool(os.path.join(tmp, "sysfs"), os.path.join(tmp, "dev")),     # nothing of this host: no real drive
                 "TOC_Header": TOC_Header(td, 2),
                 "TableOfContent": TableOfContent(folder, TOC_Header(td, 2)),
                 "Entry": Job.Get(Job.Add(Command("true"))),
