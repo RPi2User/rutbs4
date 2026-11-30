@@ -215,14 +215,36 @@ needs is already busy.
   hand through the API or with a restart of tbkd.
 - Nothing is on disk. The registry is read through the API (`GET /host/jobs`, `GET /host/errors`).
 
-A queued command has no deadline: a running step is finished or stopped by the operator. Two requests
-are planned for that, **abort** (finish the current step, then end peacefully) and **kill** (terminate),
-both as API requests. Only urgent commands are killed by the system, see "System commands".
+A queued command has no deadline: a running step is finished or stopped by the operator, with the requests **cancel** and
+**abort**, see "Cancel and abort". Only urgent commands are killed by the system, see "System commands".
 
 The entries of one job share a runlist id. That id is what gets aborted on a failure, and
 what a client polls for progress. Closing steps (trailing TOC, rewind) are marked so they
 still run after an abort. A step can have a `prepare` hook that runs right before it starts:
 the trailing TOC is made there, when the results of all files are known.
+
+## Cancel and abort
+
+Decided 2026-11-30, not built yet. Two different requests of the operator through the API. Neither is questioned: whoever
+sends it means it.
+
+**Abort is the emergency stop.** An administrator aborts a backup to tape because something ugly happened: a hardware
+fault of the drive, the SAN cannot be read, or the like. tbkd does not tidy up as well as it can, it stops every process
+as fast and as politely as possible.
+
+- Every writing command and every checksum is ended at once, asked first; what does not react on its own is killed hard.
+- A second abort request does it as fast as possible.
+- Rewind and eject cannot be killed: tbkd waits for the state of the drive that follows and tells the caller, as well as
+  that is possible.
+- An aborted write leaves an invalid tape. Nothing is repaired on it.
+
+**Cancel asks to end a read or a write and to come back to a clean state.**
+
+- Restore: end the running processes, rewind, keep the files that were read, delete the incomplete one, report that the
+  drive is ready to read again.
+- Write, much simpler: stop `dd`, rewind, write a TOC whose header says `FAILED` to the begin, rewind. The tape stays
+  properly formatted and all its files are "deleted": a write at the begin sets the end of the data right behind it, so
+  only the TOC can be read. It is not a secure erase.
 
 ## File
 
@@ -293,8 +315,12 @@ There is no second, blocking way to run a phase. The phases are implemented in
   answer. The backend keeps no bookkeeping for it; the steps stay small and atomic for this reason.
   **Decided 2026-11-29: whoever starts tbkd owns the drives.** `TD_Pool` reserves every drive it finds (`TapeDrive.reserve()`: SCSI PERSISTENT RESERVE OUT,
   exclusive access, key = the first 8 bytes of `/etc/machine-id`, `tbkd` if there is none). Another path or host gets a reservation conflict
-  (`TD_Ioctl.RESERVED`, `TD_State.RESERVED`). Only the operator gives a drive back, later through REST (`TapeDrive.release()`); the reservation
-  outlives the process. Measured on the LTO-3: it works, a wrong key cannot release it. Open: a reservation belongs to the path, not to the program, so a
+  (`TD_Ioctl.RESERVED`, `TD_State.RESERVED`). The key names the host, it is no secret.
+  **Decided 2026-11-30: the reservation lasts as long as tbkd.** A start reserves every drive, a stop (`systemctl stop tbkd`) releases
+  them all. The heartbeat still looks: a drive may lose its reservation while tbkd runs (it is not set to survive a power loss
+  of the drive), and nothing would show that. After a crash the drives stay reserved: `systemctl restart tbkd`, then
+  `systemctl stop tbkd` gives them back. Later the operator gets a single drive back through REST,
+  `POST /host/drive/<id>/release`. Measured on the LTO-3: it works, a wrong key cannot release it. Open: a reservation belongs to the path, not to the program, so a
   process of this host on the same path (`mt` on `/dev/nst0`) is NOT stopped; and whether the second path of the LTO-8 conflicts.
   Not implemented yet (the rest). Open: which query shows reliably that the drive is busy on its other path
   (TEST UNIT READY, or RESERVE / RELEASE); to be tried on the drive while a write runs. Today `TapeDrive`
@@ -421,7 +447,7 @@ Everything below comes after the milestones and is postponed:
 4. **The REST API** on the new core (started: `tbkd.py`, the greeting and the `/host` paths are done); then remove `write_folder_to_tape.py` and `read_tape_to_folder.py`.
 5. **Drive state machine.** The drive is asked for its state before each step (see "Drives"). Next big item.
 6. System commands: done, see "System commands". `Host` is rebuilt on the new core and has no `subprocess` calls of its own.
-7. Abort and kill of a running job as API requests (see "Job").
+7. Cancel and abort of a running job as API requests (see "Cancel and abort").
 8. **(RC)** The block size benchmark inside the format (see 3).
 
 ## System commands

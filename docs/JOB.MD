@@ -245,7 +245,7 @@ They are not meant for the regular case.
 
 ## What Job does not do
 
-- A queued command has no deadline. Stopping a running job is a matter of the API (abort, kill), not of the queue.
+- A queued command has no deadline. Stopping a running job is a matter of the API (cancel, abort; DESIGN.md), not of the queue.
 - Nothing is stored. The registry and the error archive live in memory, see "Callers, results and errors".
   `Job.Flush()` removes by hand: `killRunning=True` kills and removes everything, `False` removes the finished entries only;
   `drive=` limits it to the entries of one drive.

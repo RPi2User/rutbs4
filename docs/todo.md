@@ -74,7 +74,11 @@ Found on the way, open:
     The clear text TOCs (`*.plain.json` of a restore) are there to evaluate the TOC, which is often called too verbose, see the
     slim proposal [examples/toc_proposal_plain.json](examples/toc_proposal_plain.json). Proposal: with the interface a restore
     need not write them any more.
-  - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
+  - `release`: `POST /host/drive/<id>/release` gives one drive back to the admin while tbkd runs (`TapeDrive.release()`, the
+    heartbeat leaves a released drive alone). A stop of tbkd releases all of them already.
+  - **Cancel and abort** (DESIGN.md, 2026-11-30) as requests of the API. The write of a `FAILED` TOC of a cancel is the same
+    step as for a tape without space left, see below. To settle when it is built: after a canceled restore the kept files
+    cannot be checked, their checksums are in the trailing TOC that was not read.
   - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).
 - **Invalidate the tape if there is no space left.** If the write fails with "No space left on device", the tape gets a
