@@ -31,6 +31,7 @@ class UT_WriteJob(unittest.TestCase):
         - H: unencrypted: plain files on the tape, plain TOC without keys
         - I: no encrypted copy and no other file is made anywhere, however many files there are
         - J: the fingerprint of the tape is the one of the TOCs; without one the request is refused
+        - M: every file below the source is in the TOC, checked by a walk of its own
     The fake tape is truncated by every write, so only the last tape file (the last TOC) is left on it.
     Depdencies:
     - openssl
@@ -340,6 +341,33 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(job.state, "FAILED")
             self.assertFalse(os.path.exists(library))
         print("L_NOT_ON_TAPE")
+
+    def test_M_everyFileIsInTheTOC(self) -> None:
+        "what a walk of its own finds below the source is in the TOC that is on the tape, each once, with its size; nothing else"
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            src: str = os.path.join(tmp, "in")
+            names: list = ["a", "a ", " b", "tab\t", "cr\rx", "back\\slash", "it's", '"quoted"', "$HOME", "*", "-rf", "ümlaut ß",
+                           ".hidden", ".dir/.x", "d/e/f/g/deep", "d/a", "empty"]
+            for n, name in enumerate(names):
+                path: str = os.path.join(src, name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(b"" if name == "empty" else os.urandom(100 + n))
+
+            job: WriteJob = WriteJob(src, td, self.PASSPHRASE, fingerprint="ut-tape")
+            job.queue()
+            self.assertTrue(job.wait(120))
+            self.assertEqual(job.state, "COMPLETED", str(job))
+
+            there: list = sorted((os.path.relpath(os.path.join(base, n), src), os.path.getsize(os.path.join(base, n)))
+                                 for base, _, files in os.walk(src) for n in files)
+            self.assertEqual(len(there), len(names))                        # the walk sees all of them
+            with open(td.path) as f:
+                toc: dict = TableOfContent.open(f.read(), self.PASSPHRASE)
+            listed: list = sorted((e["path"]["rel_path"], e["size"]) for e in toc["body"]["folder"]["files"])
+            self.assertEqual(listed, there)
+        print("M_EVERY_FILE_IN_THE_TOC")
 
 if __name__ == "__main__":
     unittest.main()
