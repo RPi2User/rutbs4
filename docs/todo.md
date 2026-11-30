@@ -71,6 +71,10 @@ Found on the way, open:
   - **Logger into tbkd** (DESIGN.md, one service only): open whether a path to write entries is needed at all, there is no
     command line, every client uses REST. Without it `logd.py`, its unit and `TBKD_LOGD` can go. With it: tbkd listens on all
     addresses without a login, the request log must not write an entry of its own for every entry, no `TBKD_LOGD` for tbkd.
+  - **TOC through the API** (2026-11-30): an interface where a TOC is decrypted and, if wanted, imported into the library.
+    The clear text TOCs (`*.plain.json` of a restore) are there to evaluate the TOC, which is often called too verbose, see the
+    slim proposal [examples/toc_proposal_plain.json](examples/toc_proposal_plain.json). Proposal: with the interface a restore
+    need not write them any more.
   - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
   - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).
