@@ -168,6 +168,9 @@ class UT_TableOfContent(unittest.TestCase):
             self.assertNotIn('"wrong"', seen)
             self.assertNotIn(key, seen)
             self.assertTrue(all(e.command.stdin is None for e in Job.urgent))
+            shown: list = [e._asdict()["command"]["stdout"] for e in Job.urgent]
+            self.assertTrue(shown[0])                       # the sealed TOC is no secret,
+            self.assertEqual(shown[1:], [[], [], []])       # what a decryption puts out (the keys) is never shown
             Job.Flush()
 
     def test_F_removeEncryption(self) -> None:

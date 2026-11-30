@@ -150,7 +150,8 @@ class TableOfContent:
         cmd: str = (Encryption.MODE_CMD[mode] + ("-d" if decrypt else "-e") +
                     " -a -A -pass env:" + Encryption.KEY_ENV)
         # raw: the answer comes back as hex, so any bytes survive
-        result: Command = Job.Run(Command(cmd, raw=True, env={Encryption.KEY_ENV: passphrase}, stdin=data),
+        # secret: what a decryption puts out holds the keys of all files, the registry is read through the API
+        result: Command = Job.Run(Command(cmd, raw=True, env={Encryption.KEY_ENV: passphrase}, stdin=data, secret=decrypt),
                                   TableOfContent.CIPHER_DEADLINE_MS)
         if result.exitCode != 0:
             why: str = bytes.fromhex(result.stderr[0]).decode(errors="replace") if result.stderr else ""    # raw: hex

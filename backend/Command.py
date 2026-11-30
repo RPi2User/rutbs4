@@ -11,12 +11,13 @@ class Command:
     """
     #### === COMMAND ==========================================================
 
-    Command.__init__(cmd: str, filesize: int = -1, raw: bool = False, env: dict = None, stdin: bytes = None):
+    Command.__init__(cmd: str, filesize: int = -1, raw: bool = False, env: dict = None, stdin: bytes = None, secret: bool = False):
     - Requires
         - The command e.g. "cat foo.txt"
     - Supports
         - Filesize
         - Binary / RAW output (0xa5 6a -> "a56a")
+        - secret: its STDOUT holds secrets (a decrypted TOC): `_asdict()` and str() show none of it
         - env: extra environment variables, the place for secrets.
                They never show up in `ps`, _asdict() or str()
         - stdin: bytes for the standard input, e.g. a TOC that goes through `openssl`.
@@ -102,12 +103,14 @@ class Command:
 
     KILL_GRACE: float = 0.1     # seconds to wait after SIGTERM, and again after SIGKILL
 
-    def __init__(self, cmd: str, filesize: int = -1, raw: bool = False, env: dict = None, stdin: bytes = None) -> None: # type: ignore
+    def __init__(self, cmd: str, filesize: int = -1, raw: bool = False, env: dict = None, stdin: bytes = None,    # type: ignore
+                 secret: bool = False) -> None:
         self.cmd: str = cmd
         self.stdin: bytes | None = stdin        # released by start(), see the class doc
         self.stdinSize: int = -1 if stdin is None else len(stdin)
         self.filesize: int = filesize
         self.raw: bool = raw
+        self.secret: bool = secret
         self.env: dict = env or {}
         self.expected_ms: int = 0
         self._clear() # This defaults all vars
@@ -271,7 +274,7 @@ class Command:
 
             "raw": self.raw,
             "exit_code": self.exitCode,
-            "stdout": self.stdout,
+            "stdout": [] if self.secret else self.stdout,
             "stderr": self.stderr,
         }
         return data
