@@ -761,6 +761,25 @@ class UT_Job(unittest.TestCase):
         Job.Forget()
         print(".BE_HOST_ERRORS")
 
+    def test_BF_then(self) -> None:
+        """`then` runs once after a step that completed, never otherwise, and cannot fail the step"""
+        out: io.StringIO = io.StringIO()
+        Log.setup("", out, journal=True)
+        self.addCleanup(Log.setup, "", io.StringIO())
+        done: list = []
+        good: str = Job.Add(Command("true"), then=lambda: done.append("good"))
+        bad: str = Job.Add(Command("false"), then=lambda: done.append("bad"))
+        broken: str = Job.Add(Command("true"), then=lambda: 1 / 0, name="followed")
+        child: str = Job.Add(Command("true"), dependsOn=broken)
+        self.assertTrue(Job.Wait([good, bad, child], 10))
+        Job.Refresh()
+        self.assertEqual(done, ["good"])
+        self.assertEqual((Job.Get(broken).state, Job.Get(child).state), (EntryState.COMPLETED, EntryState.COMPLETED))
+        self.assertIn("<3>JOB   followed: done, but what follows failed, ZeroDivisionError", out.getvalue())
+        with self.assertRaises(ValueError):
+            Job.Add(Command("true"), urgent=True, then=lambda: None)
+        print(".BF_THEN")
+
 if __name__ == '__main__':
     print("UT_Job:")
     unittest.main()

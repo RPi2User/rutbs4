@@ -38,7 +38,7 @@ class TapeDrive:
     ### === TapeDrive ====================================================
 
     A tape drive does a few things, each one a step in the Job queue (returns the entry id, pass it
-    as `dependsOn` to the next step; every step takes `runlist`, `dependsOn`, `always` and `prepare`, see Job):
+    as `dependsOn` to the next step; every step takes `runlist`, `dependsOn`, `always`, `prepare` and `then`, see Job):
 
     | `TapeDrive.`                  | What                                                            |
     |-------------------------------|-----------------------------------------------------------------|
@@ -248,10 +248,11 @@ class TapeDrive:
     # === STATE ===============================================================
 
     def _queue(self, step: TD_State, cmd: Command, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None,
-               deadlineMs: int | None = None, name: str = "") -> str:
+               deadlineMs: int | None = None, name: str = "", then=None) -> str:
         cmd.expected_ms = cmd.expected_ms or self.EXPECTED_MS.get(step, 0)
         entry: str = Job.Add(cmd, tape=self.id, dependsOn=dependsOn, runlist=runlist, always=always, prepare=prepare,
-                             deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs, name=name or step.name)
+                             deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs, name=name or step.name,
+                             then=then)
         self.entries.append((step, entry))
         self.command = cmd
         log.log(logging.INFO if step in {TD_State.REWIND, TD_State.EJECT, TD_State.LOAD} else logging.DEBUG, "%s: %s requested", self.id, step.name.lower())

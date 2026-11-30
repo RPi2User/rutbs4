@@ -48,6 +48,8 @@ class Entry():
         - always:    closing step, runs even if its runlist was aborted
         - prepare:   called right before the Command starts, e.g. to write the file the Command
                      reads. If it raises, the Entry FAILED and the Command never ran
+        - then:      called once, after the Command COMPLETED (not otherwise). What follows a step never
+                     fails it: if it raises, that is an ERROR in the log
         - startAfterCreate: the constructor starts the Command as its last step (urgent Entry,
                      see `Job.Add(urgent=True)`); the Entry is RUNNING from the first moment
         - deadlineMs: killed this long after the start, state KILLED (and the runlist is aborted like after a failure). Urgent Entries always
@@ -73,7 +75,9 @@ class Entry():
 
     def __init__(self, command: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
                  prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-                 startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "", name: str = "") -> None:
+                 startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "", name: str = "",
+                 then: Callable[[], None] | None = None) -> None:
+        self.then: Callable[[], None] | None = then
         self.id: str = str(uuid.uuid4())
         self.name: str = name or command.cmd[:100]      # what the journal says, see `Job.journal`
         self.prepare: Callable[[], None] | None = prepare
@@ -233,14 +237,15 @@ class Job():
     @staticmethod
     def Add(cmd: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
             prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-            urgent: bool = False, deadlineMs: int | None = None, drive: str = "", name: str = "") -> str:
+            urgent: bool = False, deadlineMs: int | None = None, drive: str = "", name: str = "",
+            then: Callable[[], None] | None = None) -> str:
         with Job.lock:
             if id(cmd) in Job.commands:
                 raise ValueError("ERROR: Command already queued, create a new Command object")
 
             if urgent:
-                if tape or dependsOn or runlist or always or prepare or waitFor:
-                    raise ValueError("ERROR: An urgent Entry stands alone: no tape, parent, runlist or prepare")
+                if tape or dependsOn or runlist or always or prepare or waitFor or then:
+                    raise ValueError("ERROR: An urgent Entry stands alone: no tape, parent, runlist, prepare or then")
                 _u: Entry = Entry(cmd, startAfterCreate=True, deadlineMs=Job.DEFAULT_DEADLINE_MS if deadlineMs is None else deadlineMs, drive=drive)    # starts the Command
                 _u.caller = Job.PollCaller()
                 Job.urgent.append(_u)
@@ -252,7 +257,8 @@ class Job():
             for parent in ([dependsOn] if dependsOn else []) + list(waitFor or []):
                 Job.Get(parent)         # raises LookupError if the parent is unknown
 
-            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive, name=name)
+            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive, name=name,
+                              then=then)
             _e.caller = Job.lists.get(runlist, "") if runlist else Job.PollCaller()
             Job.queue.append(_e)
             Job._register(_e)
@@ -552,6 +558,11 @@ class Job():
         if not e.command.running:
             e.state = EntryState.COMPLETED if e.command.exitCode == 0 else EntryState.FAILED
             Job.journal(e, "END")
+            if e.state is EntryState.COMPLETED and e.then is not None:
+                try:
+                    e.then()
+                except Exception as ex:     # the step itself is done, whatever follows it
+                    log.error("%s: done, but what follows failed, %s: %s", e.name, type(ex).__name__, ex)
         elif e.deadlineMs > 0 and time.monotonic() > e.deadline:
             e.command.kill()
             e.command.killed = True
