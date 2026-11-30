@@ -13,16 +13,20 @@ import logging
 import time
 
 from flasgger import Swagger  # type: ignore
-from flask import Flask, Response, g, jsonify, request
+from flask import Flask, g, request
+from flask.wrappers import Response as FlaskResponse
 from werkzeug.serving import make_server
 
+from backend.Host import Host
 from backend.Job import Job
 from backend.Log import Log
+from backend.Response import Response
 from backend.Version import Version
 
-HOST = "0.0.0.0"
+ADDRESS = "0.0.0.0"
 PORT = 5533
 
+host = Host()       # the only global state: every request is answered by it
 app = Flask(__name__)
 app.logger = Log.get("REST")        # an exception of a request is logged like everything else
 swagger = Swagger(app, template={"info": {"title": Version.NAME, "version": Version.text(), "description": "REST API of the tape backend"}})
@@ -34,7 +38,7 @@ def start_clock() -> None:
 
 
 @app.after_request
-def log_request(response: Response) -> Response:
+def log_request(response: FlaskResponse) -> FlaskResponse:     # also the 404 and 500 that Flask makes itself
     if response.status_code >= 500:
         level = logging.ERROR
     elif request.method in ("GET", "HEAD", "OPTIONS"):
@@ -69,15 +73,15 @@ def get_host_version() -> Response:
               type: integer
               example: 16384
     """
-    return jsonify(Version._asdict())
+    return host.version()
 
 
 def main() -> None:
     Log.setup()
     Job.KillAtExit()        # a stop of the service takes every running command with it
     logging.getLogger("werkzeug").setLevel(logging.ERROR)       # the requests are logged by log_request()
-    server = make_server(HOST, PORT, app, threaded=True)
-    Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), HOST, PORT)
+    server = make_server(ADDRESS, PORT, app, threaded=True)
+    Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), ADDRESS, PORT)
     server.serve_forever()
 
 
