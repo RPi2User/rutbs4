@@ -395,8 +395,10 @@ class Job():
                 killed: int = 0
                 for entry in Job.queue + Job.urgent:
                     if mine(entry) and entry.state is EntryState.RUNNING:
-                        entry.command.kill()
-                        killed += 1
+                        entry.command.status()
+                        if entry.command.running:      # it may have ended and nobody looked since
+                            entry.command.kill()
+                            killed += 1
                 if killed:
                     log.warning("flush: %d running Entries killed%s", killed, " of drive " + drive if drive else "")
                 Job._remove({e.id for e in Job.queue + Job.urgent if mine(e)})

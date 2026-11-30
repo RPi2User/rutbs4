@@ -780,6 +780,22 @@ class UT_Job(unittest.TestCase):
             Job.Add(Command("true"), urgent=True, then=lambda: None)
         print(".BF_THEN")
 
+    def test_BG_flushCountsWhatRuns(self) -> None:
+        """a Flush says that it killed something only if something still ran"""
+        out: io.StringIO = io.StringIO()
+        Log.setup("", out, journal=True)
+        self.addCleanup(Log.setup, "", io.StringIO())
+        Job.Add(Command("true"), name="ended, nobody looked")
+        Job.Refresh()
+        sleep(0.3)
+        Job.Flush()
+        self.assertNotIn("killed", out.getvalue())
+        Job.Add(Command("sleep 5"))
+        Job.Refresh()
+        Job.Flush()
+        self.assertIn("flush: 1 running Entries killed", out.getvalue())
+        print(".BG_FLUSH_COUNTS")
+
 if __name__ == '__main__':
     print("UT_Job:")
     unittest.main()
