@@ -24,7 +24,7 @@ There are two generations of code in the repository:
 
 | Status | Files |
 |--------|-------|
-| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py`, `logd.py`, `tbkd.py`, `Host`, `Response` (the last three need `flask`, `tbkd.py` also `flasgger`) |
+| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py`, `logd.py`, `tbkd.py`, `Host`, `Response` (the last three need `flask`, `Host` also `psutil`, `tbkd.py` also `flasgger`) |
 | **Archived** in `rest/`, unchanged, not runnable | `Host`, `Response`, `rbs_backend.py`, `UT_Host.py` — the old REST layer. Still written against the package `tbk`, which no longer exists. Its paths are ported one by one. |
 
 Conventions used by all current classes:
@@ -329,13 +329,17 @@ serial number. The `sg` device, the `wwid`, vendor and model are optional: witho
 
 One mounted file system from `findmnt`: `filesystem`, `fstype`, `size`, `used`, `avail`,
 `mountpoint`. `Mount.list()` returns all, `Mount.of(path)` the one that holds an existing
-path (`None` otherwise). `ReadJob` uses it to see whether the target has room; `Host` will use it for its status.
+path (`None` otherwise). `ReadJob` uses it to see whether the target has room; `Host.mounts()` reports them.
 
 ### Host.py and Response.py
 
 `Host` is the logic behind the REST API: every public method answers with a `Response` (a Flask response with `_asdict()`
 and `__str__()`), `tbkd.py` hands it out as it is. The body is `json.dumps()` of a dict. The last answer is kept in
-`Host.response`. So far there are `version()` and `log(after)`.
+`Host.response`, except those of `heartbeat()`, `status()` (it contains the last one) and `log()`. One method per path:
+`heartbeat()`, `version()`, `status()`, `drives()`, `mounts()`, `setThreadlimit(count)`, `debug()`, `log(after)`.
+`Host(machine_id=..., pool=...)` takes the file of the fingerprint and what finds the drives (the tests hand in fakes);
+`start()` finds the drives once, every later question looks for them again (`TD_Pool` keeps the known ones). What it tells
+about a tape is what was known when the drive was last asked.
 
 ### rest/Response.py — archived
 
@@ -471,28 +475,35 @@ journalctl -u tbkd-logd -o short-iso-precise
 
 ### tbkd.py and tbkd.service
 
-The backend, the start of the new REST layer: Flask on port 5533 (all addresses, no login).
+The backend, the start of the new REST layer: Flask on port 5533 (all addresses, no login). At its start it starts the
+scheduler (`Job.Work()`), finds the drives and reserves them. The paths below `/host` of the old API are ported.
 
 | Path | Answer |
 |------|--------|
+| `GET /host` | heartbeat: 200, empty |
 | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
+| `GET /host/status` | `timestamp`, `hostname`, `host_uuid` (`/etc/machine-id`), `ip_addr`, `uptime` (s), `cpu_by_core` (percent, measured over 0.1 s), `thread_count`, `thread_limit`, `mem` (bytes), `load`, `tape_drives`, `last_response` |
+| `GET /host/drives` | `timestamp`, `tape_drives` (`TapeDrive._asdict()`), `messages` of the search; 204 if there is no drive |
+| `GET /host/mounts` | `timestamp`, `mounts` (`Mount`, bytes), without tmpfs, devtmpfs and efivarfs |
+| `POST /host/threadlimit/<count>` | sets `Job.limit`; 400 if not between 1 and the threads of the host |
+| `GET /host/debug` | 418 "No Bugs found"; the place to try something out if `Host.DEBUG` is set |
 | `GET /host/log` | list of the log entries of `tbkd`, oldest first; `?after=<number>` only the later ones, 400 if that is no number |
 | `/apidocs/` | Swagger UI |
 
 Every request is one entry of the domain `REST` (DEBUG if it only reads, INFO if it changes something, ERROR for a 5xx),
 an exception of a request goes there as well. The entries of `logd.py` are in its own process, `/host/log` does not
-show them. It needs `flask` and `flasgger`: on Debian the packages `python3-flask` and `python3-flasgger`, Fedora has no package
-of Flasgger, there a venv is the way:
+show them. It needs `flask`, `flasgger` and `psutil`: on Debian the packages `python3-flask`, `python3-flasgger` and
+`python3-psutil`, Fedora has no package of Flasgger, there a venv is the way:
 
 ```
-python3 -m venv ~/.venvs/tbkd && ~/.venvs/tbkd/bin/pip install flask flasgger
+python3 -m venv ~/.venvs/tbkd && ~/.venvs/tbkd/bin/pip install -r docs/requirements.txt
 ~/.venvs/tbkd/bin/python tbkd.py
 ```
 
 The unit starts it from `/opt/rutbs4`.
 
 ```
-sudo apt install python3-flask python3-flasgger
+sudo apt install python3-flask python3-flasgger python3-psutil
 sudo ln -s /opt/rutbs4/tbkd.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now tbkd
 curl http://127.0.0.1:5533/host/version
 journalctl -u tbkd -o short-iso-precise
@@ -516,8 +527,8 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Version.py` | 16 bit version value | — |
 | `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal, the kept entries | — |
 | `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a message cannot fake a line | — |
-| `UT_Host.py` | the answer of `Host` is a `Response`, it is kept, `_asdict()`, version and log; skipped without `flask` | `flask` |
-| `UT_Tbkd.py` | the version and log paths, Swagger, the request log, 404 / 405 / 500; skipped without `flask` and `flasgger` | `flask`, `flasgger` |
+| `UT_Host.py` | every method of `Host`: its answer, what is kept, status, drives over a fake sysfs, mounts, thread limit; skipped without `flask` and `psutil` | `flask`, `psutil` |
+| `UT_Tbkd.py` | the paths, Swagger, the request log, 404 / 405 / 500; skipped without `flask`, `flasgger` and `psutil` | `flask`, `flasgger`, `psutil` |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
 | `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |

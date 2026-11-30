@@ -26,15 +26,16 @@
   (`dd | openssl -d | tee file | openssl sha256 -r`), the compare is a step after the last TOC, no second read. Measured on mule: 15 min 41 s for 50 GiB
   (2 threads, one HDD), 18 of 18 files identical; the first version read every file twice and took 47 min. It does not check what the disk made of the bytes.
 - **Thread limit on a single disk:** the default of 4 is meant for a RAID of four disks. On a single HDD (mule) it is `--threads 1`, the operator sets it.
-- **REST backend:** the new one is `tbkd.py` (2026-11-30), it tells its version and its log; request log, `Log.setup()` and `Job.KillAtExit()`
-  are in. The old one in `rest/` is not ported: it does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive`
-  arguments), `Status` and `TableOfContent` are undefined in `rbs_backend.py`. The way the drive is driven (Job, TapeDrive, WriteJob,
+- **REST backend:** `tbkd.py`; the paths below `/host` are ported (2026-11-30). Still in the old `rest/` (not runnable): the
+  paths below `/drive` including the TOC ones, and the greeting at `/`. The way the drive is driven (Job, TapeDrive, WriteJob,
   ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with the next paths:
-  - **Log:** `Host.setThreadlimit` writes `thread limit 4 -> 2` (INFO; `Job.limit` is a plain attribute, nothing else can see the change).
-    `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it).
-  - **Logger into tbkd** (DESIGN.md, one service only), proposal: `POST /log` in `tbkd.py`, `TBKD_LOGD` points to port 5533, then
-    `logd.py` and its unit are removed. To settle then: tbkd listens on all addresses without a login, `logd.py` on 127.0.0.1 only;
-    the request log must not write an entry of its own for every `/log`; tbkd must not have `TBKD_LOGD` set.
+  - **Log:** `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it).
+  - **Status** (DESIGN.md): the mounts and the jobs are not part of `/host/status` yet; the two command line arguments (TOC
+    directory, machine id file) are not there.
+  - **Tape in the status:** it is what was known when the drive was last asked, a cartridge changed by hand is not seen.
+  - **Logger into tbkd** (DESIGN.md, one service only): open whether a path to write entries is needed at all, there is no
+    command line, every client uses REST. Without it `logd.py`, its unit and `TBKD_LOGD` can go. With it: tbkd listens on all
+    addresses without a login, the request log must not write an entry of its own for every entry, no `TBKD_LOGD` for tbkd.
   - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
   - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).
