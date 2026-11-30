@@ -93,12 +93,13 @@ class ReadJob:
         self.drive.requireTape()
 
         d: TapeDrive = self.drive
-        r: str = self.runlist
-        ids: List[str] = [
-            d.Rewind(runlist=r),
-            d.Read(runlist=r, count=self.TOC_BLOCKS),
-            d.Rewind(runlist=r, always=True),
-        ]
+        with Job.lock:      # the fingerprint is not known yet, there is no tape job without one: this one is the host's
+            r: str = Job.NewList(Job.host)
+            ids: List[str] = [
+                d.Rewind(runlist=r),
+                d.Read(runlist=r, count=self.TOC_BLOCKS),
+                d.Rewind(runlist=r, always=True),
+            ]
         Job.Wait(ids)
         self._first = self._text(ids[1])
 
@@ -175,26 +176,26 @@ class ReadJob:
         self._check(entries)
         files: List[File] = [File.Restore(e, self.targetDir) for e in entries]     # ValueError: nothing is created before this
 
-        d: TapeDrive = self.drive
-        r: str = self.runlist
-        self._plan = plan
-        self._passphrase = passphrase
-        self.files = files
+        with Job.lock:      # a job of the tape: it replaces the results of the last one, JobBusy while that one runs
+            r: str = Job.NewList(plan["header"]["fingerprint"], self.runlist)
+            d: TapeDrive = self.drive
+            self._plan = plan
+            self._passphrase = passphrase
+            self.files = files
 
-        d.Rewind(runlist=r)
-        d.Read("/dev/null", runlist=r, count=self.TOC_BLOCKS)      # the first TOC is known already, read past it
-        decrypted: List[str] = []
-        for f in self.files:
-            decrypted.append(f.Read(d, f.path.path, runlist=r, blocksize=blocksize, checksum=True))   # decrypted and summed on the way, "" for an empty plain file
-        step = d.Read(runlist=r, count=self.TOC_BLOCKS)
-        self._lastRead: str = step
-        self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id)
-        for f, ready in zip(self.files, decrypted):     # the checksums are in the last TOC: they are compared when it is read
-            f.Validate(runlist=r, dependsOn=self.lastToc, drive=d.id, waitFor=[ready] if ready else None, targetLater=True)
-        rewound: str = d.Rewind(runlist=r, always=True)
-        Job.Add(Command("true"), runlist=r, waitFor=[rewound, self.lastToc], always=True, prepare=self._closing, drive=d.id)
+            d.Rewind(runlist=r)
+            d.Read("/dev/null", runlist=r, count=self.TOC_BLOCKS)      # the first TOC is known already, read past it
+            decrypted: List[str] = []
+            for f in self.files:
+                decrypted.append(f.Read(d, f.path.path, runlist=r, blocksize=blocksize, checksum=True))   # decrypted and summed on the way, "" for an empty plain file
+            step = d.Read(runlist=r, count=self.TOC_BLOCKS)
+            self._lastRead: str = step
+            self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id)
+            for f, ready in zip(self.files, decrypted):     # the checksums are in the last TOC: they are compared when it is read
+                f.Validate(runlist=r, dependsOn=self.lastToc, drive=d.id, waitFor=[ready] if ready else None, targetLater=True)
+            rewound: str = d.Rewind(runlist=r, always=True)
+            Job.Add(Command("true"), runlist=r, waitFor=[rewound, self.lastToc], always=True, prepare=self._closing, drive=d.id)
 
-        with Job.lock:
             self.entries = [e.id for e in Job.queue if e.runlist == r]
         return self.entries
 

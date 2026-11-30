@@ -119,13 +119,12 @@ class BlockSizeBenchmark:
         if tape.write_protect:
             raise ValueError("The tape is write protected")
 
-        r: str = self.runlist
-        for bs in self.candidates:
-            rewound: str = self.drive.Rewind(runlist=r, always=True)     # without a tape dd would wait for one
-            self.steps.append((bs, self.drive.WriteRandom(self.size, bs, runlist=r, dependsOn=rewound, always=True)))
-        self.drive.Rewind(runlist=r, always=True)
-
-        with Job.lock:
+        with Job.lock:      # part of a format: a job of the host
+            r: str = Job.NewList(Job.host, self.runlist)
+            for bs in self.candidates:
+                rewound: str = self.drive.Rewind(runlist=r, always=True)     # without a tape dd would wait for one
+                self.steps.append((bs, self.drive.WriteRandom(self.size, bs, runlist=r, dependsOn=rewound, always=True)))
+            self.drive.Rewind(runlist=r, always=True)
             self.entries = [e.id for e in Job.queue if e.runlist == r]
         return self.entries
 

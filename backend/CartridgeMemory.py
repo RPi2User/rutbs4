@@ -83,14 +83,14 @@ class CartridgeMemory:
         self._refresh()
         return self._error
 
-    def _add(self, call: CallCommand, pending: str) -> str:
+    def _add(self, call: CallCommand, pending: str, runlist: str = "") -> str:
         self._refresh()
         if self._pending:
             raise RuntimeError("ERROR: A step on the cartridge memory is still running")
         if not self.device:
             raise ValueError("ERROR: No device for the cartridge memory")
         self.cmd = call
-        self.entry = Job.Add(self.cmd, tape=self.drive)
+        self.entry = Job.Add(self.cmd, tape=self.drive, runlist=runlist)
         self._pending = pending
         return self.entry
 
@@ -98,7 +98,7 @@ class CartridgeMemory:
         """Queues the reading, returns the entry id. The fields follow when it succeeded."""
         return self._add(CallCommand(self.ioctl.readAttributes, self.device), "READ")
 
-    def format(self) -> str:
+    def format(self, runlist: str = "") -> str:
         """Always makes a new fingerprint. Queues the writing and the reading back, returns the entry id; the fields are what the chip says."""
         values: List[str] = [self.APP_NAME, "%04x" % Version.word(), str(uuid.uuid4())]
 
@@ -106,7 +106,7 @@ class CartridgeMemory:
             self.ioctl.writeAttributes(device, values)
             return self.ioctl.readAttributes(device)
 
-        return self._add(CallCommand(writeAndRead, self.device), "WRITE")
+        return self._add(CallCommand(writeAndRead, self.device), "WRITE", runlist)
 
     @staticmethod
     def parse(data: bytes) -> Dict[int, str]:

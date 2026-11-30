@@ -31,8 +31,7 @@ class Fingerprint:
     def of(drive: TapeDrive) -> str:
         drive.requireTape()
         memory = drive.tape.cartridgeMemory
-        if memory.entry:
-            Job.Wait([memory.entry], 60)
+        Fingerprint._chipRead(memory)
         if memory.fingerprint:
             return memory.fingerprint
         with tempfile.TemporaryDirectory() as target:
@@ -47,9 +46,10 @@ class Fingerprint:
         if drive.tape.write_protect:
             raise ValueError("The tape is write protected")
         memory = drive.tape.cartridgeMemory
-        if memory.entry:
-            Job.Wait([memory.entry], 60)
-        Job.Wait([memory.format()], 60)
+        Fingerprint._chipRead(memory)
+        with Job.lock:      # a format is a job of the host: the tape has no fingerprint yet, or loses it
+            chip: str = memory.format(runlist=Job.NewList(Job.host))
+        Job.Wait([chip], 60)
         if not memory.error and memory.fingerprint:
             return memory.fingerprint
 
@@ -59,11 +59,25 @@ class Fingerprint:
         with tempfile.TemporaryDirectory() as empty:
             toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)
         toc.removeEncryption()
-        rewind: str = drive.Rewind()
-        written: str = drive.Write(blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind)
-        Job.Get(written).command.feed(toc.seal().encode())
-        closing: str = drive.Rewind(dependsOn=written, always=True)
+        sealed: bytes = toc.seal().encode()
+        with Job.lock:      # a list of its own: the chip that said no would abort it
+            r: str = Job.NewList(Job.host)
+            rewind: str = drive.Rewind(runlist=r)
+            written: str = drive.Write(runlist=r, blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind)
+            Job.Get(written).command.feed(sealed)
+            closing: str = drive.Rewind(runlist=r, dependsOn=written, always=True)
+            steps = [Job.Get(e) for e in (rewind, written, closing)]
         Job.Wait([closing], 600)
-        if not all(Job.Get(e).state.name == "COMPLETED" for e in (rewind, written, closing)):
-            raise RuntimeError("The tape could not be formatted: " + " ".join(Job.Get(written).command.stderr))
+        if not all(step.state.name == "COMPLETED" for step in steps):
+            raise RuntimeError("The tape could not be formatted: " + " ".join(steps[1].command.stderr))
         return header.fingerprint
+
+    @staticmethod
+    def _chipRead(memory) -> None:
+        "waits for a read of the chip that is queued"
+        if not memory.entry:
+            return
+        try:
+            Job.Wait([memory.entry], 60)
+        except LookupError:
+            pass        # finished and gone from the registry already
