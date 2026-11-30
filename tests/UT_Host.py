@@ -2,13 +2,15 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from time import sleep, time
 from unittest import mock
 
 # Module imports
+from backend.CallCommand import CallCommand
 from backend.Command import Command
-from backend.Job import Job
+from backend.Job import EntryState, Job
 from backend.Log import Log
 from backend.Mount import Mount
 from backend.TD_Pool import TD_Pool
@@ -286,6 +288,69 @@ class UT_Host(unittest.TestCase):
             host.stop()
         self.assertIn("<3>TOC   The TOC library cannot be made", out.getvalue())
         print(".O_LIBRARY")
+
+    def test_AP_shutdown(self) -> None:
+        "the end: what cannot be killed is waited for, the rest is stopped, nothing new starts, then every drive is released"
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+        host = self._host()
+        self._plug("nst0")
+        self._plug("nst1")
+        host.beat()
+        events: list = []
+
+        def eject() -> None:
+            sleep(0.4)
+            events.append("eject done")
+
+        call = Job.Add(CallCommand(eject), tape="a", name="EJECT")
+        process = Job.Add(Command("sleep 30"), tape="b", name="WRITE")
+        later: list = []
+        Job.Add(Command("true"), dependsOn=call, then=lambda: later.append("started"))
+        Job.Work(20)
+        while Job.Get(process).state is not EntryState.RUNNING or Job.Get(call).state is not EntryState.RUNNING:
+            sleep(0.01)
+        command = Job.Get(process).command
+
+        def released(drive, operation) -> bool:
+            command.status()
+            events.append((operation.__name__, os.path.basename(drive.path), command.running, len(Job.queue)))
+            return True
+
+        began = time()
+        with mock.patch.object(FakeTapeDrive, "_reservation", autospec=True, side_effect=released):
+            host.shutdown()
+        self.assertLess(time() - began, 10)             # the process was not waited for
+        self.assertEqual(events, ["eject done", ("release", "nst0", False, 0), ("release", "nst1", False, 0)])
+        self.assertEqual((later, Job.scheduler), ([], None))
+        self.assertIn("waiting for", out.getvalue())
+        print(".P_SHUTDOWN")
+
+    def test_AQ_shutdownGivesUp(self) -> None:
+        "a call that never returns does not hold the stop; a drive that cannot be released is in the log, the others are released"
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+        host = self._host()
+        self._plug("nst0")
+        self._plug("nst1")
+        host.beat()
+        stuck = threading.Event()
+        call = Job.Add(CallCommand(stuck.wait), tape="a", name="REWIND")
+        Job.Refresh()
+        self.addCleanup(stuck.set)
+        asked: list = []
+
+        def release(drive) -> bool:
+            asked.append(os.path.basename(drive.path))
+            if len(asked) == 1:
+                raise OSError("busy")
+            return True
+
+        with mock.patch.object(Host, "STOP_WAIT", 0.2), mock.patch.object(FakeTapeDrive, "release", autospec=True, side_effect=release):
+            host.shutdown()
+        self.assertEqual(asked, ["nst0", "nst1"])
+        self.assertIn("not released, OSError: busy", out.getvalue())
+        print(".Q_SHUTDOWN_GIVES_UP")
 
 if __name__ == '__main__':
     unittest.main()

@@ -8,7 +8,8 @@ from typing import Callable, List
 
 import psutil  # type: ignore
 
-from backend.Job import Job
+from backend.CallCommand import CallCommand
+from backend.Job import EntryState, Job
 from backend.Log import Log
 from backend.Mount import Mount
 from backend.Response import Response
@@ -31,6 +32,10 @@ class Host:
     drive what changed (`TapeDrive.poll()`), and takes the load, the mounts and the jobs. `status()`, `drives()` and
     `mounts()` answer with what the last beat saw, with its `timestamp`; they ask nobody.
 
+    **The drives are ours as long as tbkd runs**: `shutdown()`, the end of the server, gives them back. It ends the heartbeat,
+    waits for a rewind, eject or load that runs (they cannot be killed), stops everything else and releases every drive. After
+    a crash a drive stays reserved until the next `shutdown()` of this host.
+
     The host is online whatever its drives do: a search that fails or a drive that cannot describe itself is part of the answer
     (and of the log), never an exception.
 
@@ -42,6 +47,7 @@ class Host:
     | `response`              | the last answer, status 0 before the first                                              |
     | `start()`, `stop()`     | makes the TOC library; the heartbeat in its own thread: at once, then every `interval` s |
     | `beat()`                | one heartbeat, returns what it saw                                                      |
+    | `shutdown()`            | the end: no heartbeat, nothing runs any more, every drive is released                   |
     | `greeter()`             | 200, `Host.GREETING` as text                                                            |
     | `heartbeat()`           | 200, empty (is the host there?)                                                         |
     | `status()`              | 200, `_asdict()` as JSON: the host, its load, drives, mounts, jobs                      |
@@ -62,6 +68,8 @@ class Host:
     MACHINE_ID: str = "/etc/machine-id"
     HIDDEN_FILESYSTEMS = ("tmpfs", "devtmpfs", "efivarfs")
     HEARTBEAT: float = 30           # seconds between two looks at the host
+    STOP_WAIT: float = 150          # seconds a stop waits for what cannot be killed (rewind, eject), see tbkd.service
+    BEAT_WAIT: float = 10           # and for a heartbeat that runs, a hung drive must not hold the stop
     TOC_DIR: str = "/var/lib/tbkd/tocs"
 
     def __init__(self, machine_id: str = MACHINE_ID, pool: Callable[[], TD_Pool] = TD_Pool, tocDir: str = TOC_DIR) -> None:
@@ -87,8 +95,32 @@ class Host:
     def stop(self) -> None:
         self._stopped.set()
         if self._thread is not None:
-            self._thread.join()
+            self._thread.join(self.BEAT_WAIT)
             self._thread = None
+
+    def shutdown(self) -> None:
+        self.stop()
+        Job.Stop()          # from here on nothing new starts
+        self._awaitDrives()
+        Job.Flush()         # asks every command to end, and kills what does not
+        for drive in list(self.pool.drives) if self.pool else []:
+            try:
+                drive.release()     # refused (and in the log) if a command that cannot be killed still holds the drive
+            except Exception as ex:
+                Log.get("TAPE").error("%s: not released, %s: %s", drive.path, type(ex).__name__, ex, exc_info=True)
+
+    def _awaitDrives(self) -> None:
+        "A rewind, eject or load is a call that cannot be interrupted: it is waited for, the drive is in a known state then."
+        with Job.lock:
+            calls = [e.command for e in Job.queue if e.tape and e.state is EntryState.RUNNING and isinstance(e.command, CallCommand)]
+        end: float = time.monotonic() + self.STOP_WAIT
+        for call in calls:
+            call.status()
+            if call.running:
+                Log.get("TAPE").info("waiting for %s", call.cmd)
+            while call.running and time.monotonic() < end:
+                time.sleep(0.05)
+                call.status()
 
     def beat(self) -> dict:
         with self._beating:

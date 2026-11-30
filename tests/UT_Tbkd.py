@@ -104,13 +104,24 @@ class UT_Tbkd(unittest.TestCase):
         for argv, expected in (([], "/var/lib/tbkd/tocs"), (["--toc-dir", "/mnt/foo/tbkd"], "/mnt/foo/tbkd")):
             with mock.patch("sys.argv", ["tbkd.py"] + argv), mock.patch.object(tbkd, "make_server"), \
                  mock.patch.object(Job, "KillAtExit"), mock.patch.object(Job, "Work"), mock.patch.object(tbkd.host, "start"), \
-                 mock.patch.object(Log, "setup"):
+                 mock.patch.object(tbkd.host, "shutdown"), mock.patch.object(Log, "setup"):
                 tbkd.main()
             self.assertEqual(tbkd.host.tocDir, expected, argv)
         with mock.patch("sys.argv", ["tbkd.py", "--port", "1"]), mock.patch("sys.stderr", io.StringIO()):
             with self.assertRaises(SystemExit):
                 tbkd.main()
         print(".G_ARGUMENTS")
+
+    def test_AH_stop(self) -> None:
+        "however the server ends, also by the SystemExit of a SIGTERM, the host shuts down"
+        with mock.patch("sys.argv", ["tbkd.py"]), mock.patch.object(tbkd, "make_server") as server, \
+             mock.patch.object(Job, "KillAtExit"), mock.patch.object(Job, "Work"), mock.patch.object(tbkd.host, "start"), \
+             mock.patch.object(tbkd.host, "shutdown") as shutdown, mock.patch.object(Log, "setup"):
+            server.return_value.serve_forever.side_effect = SystemExit(143)
+            with self.assertRaises(SystemExit):
+                tbkd.main()
+        shutdown.assert_called_once_with()
+        print(".H_STOP")
 
 if __name__ == '__main__':
     unittest.main()

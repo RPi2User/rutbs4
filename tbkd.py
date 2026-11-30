@@ -10,6 +10,9 @@ The paths are described by Swagger at `/apidocs/`. It listens on all addresses, 
 (see DESIGN.md, "Bring your own security"). Every request is one entry of the domain `REST`: DEBUG if it only reads,
 INFO if it changes something, ERROR if it ends with a 5xx.
 
+The drives are reserved while it runs: a stop gives them back (`Host.shutdown()`). After a crash,
+`systemctl restart tbkd` followed by `systemctl stop tbkd` does it.
+
 The only argument, `--toc-dir`, is the directory of the TOC library (default `/var/lib/tbkd/tocs`).
 """
 import argparse
@@ -307,7 +310,10 @@ def main() -> None:
     Job.Work()              # the steps of the drives run in the queue
     Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), ADDRESS, PORT)
     host.start()            # the heartbeat finds and reserves the drives, in its own thread: a hung one does not delay the server
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:            # a stop (SIGTERM) or Ctrl+C: the drives go back to the host
+        host.shutdown()
 
 
 if __name__ == "__main__":

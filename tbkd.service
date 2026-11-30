@@ -16,6 +16,8 @@ SyslogIdentifier=tbkd
 Environment=TBKD_LOG=
 Restart=always
 RestartSec=5
+# a stop releases the drives; it waits for a rewind or eject that runs (Host.STOP_WAIT)
+TimeoutStopSec=180
 # a stop ends with 128 + SIGTERM (Job.KillAtExit), that is no failure
 SuccessExitStatus=143
 
