@@ -11,6 +11,11 @@ codes of 2026-11-28). Old and new `openssl` calls read each other in all four mo
 
 - **Blocked:** the LTO-3 on mule reported `Medium Error, Cartridge fault, Error on write filemark` on 2026-11-30 12:01, as on
   2026-11-29 12:29 and 17:28. Cause (2026-11-30): the power supply of the workstation is too weak.
+  After the reset and a `Load()` it came again at 12:11, at the first file mark written.
+- **Bug, to fix before the merge:** if the TOC directory does not exist, every file is written, then the step of the trailing TOC
+  fails because the copy cannot be stored (`WriteJob._lastToc`): the tape has no trailing TOC and is not valid. Reproduced
+  on 2026-11-30 with the current code and with that of the LTO-8 backup of 2026-11-29. Refuse such a directory before anything
+  is written, and a copy that fails must never stop the TOC on the tape.
 - LTO-3, needed before the merge:
   - [ ] The tests of the real drive (`TBKD_TEST_TAPE=1`): `UT_ReadJob` E and F, `UT_Tape` JA. On 2026-11-30 only JA passed, E hit
     the fault, F found the drive not ready after it.
