@@ -241,7 +241,9 @@ as fast and as politely as possible.
 **Cancel asks to end a read or a write and to come back to a clean state.**
 
 - Restore: end the running processes, rewind, keep the files that were read, delete the incomplete one, report that the
-  drive is ready to read again.
+  drive is ready to read again. The tape is not wound to its end for the checksums: the kept files are reported as
+  **unchecked**, with the recommendation to delete them (a new restore writes them again; today it is refused while a file
+  exists in the target).
 - Write, much simpler: stop `dd`, rewind, write a TOC whose header says `FAILED` to the begin, rewind. The tape stays
   properly formatted and all its files are "deleted": a write at the begin sets the end of the data right behind it, so
   only the TOC can be read. It is not a secure erase.
