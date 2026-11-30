@@ -6,7 +6,11 @@ StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=/opt/rutbs4
+# the TOC library is /var/lib/tbkd/tocs, --toc-dir DIR for another one
 ExecStart=/usr/bin/python3 /opt/rutbs4/tbkd.py
+# systemd makes /var/lib/tbkd
+StateDirectory=tbkd
+StateDirectoryMode=0700
 SyslogIdentifier=tbkd
 # the level per domain, e.g. TAPE=DEBUG,REST=WARNING
 Environment=TBKD_LOG=

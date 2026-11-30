@@ -99,5 +99,18 @@ class UT_Tbkd(unittest.TestCase):
         self.assertEqual(self.client.delete("/host/errors").status_code, 200)
         print(".F_PATHS")
 
+    def test_AG_arguments(self) -> None:
+        "--toc-dir is the only argument, the library is /var/lib/tbkd/tocs without it"
+        for argv, expected in (([], "/var/lib/tbkd/tocs"), (["--toc-dir", "/mnt/foo/tbkd"], "/mnt/foo/tbkd")):
+            with mock.patch("sys.argv", ["tbkd.py"] + argv), mock.patch.object(tbkd, "make_server"), \
+                 mock.patch.object(Job, "KillAtExit"), mock.patch.object(Job, "Work"), mock.patch.object(tbkd.host, "start"), \
+                 mock.patch.object(Log, "setup"):
+                tbkd.main()
+            self.assertEqual(tbkd.host.tocDir, expected, argv)
+        with mock.patch("sys.argv", ["tbkd.py", "--port", "1"]), mock.patch("sys.stderr", io.StringIO()):
+            with self.assertRaises(SystemExit):
+                tbkd.main()
+        print(".G_ARGUMENTS")
+
 if __name__ == '__main__':
     unittest.main()

@@ -34,13 +34,13 @@ class Host:
     The host is online whatever its drives do: a search that fails or a drive that cannot describe itself is part of the answer
     (and of the log), never an exception.
 
-    `Host(machine_id=..., pool=...)`: the file with the fingerprint of the host, and what finds the drives (the tests hand in fakes).
-    The fingerprint is the caller of the batch jobs of the host (`Job.host`).
+    `Host(machine_id=..., pool=..., tocDir=...)`: the file with the fingerprint of the host, what finds the drives (the tests
+    hand in fakes) and the directory of the TOC library. The fingerprint is the caller of the batch jobs of the host (`Job.host`).
 
     | `Host.`                 | Description                                                                             |
     |-------------------------|-----------------------------------------------------------------------------------------|
     | `response`              | the last answer, status 0 before the first                                              |
-    | `start()`, `stop()`     | the heartbeat in a thread of its own: at once, then every `interval` seconds            |
+    | `start()`, `stop()`     | makes the TOC library; the heartbeat in its own thread: at once, then every `interval` s |
     | `beat()`                | one heartbeat, returns what it saw                                                      |
     | `greeter()`             | 200, `Host.GREETING` as text                                                            |
     | `heartbeat()`           | 200, empty (is the host there?)                                                         |
@@ -62,11 +62,13 @@ class Host:
     MACHINE_ID: str = "/etc/machine-id"
     HIDDEN_FILESYSTEMS = ("tmpfs", "devtmpfs", "efivarfs")
     HEARTBEAT: float = 30           # seconds between two looks at the host
+    TOC_DIR: str = "/var/lib/tbkd/tocs"
 
-    def __init__(self, machine_id: str = MACHINE_ID, pool: Callable[[], TD_Pool] = TD_Pool) -> None:
+    def __init__(self, machine_id: str = MACHINE_ID, pool: Callable[[], TD_Pool] = TD_Pool, tocDir: str = TOC_DIR) -> None:
         self.response: Response = Response(response="", mimetype="text/plain", status=0)
         self.uuid: str = self._read(machine_id)
         Job.host = self.uuid or "host"
+        self.tocDir: str = tocDir
         self.pool: TD_Pool | None = None
         self._newPool: Callable[[], TD_Pool] = pool
         self.problem: str = ""          # why the last search for drives failed, "" if it did not
@@ -77,6 +79,7 @@ class Host:
         self._thread: threading.Thread | None = None
 
     def start(self, interval: float = HEARTBEAT) -> None:
+        self._openLibrary()
         self._stopped.clear()
         self._thread = threading.Thread(target=self._heartbeats, args=(interval,), daemon=True)
         self._thread.start()
@@ -157,6 +160,13 @@ class Host:
         except ValueError:
             return self._text(400, "after is no number")
         return self._json(Log.entries(number))
+
+    def _openLibrary(self) -> None:
+        try:
+            os.makedirs(self.tocDir, mode=0o700, exist_ok=True)
+            Log.get("TOC").info("TOC library: %s", self.tocDir)
+        except OSError as ex:       # the host is online anyway
+            Log.get("TOC").error("The TOC library cannot be made: %s", ex)
 
     def _heartbeats(self, interval: float) -> None:
         while not self._stopped.is_set():

@@ -2,15 +2,19 @@
 """
 The backend: a REST server on port 5533. So far there are a greeting at `/` and the paths below `/host`.
 
-    python3 tbkd.py
+    python3 tbkd.py [--toc-dir DIR]
     curl http://127.0.0.1:5533/host/version
     curl http://127.0.0.1:5533/host/log
 
 The paths are described by Swagger at `/apidocs/`. It listens on all addresses, there is no login and no HTTPS
 (see DESIGN.md, "Bring your own security"). Every request is one entry of the domain `REST`: DEBUG if it only reads,
 INFO if it changes something, ERROR if it ends with a 5xx.
+
+The only argument, `--toc-dir`, is the directory of the TOC library (default `/var/lib/tbkd/tocs`).
 """
+import argparse
 import logging
+import os
 import time
 
 from flasgger import Swagger  # type: ignore
@@ -293,6 +297,9 @@ def get_host_log() -> Response:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="tbkd, the tape backend: a REST server on port 5533")
+    parser.add_argument("--toc-dir", default=Host.TOC_DIR, help="directory of the TOC library (default %(default)s)")
+    host.tocDir = os.path.abspath(parser.parse_args().toc_dir)
     Log.setup()
     Job.KillAtExit()        # a stop of the service takes every running command with it
     logging.getLogger("werkzeug").setLevel(logging.ERROR)       # the requests are logged by log_request()

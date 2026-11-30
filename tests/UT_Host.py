@@ -41,7 +41,7 @@ class UT_Host(unittest.TestCase):
         self.sysfs: str = os.path.join(self.tmp, "class")
 
     def _host(self, **args) -> "Host":
-        return Host(pool=lambda: TD_Pool(self.sysfs, self.tmp, FakeTapeDrive), **args)
+        return Host(pool=lambda: TD_Pool(self.sysfs, self.tmp, FakeTapeDrive), tocDir=os.path.join(self.tmp, "lib", "tocs"), **args)
 
     def _plug(self, nst: str) -> None:
         os.makedirs(os.path.join(self.sysfs, "scsi_tape", nst, "device"))
@@ -269,6 +269,23 @@ class UT_Host(unittest.TestCase):
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (200, "1 errors deleted"))
         self.assertEqual(json.loads(host.errors().get_data(as_text=True)), [])
         print(".N_JOBS_ERRORS")
+
+    def test_AO_library(self) -> None:
+        "the start makes the TOC library; if that is impossible the host runs anyway and says so"
+        self.assertEqual(Host.TOC_DIR, "/var/lib/tbkd/tocs")
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+        host = self._host()
+        with mock.patch.object(host, "beat"):
+            host.start()
+            host.stop()
+            self.assertTrue(os.path.isdir(os.path.join(self.tmp, "lib", "tocs")))
+            host.tocDir = os.path.join(self.tmp, "nst-file")
+            open(host.tocDir, "w").close()
+            host.start()
+            host.stop()
+        self.assertIn("<3>TOC   The TOC library cannot be made", out.getvalue())
+        print(".O_LIBRARY")
 
 if __name__ == '__main__':
     unittest.main()
