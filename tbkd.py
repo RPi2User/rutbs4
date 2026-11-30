@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-The backend: a REST server on port 5533. So far it only tells its version.
+The backend: a REST server on port 5533. So far it tells its version and its log.
 
     python3 tbkd.py
     curl http://127.0.0.1:5533/host/version
+    curl http://127.0.0.1:5533/log
 
 The paths are described by Swagger at `/apidocs/`. It listens on all addresses, there is no login and no HTTPS
 (see DESIGN.md, "Bring your own security"). Every request is one entry of the domain `REST`: DEBUG if it only reads,
@@ -74,6 +75,48 @@ def get_host_version() -> Response:
               example: 16384
     """
     return host.version()
+
+
+@app.get("/log")
+def get_log() -> Response:
+    """
+    The log of the backend, the newest 10000 entries since its start, the oldest first
+    ---
+    tags:
+      - Log
+    parameters:
+      - name: after
+        in: query
+        type: integer
+        required: false
+        description: only entries with a higher number, for polling pass the number of the last one you have
+    responses:
+      200:
+        description: list of entries
+        schema:
+          type: array
+          items:
+            type: object
+            properties:
+              number:
+                type: integer
+                example: 1796033041000
+              time:
+                type: string
+                example: "2026-11-30T11:24:01.482+01:00"
+              domain:
+                type: string
+                example: REST
+              level:
+                type: string
+                example: INFO
+              message:
+                type: string
+                example: tbkd 4.0.0 listens on 0.0.0.0:5533
+      400:
+        description: after is no number
+    """
+    return host.log(request.args.get("after", "0"))
 
 
 def main() -> None:

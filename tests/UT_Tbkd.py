@@ -30,9 +30,9 @@ class UT_Tbkd(unittest.TestCase):
         print(".A_VERSION")
 
     def test_AB_swagger(self) -> None:
-        "Swagger describes this one path and no other"
+        "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
-        self.assertEqual(list(spec["paths"]), ["/host/version"])
+        self.assertEqual(sorted(spec["paths"]), ["/host/version", "/log"])
         self.assertEqual(spec["info"]["version"], Version.text())
         self.assertEqual(self.client.get("/apidocs/").status_code, 200)
         print(".B_SWAGGER")
@@ -54,6 +54,17 @@ class UT_Tbkd(unittest.TestCase):
         self.assertIn("<3>REST  RuntimeError: broken", lines)
         self.assertIn("GET /host/version -> 500", lines[-1])
         print(".D_ERROR")
+
+    def test_AE_log(self) -> None:
+        "what was logged can be read, with `after` only what is new"
+        self.client.post("/host/version")
+        entries = self.client.get("/log").get_json()
+        self.assertEqual(entries[-1]["domain"], "REST")
+        self.assertIn("POST /host/version -> 405", entries[-1]["message"])
+        newer = self.client.get(f"/log?after={entries[-1]['number']}").get_json()
+        self.assertEqual([e["message"].split(" (")[0] for e in newer], ["GET /log -> 200"])      # the first read, REST=DEBUG
+        self.assertEqual(self.client.get("/log?after=x").status_code, 400)
+        print(".E_LOG")
 
 if __name__ == '__main__':
     unittest.main()

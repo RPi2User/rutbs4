@@ -1,7 +1,9 @@
+import io
 import json
 import unittest
 
 # Module imports
+from backend.Log import Log
 from backend.Version import Version
 
 try:
@@ -35,6 +37,21 @@ class UT_Host(unittest.TestCase):
         for obj in (host, host.response):
             self.assertEqual(str(obj), json.dumps(obj._asdict(), indent=2))
         print(".B_ASDICT")
+
+    def test_AC_log(self) -> None:
+        "the entries as JSON, only those after a number if asked; what is no number is 400"
+        Log.setup("", io.StringIO())
+        Log.get("JOB").info("one")
+        Log.get("TAPE").error("two")
+        host = Host()
+        response = host.log()
+        self.assertEqual((response.status_code, response.mimetype), (200, "application/json"))
+        entries = json.loads(response.get_data(as_text=True))
+        self.assertEqual([(e["domain"], e["level"], e["message"]) for e in entries], [("JOB", "INFO", "one"), ("TAPE", "ERROR", "two")])
+        later = json.loads(host.log(str(entries[0]["number"])).get_data(as_text=True))
+        self.assertEqual(later, entries[1:])
+        self.assertEqual(host.log("yesterday").status_code, 400)
+        print(".C_LOG")
 
 if __name__ == '__main__':
     unittest.main()
