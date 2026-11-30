@@ -1,0 +1,16 @@
+[Unit]
+Description=tbkd tape backend (REST API)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/rutbs4
+ExecStart=/usr/bin/python3 /opt/rutbs4/tbkd.py
+SyslogIdentifier=tbkd
+# the level per domain, e.g. TAPE=DEBUG,REST=WARNING
+Environment=TBKD_LOG=
+Restart=on-failure
+# a stop ends with 128 + SIGTERM (Job.KillAtExit), that is no failure
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target
