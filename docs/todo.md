@@ -12,10 +12,6 @@ codes of 2026-11-28). Old and new `openssl` calls read each other in all four mo
 - **Blocked:** the LTO-3 on mule reported `Medium Error, Cartridge fault, Error on write filemark` on 2026-11-30 12:01, as on
   2026-11-29 12:29 and 17:28. Cause (2026-11-30): the power supply of the workstation is too weak.
   After the reset and a `Load()` it came again at 12:11, at the first file mark written.
-- **Bug, to fix before the merge:** if the TOC directory does not exist, every file is written, then the step of the trailing TOC
-  fails because the copy cannot be stored (`WriteJob._lastToc`): the tape has no trailing TOC and is not valid. Reproduced
-  on 2026-11-30 with the current code and with that of the LTO-8 backup of 2026-11-29. Refuse such a directory before anything
-  is written, and a copy that fails must never stop the TOC on the tape.
 - LTO-3, needed before the merge:
   - [ ] The tests of the real drive (`TBKD_TEST_TAPE=1`): `UT_ReadJob` E and F, `UT_Tape` JA. On 2026-11-30 only JA passed, E hit
     the fault, F found the drive not ready after it.
@@ -65,8 +61,8 @@ Found on the way, open:
   runnable): the paths below `/drive` including the TOC ones. The way the drive is driven (Job, TapeDrive, WriteJob,
   ReadJob) ran on real LTO-3 and LTO-8 hardware, for the current state see "Before main". To do with the next paths:
   - **Log:** `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it).
-  - **Status** (DESIGN.md): the two command line arguments (TOC directory, machine id file) are not there; the interval of
-    the heartbeat cannot be set through the API.
+  - **Status** (DESIGN.md): the command line argument for the machine id file is not there (`--toc-dir` is); the interval of
+    the heartbeat cannot be set through the API. Nothing writes through the API yet, so the TOC library stays empty.
   - **Jobs through REST:** `JobBusy` is the 409; the job object (`WriteJob`, `ReadJob`) of a caller goes when its list goes.
   - **Tape changed unnoticed:** a tape swapped between two heartbeats that looks the same keeps the old chip data in the status
     until a job asks.

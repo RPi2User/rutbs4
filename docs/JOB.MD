@@ -42,6 +42,7 @@ once. The same failure (caller, step, exit code, message) counts up. `Job.Errors
 | `runlist`    | Id of the request the entry belongs to (one write, one restore)                      |
 | `always`     | Closing step (final TOC, rewind): runs even if its runlist was aborted               |
 | `prepare`    | Called right before the start, e.g. to make the final TOC. If it raises, the entry is `FAILED` and the command never ran |
+| `then`       | Called once after the command `COMPLETED`, e.g. to keep a copy of a TOC that is on the tape now. If it raises, that is logged and changes nothing |
 | `urgent`     | See "Urgent entries"                                                                 |
 
 Parents must be added before their children, so the queue is always in dependency order and a single

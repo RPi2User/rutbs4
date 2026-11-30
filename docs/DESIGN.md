@@ -140,9 +140,13 @@ the job; for every file it shows which step failed and why. Its size does not ma
   A wrong passphrase shows as a body that is not valid JSON.
 - The clear-text header must never contain key material. The drive snapshot in the header
   therefore must not carry the file the drive is working on.
-- Every final TOC is also stored in the TOC directory of the backend (default `/opt/tbkd`)
-  as `YYYYMMDD_hhmmss_<fingerprint>.json`. This loose collection answers which tape holds a
-  file, and a passphrase can be tested against it without loading the tape.
+- **The TOC library** (decided 2026-11-30): the backend keeps every TOC it puts on a tape, sorted by the fingerprint:
+  `/var/lib/tbkd/tocs/<fingerprint>/<YYYYMMDD_hhmmss>.leading.json` and `.trailing.json` (`/var`: its size varies, like the
+  libraries of other services). It answers which tape holds a file, and a passphrase can be tested against it without loading
+  the tape. Another directory is given at the start: `--toc-dir`.
+  - A TOC gets into the library when it is on the tape, with exactly those bytes: after its step completed.
+  - A copy that cannot be kept never stops the tape or fails the job; it is a message of the job and an ERROR in the log.
+  - A restore with a TOC directory adds the opened TOCs as `*.plain.json`: they hold the keys.
 - **(proposal)** Container: `{"header": {…}, "body": "…"}` in one JSON document, see
   `examples/toc_proposal_tape.json`. The body is the output of the cipher named in the
   header. Encrypted bytes are binary and JSON cannot hold them, so they are written in
@@ -344,6 +348,7 @@ There is no second, blocking way to run a phase. The phases are implemented in
   what the last beat saw. A drive with orders is not asked. A drive nobody holds any more is reserved again, unless the
   operator released it. The chip is read when another tape is found: a tape changed between two beats that looks the same is
   not noticed until a job asks (a job always asks anew).
+- **The backend is a black box** (decided 2026-11-30): its directories are its own, whoever meddles in them is on their own.
 - **The backend runs whenever the host does** (decided 2026-11-30). No drive, a faulty or a hung drive never stops `tbkd` or
   delays its start; what is wrong with a drive is told through the API. systemd always restarts it.
 - One service: `tbkd`. In the end the log receiver (`logd.py`, `tbkd-logd.service`) moves into the backend and its own
@@ -360,7 +365,7 @@ There is no second, blocking way to run a phase. The phases are implemented in
 
   | Argument | Default |
   |----------|---------|
-  | TOC directory | `/opt/tbkd` |
+  | `--toc-dir`, the TOC library | `/var/lib/tbkd/tocs` |
   | machine id file | `/etc/machine-id` |
 - Configuration (paths, thread limit, …) is set at run time through the API and held in
   memory. The frontend is responsible for providing it.

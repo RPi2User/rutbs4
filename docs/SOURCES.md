@@ -303,8 +303,10 @@ passphrase of the tape (`openssl aes-256-ctr -pbkdf2`).
   fingerprint is created unless one is given. `header.state` is a `TOC_State`
   (`IDLE` / `COMPLETE` / `FAILED`).
 - `TableOfContent(folder, header)` — `folder` is the one `Folder` of the request.
-- `seal(passphrase)` → the JSON text to put on tape; `store(directory)` keeps a copy as
-  `YYYYMMDD_hhmmss_<fingerprint>.json`.
+- `seal(passphrase)` → the JSON text to put on tape.
+- `TableOfContent.keep(library, text, kind)` puts a TOC into the library,
+  `<library>/<fingerprint>/<YYYYMMDD_hhmmss>.<kind>.json` (`leading`, `trailing`, with `.plain` for an opened one), mode 0600,
+  replaced as a whole. The fingerprint must be a plain name (it may come from a tape).
 - `removeEncryption()` — the unencrypted request: `body_cipher` and the mode of every file become
   NONE, the keys are dropped. Before the job is queued and before the first `seal()`. A plain TOC
   is sealed without passphrase (`seal()` refuses one) and its body is the JSON object, not base64.
@@ -416,7 +418,9 @@ print(job)       # state and the state of every file
   the files, with the results and all checksums; its state is COMPLETE, or FAILED if any step failed. Both are equivalent except for the
   state, the checksum values and the command log.
 - After a failure (a checksum, a file that cannot be read) no further file is written, the closing rewind runs and, if the first TOC
-  went to the tape already, the last TOC says FAILED; the eject does not run. A copy of the last TOC goes to `tocDir`.
+  went to the tape already, the last TOC says FAILED; the eject does not run.
+- With `tocDir` each TOC is kept in the library once it is on the tape (`TableOfContent.keep()`); a copy that cannot be kept
+  is in `messages`, the job is as good as its tape.
 - `queue()` refuses: no files, no tape, write protected tape, files larger than the native
   capacity.
 - `eject=True` is the only way a WriteJob ejects.
@@ -427,7 +431,7 @@ The restore of a whole tape. Two steps, because the operator is asked for the pa
 seeing which tape is loaded.
 
 ```python
-job = ReadJob(td, "/data/restore", "/stornvme", tocDir="/data/tocs")
+job = ReadJob(td, "/data/restore", tocDir="/var/lib/tbkd/tocs")
 job.open()                    # rewind, first TOC, rewind -> its clear text header
 job.queue("passphrase")       # TOC_WrongPassphrase: nothing was queued, ask again
 job.wait()                    # then job.state: COMPLETED only if every file is IDLE (checksum ok)
@@ -439,8 +443,9 @@ job.wait()                    # then job.state: COMPLETED only if every file is 
   job is `FAILED` ("the files in the target must not be trusted"), there is no fallback to a copy.
 - Refused up front: the first TOC says `FAILED`, a file exists already in the target, target mount too small, a
   block size in the header that is none. `File.Restore()` keeps every file inside the target directory.
-- With `tocDir` both TOCs are kept there in clear text after a good restore, `*.first.plain.json` and
-  `*.last.plain.json`, mode 0600. They contain the keys of every file: delete them when done.
+- With `tocDir` both TOCs are kept in the library in clear text after a good restore,
+  `<fingerprint>/<stamp>.leading.plain.json` and `.trailing.plain.json`, mode 0600. They contain the keys of every file.
+  If that fails the restore is still good, it is in `messages`.
 - Not restored: modification time and permissions (the TOC does not record them yet).
 
 ### write_folder_to_tape.py
@@ -517,7 +522,8 @@ python3 -m venv ~/.venvs/tbkd && ~/.venvs/tbkd/bin/pip install -r docs/requireme
 ~/.venvs/tbkd/bin/python tbkd.py
 ```
 
-The unit starts it from `/opt/rutbs4`.
+The unit starts it from `/opt/rutbs4`, systemd makes `/var/lib/tbkd` for it (`StateDirectory`). The only argument is
+`--toc-dir`, the TOC library (default `/var/lib/tbkd/tocs`, made at the start).
 
 ```
 sudo apt install python3-flask python3-flasgger python3-psutil
@@ -561,7 +567,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_ReadJob.py` | key and file restored from the TOC, checksum mismatch, comparison of the two TOCs, no escape from the target, the whole way on a fake tape (the last TOC decides, an empty plain file); **on the real drive** (`TBKD_TEST_TAPE=1`, overwrites the tape from its begin): write, read back, wrong passphrase | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_WriteJob.py` | the whole run list on a fake drive: order, last TOC, eject only on request, a failing file, refused requests, the first TOC without checksums, an unreadable file fails the job, none behind it the tape alone | `openssl`, a mount point (`/dev/shm` or `TBKD_TEST_MOUNT`) |
 | `UT_Folder.py` | file collection, recursion and order, odd file names, own key per file, write chain against a fake tape, abort | `openssl` |
-| `UT_TableOfContent.py` | header, seal / open round trip, wrong passphrase, TOC directory | `openssl` |
+| `UT_TableOfContent.py` | header, seal / open round trip, wrong passphrase, the TOC library | `openssl` |
 
 - Fixtures are made at run time in a temporary directory (`tests/fixtures.py`, seeded, so the same bytes every time) and removed after the test class.
 - Verified on 2026-11-18: all fourteen test files pass; `UT_ReadJob` also on the real LTO-8.
