@@ -26,8 +26,8 @@
   (`dd | openssl -d | tee file | openssl sha256 -r`), the compare is a step after the last TOC, no second read. Measured on mule: 15 min 41 s for 50 GiB
   (2 threads, one HDD), 18 of 18 files identical; the first version read every file twice and took 47 min. It does not check what the disk made of the bytes.
 - **Thread limit on a single disk:** the default of 4 is meant for a RAID of four disks. On a single HDD (mule) it is `--threads 1`, the operator sets it.
-- **REST backend:** `tbkd.py`; the paths below `/host` are ported (2026-11-30). Still in the old `rest/` (not runnable): the
-  paths below `/drive` including the TOC ones, and the greeting at `/`. The way the drive is driven (Job, TapeDrive, WriteJob,
+- **REST backend:** `tbkd.py`; the greeting and the paths below `/host` are ported (2026-11-30). Still in the old `rest/` (not
+  runnable): the paths below `/drive` including the TOC ones. The way the drive is driven (Job, TapeDrive, WriteJob,
   ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with the next paths:
   - **Log:** `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it).
   - **Status** (DESIGN.md): the mounts and the jobs are not part of `/host/status` yet; the two command line arguments (TOC

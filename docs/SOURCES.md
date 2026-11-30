@@ -336,7 +336,7 @@ path (`None` otherwise). `ReadJob` uses it to see whether the target has room; `
 `Host` is the logic behind the REST API: every public method answers with a `Response` (a Flask response with `_asdict()`
 and `__str__()`), `tbkd.py` hands it out as it is. The body is `json.dumps()` of a dict. The last answer is kept in
 `Host.response`, except those of `heartbeat()`, `status()` (it contains the last one) and `log()`. One method per path:
-`heartbeat()`, `version()`, `status()`, `drives()`, `mounts()`, `setThreadlimit(count)`, `debug()`, `log(after)`.
+`greeter()`, `heartbeat()`, `version()`, `status()`, `drives()`, `mounts()`, `setThreadlimit(count)`, `debug()`, `log(after)`.
 `Host(machine_id=..., pool=...)` takes the file of the fingerprint and what finds the drives (the tests hand in fakes);
 `start()` finds the drives once, every later question looks for them again (`TD_Pool` keeps the known ones). What it tells
 about a tape is what was known when the drive was last asked.
@@ -480,6 +480,7 @@ scheduler (`Job.Work()`), finds the drives and reserves them. The paths below `/
 
 | Path | Answer |
 |------|--------|
+| `GET /` | greeting: `THIS IS A TBKD BACKEND!` |
 | `GET /host` | heartbeat: 200, empty |
 | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
 | `GET /host/status` | `timestamp`, `hostname`, `host_uuid` (`/etc/machine-id`), `ip_addr`, `uptime` (s), `cpu_by_core` (percent, measured over 0.1 s), `thread_count`, `thread_limit`, `mem` (bytes), `load`, `tape_drives`, `last_response` |
