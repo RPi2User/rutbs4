@@ -15,9 +15,12 @@ codes of 2026-11-28). Old and new `openssl` calls read each other in all four mo
   - [x] The tests of the real drive (`TBKD_TEST_TAPE=1`): `UT_ReadJob` E and F, `UT_Tape` JA (2026-11-30).
   - [x] A big round trip with the drive reserved: 18 files, 50 GiB, `0f5d899`, byte identical, no error of the drive
         (written in 20 min, the tape waited 3 min for checksums at the start and 3 min between files; restored in 16 min).
-  - [ ] Reservation: restart of tbkd, eject and load, `release()`, and what is left after a power cycle of the drive.
+  - [x] Reservation (2026-11-30, `5568188`): taken at the start, kept across eject and load, released by a stop, still held
+        after a crash and released by restart and stop.
+  - [ ] What is left of a reservation after a power cycle of the drive; a stop while a rewind or eject runs (unit tested only).
   - [ ] Stop in the middle of a write and of a restore (SIGTERM): no `dd` or `openssl` stays behind, the job is not good.
-  - [ ] A write protected tape.
+  - [x] A write protected tape (2026-11-30): write, format and benchmark are refused, a `dd` fails (`Read-only file
+        system`), the first TOC can be read, nothing changed on the tape.
   - [x] Reboot with the current `tbkd`: the drive is found and reserved (2026-11-30 15:21).
 - LTO-8, only when the tape of the backup is out. **Until then neither `tbkd` nor a script of this branch is started
   there:** `TD_Pool` now really reserves the drive (what that does to the second path is not known) and the heartbeat asks it
