@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The backend: a REST server on port 5533. So far it tells its version and its log.
+The backend: a REST server on port 5533. So far there are the paths below `/host`.
 
     python3 tbkd.py
     curl http://127.0.0.1:5533/host/version
@@ -49,6 +49,58 @@ def log_request(response: FlaskResponse) -> FlaskResponse:     # also the 404 an
     ms: float = (time.monotonic() - g.start) * 1000
     Log.get("REST").log(level, "%s %s -> %d (%.0f ms)", request.method, request.path, response.status_code, ms)
     return response
+
+
+@app.get("/host")
+def get_host() -> Response:
+    """
+    Heartbeat: a small request that needs no context and completes instantly
+    ---
+    tags:
+      - Host
+    responses:
+      200:
+        description: the host is reachable, the body is empty
+    """
+    return host.heartbeat()
+
+
+@app.post("/host/threadlimit/<int:count>")
+def post_host_threadlimit(count: int) -> Response:
+    """
+    How many CPU and disk steps run at once, the drives not counted
+    ---
+    tags:
+      - Host
+    parameters:
+      - name: count
+        in: path
+        type: integer
+        required: true
+        description: between 1 and the number of threads of the host, which is the default
+    responses:
+      200:
+        description: thread limit set
+      400:
+        description: out of range
+    """
+    return host.setThreadlimit(count)
+
+
+@app.get("/host/debug")
+def get_host_debug() -> Response:
+    """
+    Entry point for debugging, does something only if Host.DEBUG is set
+    ---
+    tags:
+      - Host
+    responses:
+      418:
+        description: no bugs found
+      400:
+        description: Host.DEBUG is set
+    """
+    return host.debug()
 
 
 @app.get("/host/version")

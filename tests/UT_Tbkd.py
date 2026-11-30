@@ -3,6 +3,7 @@ import unittest
 from unittest import mock
 
 # Module imports
+from backend.Job import Job
 from backend.Log import Log
 from backend.Version import Version
 
@@ -32,7 +33,7 @@ class UT_Tbkd(unittest.TestCase):
     def test_AB_swagger(self) -> None:
         "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
-        self.assertEqual(sorted(spec["paths"]), ["/host/log", "/host/version"])
+        self.assertEqual(sorted(spec["paths"]), ["/host", "/host/debug", "/host/log", "/host/threadlimit/{count}", "/host/version"])
         self.assertEqual(spec["info"]["version"], Version.text())
         self.assertEqual(self.client.get("/apidocs/").status_code, 200)
         print(".B_SWAGGER")
@@ -65,6 +66,17 @@ class UT_Tbkd(unittest.TestCase):
         self.assertEqual([e["message"].split(" (")[0] for e in newer], ["GET /host/log -> 200"])      # the first read, REST=DEBUG
         self.assertEqual(self.client.get("/host/log?after=x").status_code, 400)
         print(".E_LOG")
+
+    def test_AF_paths(self) -> None:
+        "every path answers with the status of the Host"
+        self.assertEqual(self.client.get("/host").status_code, 200)
+        self.assertEqual(self.client.get("/host/debug").status_code, 418)
+        with mock.patch.object(Job, "limit", Job.limit):
+            self.assertEqual(self.client.post("/host/threadlimit/1").status_code, 200)
+            self.assertEqual(Job.limit, 1)
+            self.assertEqual(self.client.post("/host/threadlimit/0").status_code, 400)
+            self.assertEqual(self.client.post("/host/threadlimit/-1").status_code, 404)
+        print(".F_PATHS")
 
 if __name__ == '__main__':
     unittest.main()

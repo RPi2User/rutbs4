@@ -1,8 +1,10 @@
 import io
 import json
 import unittest
+from unittest import mock
 
 # Module imports
+from backend.Job import Job
 from backend.Log import Log
 from backend.Version import Version
 
@@ -51,7 +53,38 @@ class UT_Host(unittest.TestCase):
         later = json.loads(host.log(str(entries[0]["number"])).get_data(as_text=True))
         self.assertEqual(later, entries[1:])
         self.assertEqual(host.log("yesterday").status_code, 400)
+        self.assertEqual(host.response.status_code, 0)         # the log is not kept
         print(".C_LOG")
+
+    def test_AD_heartbeat_debug(self) -> None:
+        "heartbeat is 200 and empty and not kept; debug is 418 unless DEBUG is set"
+        host = Host()
+        response = host.debug()
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (418, "No Bugs found"))
+        beat = host.heartbeat()
+        self.assertEqual((beat.status_code, beat.get_data()), (200, b""))
+        self.assertIs(host.response, response)
+        with mock.patch.object(Host, "DEBUG", True):
+            self.assertEqual(host.debug().status_code, 400)
+        print(".D_HEARTBEAT_DEBUG")
+
+    def test_AE_threadlimit(self) -> None:
+        "1 to the threads of the host, anything else is refused and changes nothing; the change is logged"
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+        host = Host()
+        threads: int = Job.DEFAULT_THREADLIMIT
+        with mock.patch.object(Job, "limit", threads):
+            response = host.setThreadlimit(1)
+            self.assertEqual((response.status_code, response.get_data(as_text=True)), (200, f"ThreadLimit set: 1 of {threads}"))
+            self.assertEqual(Job.limit, 1)
+            for count in (0, threads + 1):
+                self.assertEqual(host.setThreadlimit(count).status_code, 400, count)
+            self.assertEqual(Job.limit, 1)
+            self.assertEqual(host.setThreadlimit(threads).status_code, 200)     # up again
+            self.assertEqual(Job.limit, threads)
+        self.assertEqual(out.getvalue(), f"<6>REST  thread limit {threads} -> 1\n<6>REST  thread limit 1 -> {threads}\n")
+        print(".E_THREADLIMIT")
 
 if __name__ == '__main__':
     unittest.main()
