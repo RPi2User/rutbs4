@@ -298,7 +298,7 @@ class UT_Tape(unittest.TestCase):
         if tape.state is E_Tape.NO_TAPE:
             self.skipTest("no tape in the drive")
         cm: CartridgeMemory = tape.cartridgeMemory
-        Job.Wait([cm.read()], 60)
+        Job.Wait([cm.entry or cm.read()], 60)       # a tape that was found has the reading of its chip queued already
         print(cm)
         self.assertTrue(cm.error or cm.appName in ("", "tbkd"))
         print("JA_REAL_DRIVE")
