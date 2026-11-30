@@ -51,8 +51,11 @@ class FakeTapeDrive(TapeDrive):
     def refreshDrive(self) -> None:
         pass
 
-    def refreshTape(self) -> None:
+    def refreshTape(self, reread: bool = True) -> None:
         pass
+
+    def poll(self) -> None:
+        self.refresh()
 
     def _reservation(self, operation) -> bool:
         return True

@@ -118,6 +118,8 @@ class TapeDrive:
         self.serial: str = ""
         self.blocksize: str = blocksize
         self.error: str = ""                            # why the drive was not asked successfully, "" if it was
+        self._warned: str = ""                          # the error that is in the log already
+        self._released: bool = False                    # the operator gave the drive back: it is not reserved again
         self.reservation: dict = {}                     # who holds the drive, see `refreshDrive()`, empty if it does not say
         self._tape: Tape = Tape()
         self.command: Command | None = None             # the last Command of the drive
@@ -265,11 +267,13 @@ class TapeDrive:
         queued: bool = False
         failure: TD_State | None = None
 
-        for step, entryId in self.entries:
+        for step, entryId in list(self.entries):
             try:
                 entry = Job.Get(entryId)
             except LookupError:
-                continue    # Job was flushed
+                self.entries.remove((step, entryId))    # its job list was replaced
+                self._taken.discard(entryId)
+                continue
 
             if entry.state is EntryState.COMPLETED:
                 failure = None
@@ -342,7 +346,9 @@ class TapeDrive:
             return call.result
         if report:
             self.error = " ".join(call.stderr) or "no answer within " + str(self.ASK_TIMEOUT) + " s"
-            log.warning("%s: the drive was not asked successfully, %s", self.id, self.error)
+            if self.error != self._warned:      # the heartbeat asks again and again, the log hears it once
+                self._warned = self.error
+                log.warning("%s: the drive was not asked successfully, %s", self.id, self.error)
         return None
 
     def refreshDrive(self) -> None:
@@ -352,10 +358,33 @@ class TapeDrive:
         self.serial = self._ask(TD_Ioctl.serial) or self.serial
         self.reservation = self._ask(TD_Ioctl.reservation, report=False) or self.reservation
 
-    def refreshTape(self) -> None:
+    def poll(self) -> None:
+        """
+        The heartbeat: asks an idle drive what changed. A drive nobody holds is reserved again (a power cycle drops the
+        reservation) unless the operator released it, and the chip is only read if another tape is found. A drive with
+        orders is left alone.
+        """
+        self.refresh()
+        if Job.Occupied(self.id):
+            return
+        self.error = ""
+        if not self.serial:
+            self.refreshDrive()
+        reservation: dict | None = self._ask(TD_Ioctl.reservation, report=False)
+        if reservation is not None:
+            self.reservation = reservation
+            if reservation and not reservation.get("holder") and not self._released:
+                self.reserve()
+        self.refreshTape(reread=False)
+        if not self.error:
+            self._warned = ""
+
+    def refreshTape(self, reread: bool = True) -> None:
         """
         What tape is in the drive (MTIOCGET). `UNKNOWN` if the drive does not tell (it is busy, or it is no real
         drive), `NO_TAPE` if the driver says so. An unknown density is a tape of an unknown LTO version.
+        With `reread=False` a tape that looks like the one that was there (state, type, write protect) stays as it is
+        known, position and chip included. A tape changed between two looks that looks the same is not noticed.
         """
         if self._tape.override or Job.Occupied(self.id):
             return
@@ -368,7 +397,10 @@ class TapeDrive:
         # The sense tells more, if the drive has one: a drive that says nothing is not ready, and that is all we know
         sense: int = 0 if status["noTape"] or status["online"] else TD_Ioctl.explain(self._ask(TD_Ioctl.ready, report=False) or {})
         known: E_Tape = self._tape.state
-        self._tape = Tape.of(status, sense)
+        found: Tape = Tape.of(status, sense)
+        if not reread and (found.state, found.type.type, found.write_protect) == (self._tape.state, self._tape.type.type, self._tape.write_protect):
+            return
+        self._tape = found
         if self._tape.state is not known:
             log.log(logging.DEBUG if known is E_Tape.UNKNOWN else logging.INFO, "%s: tape %s -> %s", self.id, known.name, self._tape.state.name)
         self._tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
@@ -377,10 +409,12 @@ class TapeDrive:
 
     def reserve(self) -> bool:
         "The drive is ours alone (`TD_Ioctl.reserve`): nobody on another path or host can use it until `release()`. False and `error` if it did not work."
+        self._released = False
         return self._reservation(TD_Ioctl.reserve)
 
     def release(self) -> bool:
         "Gives the drive back, only the operator does that (REST). A reservation of somebody else stays."
+        self._released = True
         return self._reservation(TD_Ioctl.release)
 
     def _reservation(self, operation) -> bool:

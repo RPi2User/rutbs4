@@ -336,6 +336,62 @@ class UT_TapeDrive(unittest.TestCase):
             TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.load = real
         print("GE_LOAD_GATHERS_THE_TAPE")
 
+    def test_GI_poll(self) -> None:
+        """the heartbeat: a busy drive is left alone, the chip is read when another tape is found, a free drive is reserved again
+        unless the operator released it"""
+        asked: list = []
+        online: dict = {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x44, "blocksize": 0}
+        tape: dict = dict(online)
+        holder: dict = {"keys": [], "holder": "", "mine": False}
+        real = (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.reservation, TD_Ioctl.reserve, TD_Ioctl.release, TD_Ioctl.rewind, TD_Ioctl.ready)
+        Job.Flush()
+        try:
+            TD_Ioctl.status = lambda device: asked.append("status") or dict(tape)           # type: ignore
+            TD_Ioctl.serial = lambda device: asked.append("serial") or "S1"                 # type: ignore
+            TD_Ioctl.reservation = lambda device: dict(holder)                              # type: ignore
+            TD_Ioctl.reserve = lambda device: asked.append("reserve")                       # type: ignore
+            TD_Ioctl.release = lambda device: asked.append("release")                       # type: ignore
+            TD_Ioctl.rewind = lambda device: None                                           # type: ignore
+            TD_Ioctl.ready = lambda device: {}                                              # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            chip: str = td.tape.cartridgeMemory.entry                                       # queued when the tape was found
+            rewind: str = td.Rewind()
+            asked.clear()
+            td.poll()                                                                       # busy: nothing is asked
+            self.assertEqual(asked, [])
+            Job.Wait([chip, rewind], 10)
+
+            before = td.tape
+            td.poll()
+            self.assertEqual(asked, ["reserve", "status"])                                  # nobody held it; the serial is known
+            self.assertIs(td.tape, before)                                                  # the same tape: nothing is forgotten
+            self.assertEqual(td.tape.cartridgeMemory.entry, chip)                           # and the chip not read again
+
+            holder.update(holder="aa", mine=False)
+            asked.clear()
+            td.poll()
+            self.assertEqual(asked, ["status"])                                             # somebody else's stays theirs
+            tape.update(writeProtect=True)
+            td.poll()
+            self.assertIsNot(td.tape, before)                                               # it looks different: read anew
+            self.assertNotEqual(td.tape.cartridgeMemory.entry, chip)
+            Job.Wait([td.tape.cartridgeMemory.entry], 10)
+
+            holder.update(holder="")
+            td.release()
+            asked.clear()
+            td.poll()
+            self.assertNotIn("reserve", asked)                                              # given back: left alone
+            td.reserve()
+            asked.clear()
+            td.poll()
+            self.assertIn("reserve", asked)
+        finally:
+            (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.reservation, TD_Ioctl.reserve, TD_Ioctl.release, TD_Ioctl.rewind,
+             TD_Ioctl.ready) = real
+            Job.Flush()
+        print("GI_POLL")
+
     def test_GF_reservation(self) -> None:
         "The drive is reserved with the key of the machine: what is sent, what a conflict says, what the drive reports"
         sent: list = []
