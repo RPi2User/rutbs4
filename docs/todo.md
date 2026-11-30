@@ -1,35 +1,33 @@
 # Main TODO Scratchpad
 
-## Before main (as of 2026-11-30)
+## State at the merge into main (2026-11-30)
 
-`logging` is a fast forward of `main` (no conflict possible). Since `origin/main`: encryption and checksum in the pipe, no
-spool; `Log`; `tbkd` with `/host`; the reservation works for the first time (before, a drive with a tape was never reserved).
+Checked on the LTO-3 of mule (the data path is that of `0f5d899`, the end of tbkd that of `09a1dd6`):
+- All unit tests, `UT_ReadJob` E and F and `UT_Tape` JA on the real drive.
+- A round trip of 18 files, 50 GiB, with the drive reserved: byte identical.
+- A write protected tape: write, format and benchmark are refused, a `dd` fails, reading works, nothing changed.
+- Reservation: taken at the start, kept across eject and load, released by a stop, still held after a crash and released by
+  restart and stop. Reboot: the drive is found and reserved.
+- A stop in the middle of a write, of a restore and of an eject (the stop of tbkd run by a stand-in with a job, tbkd itself
+  starts none yet): nothing stays behind, the drive is released (after a write at the second try, it was busy), a tape
+  whose write was stopped has no trailing TOC. A restore stop can take 16 s: `tee` still writes to the disk.
+- Old and new `openssl` calls read each other in all four modes, the TOC format did not change.
+- The `Medium Error, Cartridge fault` of this drive (2026-11-29 and -30) came from the power supply of the workstation; since
+  drive and fan have lines of their own there was none. If it comes back: new power supply.
 
-State: all unit tests pass without hardware. LTO-3: round trip of 10 files (9.4 GiB) with the pipes byte identical (written with
-`0c30805`, restored with `de1b2e6`), but without a reservation. LTO-8: nothing since the review of 2026-11-22 (and the sense
-codes of 2026-11-28). Old and new `openssl` calls read each other in all four modes, the TOC format did not change.
+## Open tests
 
-- The `Medium Error, Cartridge fault` of the LTO-3 on mule (2026-11-29 and -30) came from the power supply of the workstation.
-  Since the drive and its fan have lines of their own (2026-11-30, 15:21) there was none. If it comes back: new power supply.
-- LTO-3, needed before the merge:
-  - [x] The tests of the real drive (`TBKD_TEST_TAPE=1`): `UT_ReadJob` E and F, `UT_Tape` JA (2026-11-30).
-  - [x] A big round trip with the drive reserved: 18 files, 50 GiB, `0f5d899`, byte identical, no error of the drive
-        (written in 20 min, the tape waited 3 min for checksums at the start and 3 min between files; restored in 16 min).
-  - [x] Reservation (2026-11-30, `5568188`): taken at the start, kept across eject and load, released by a stop, still held
-        after a crash and released by restart and stop.
-  - [ ] What is left of a reservation after a power cycle of the drive; a stop while a rewind or eject runs (unit tested only).
-  - [ ] Stop in the middle of a write and of a restore (SIGTERM): no `dd` or `openssl` stays behind, the job is not good.
-  - [x] A write protected tape (2026-11-30): write, format and benchmark are refused, a `dd` fails (`Read-only file
-        system`), the first TOC can be read, nothing changed on the tape.
-  - [x] Reboot with the current `tbkd`: the drive is found and reserved (2026-11-30 15:21).
-- LTO-8, only when the tape of the backup is out. **Until then neither `tbkd` nor a script of this branch is started
-  there:** `TD_Pool` now really reserves the drive (what that does to the second path is not known) and the heartbeat asks it
-  every 30 s.
-  - [ ] Round trip, compared byte by byte; a restore of a tape written by `origin/main`.
+- What is left of a reservation after a power cycle of the drive.
+- LTO-8, only when the tape of the backup is out. **Until then neither `tbkd` nor a script of this code is started there:**
+  `TD_Pool` really reserves the drive (what that does to the second path is not known) and the heartbeat asks it every 30 s.
+  - [ ] Round trip, compared byte by byte; a restore of a tape written before the merge.
   - [ ] Rate of the pipes: does `dd | openssl -d | tee | openssl sha256` keep up with the drive?
   - [ ] The reservation and the second path; the cartridge memory.
 
 Found on the way, open:
+- A restore creates every target file (empty) when it is queued: a cancel has to delete these as well, not only the file
+  that was being written.
+- A restore of a tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
 - After a hardware fault the drive is `NOT_READY` and a job is refused with "The drive is loading or unloading a tape".
 - A drive that is known keeps its object: after a power cycle it is reserved again only after a restart of tbkd.
 
