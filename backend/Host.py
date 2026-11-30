@@ -11,6 +11,7 @@ from backend.Job import Job
 from backend.Log import Log
 from backend.Mount import Mount
 from backend.Response import Response
+from backend.TapeDrive import TapeDrive
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
 
@@ -26,6 +27,8 @@ class Host:
 
     The drives are found by `start()` and looked for again whenever somebody asks for them; whoever finds a drive reserves it
     (see `TD_Pool`). Nothing else touches a drive here: what is told about the tape is what was known when it was last asked.
+    The host is online whatever its drives do: a search that fails or a drive that cannot describe itself is part of the answer
+    (and of the log), never an exception.
 
     `Host(machine_id=..., pool=...)`: the file with the fingerprint of the host, and what finds the drives (the tests hand in fakes).
 
@@ -36,7 +39,7 @@ class Host:
     | `greeter()`             | 200, `Host.GREETING` as text                                                            |
     | `heartbeat()`           | 200, empty                                                                              |
     | `status()`              | 200, `_asdict()` as JSON: the host, its load and its drives                             |
-    | `drives()`              | 200, `timestamp`, `tape_drives` and the `messages` of the search; 204 if there is none  |
+    | `drives()`              | 200, `timestamp`, `tape_drives` and the `messages` of the search; 204: none, no error   |
     | `mounts()`              | 200, `timestamp` and `mounts` (`Mount`, bytes), without tmpfs, devtmpfs and efivarfs    |
     | `version()`             | 200, `Version._asdict()` as JSON                                                        |
     | `setThreadlimit(count)` | 200, sets `Job.limit`; 400 if `count` is not between 1 and the threads of the host      |
@@ -54,6 +57,7 @@ class Host:
         self.uuid: str = self._read(machine_id)
         self.pool: TD_Pool | None = None
         self._newPool: Callable[[], TD_Pool] = pool
+        self.problem: str = ""          # why the last search for drives failed, "" if it did not
 
     def start(self) -> None:
         with Job.lock:
@@ -92,9 +96,10 @@ class Host:
 
     def drives(self) -> Response:
         drives: List[dict] = self._tapeDrives()
-        if not drives:
+        messages: List[str] = (self.pool.messages if self.pool else []) + ([self.problem] if self.problem else [])
+        if not drives and not any(m.startswith("[ERROR]") for m in messages):
             return self._answer(self._text(204, ""))
-        return self._answer(self._json({"timestamp": self._now(), "tape_drives": drives, "messages": self.pool.messages}))    # type: ignore
+        return self._answer(self._json({"timestamp": self._now(), "tape_drives": drives, "messages": messages}))
 
     def mounts(self) -> Response:
         mounts: List[dict] = [m._asdict() for m in Mount.list() if m.fstype not in Host.HIDDEN_FILESYSTEMS]
@@ -121,15 +126,30 @@ class Host:
         return self._json(Log.entries(number))
 
     def _gather(self) -> None:
-        if self.pool is None:
-            self.pool = self._newPool()     # looks for the drives itself
-        else:
-            self.pool.gatherDrives()
+        "Looks for the drives. What goes wrong is kept in `problem`, the drives that are known stay."
+        try:
+            if self.pool is None:
+                self.pool = self._newPool()     # looks for the drives itself
+            else:
+                self.pool.gatherDrives()
+            self.problem = ""
+        except Exception as ex:
+            problem: str = "[ERROR] the search for drives failed, " + type(ex).__name__ + ": " + str(ex)
+            if problem != self.problem:         # once, not with every request
+                Log.get("TAPE").error("%s", problem, exc_info=True)
+            self.problem = problem
 
     def _tapeDrives(self) -> List[dict]:
         with Job.lock:      # one request at a time looks for drives, and the scheduler does not change them meanwhile
             self._gather()
-            return [drive._asdict() for drive in self.pool.drives]     # type: ignore
+            return [self._describe(drive) for drive in self.pool.drives] if self.pool else []
+
+    @staticmethod
+    def _describe(drive: TapeDrive) -> dict:
+        try:
+            return drive._asdict()
+        except Exception as ex:     # it stays in the list, with what is wrong with it
+            return {"environment": {"path": drive.path}, "error": type(ex).__name__ + ": " + str(ex)}
 
     @staticmethod
     def _read(path: str) -> str:

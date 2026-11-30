@@ -11,6 +11,7 @@ The paths are described by Swagger at `/apidocs/`. It listens on all addresses, 
 INFO if it changes something, ERROR if it ends with a 5xx.
 """
 import logging
+import threading
 import time
 
 from flasgger import Swagger  # type: ignore
@@ -235,8 +236,8 @@ def main() -> None:
     logging.getLogger("werkzeug").setLevel(logging.ERROR)       # the requests are logged by log_request()
     server = make_server(ADDRESS, PORT, app, threaded=True)     # first: a second tbkd ends here and takes no drive
     Job.Work()              # the steps of the drives run in the queue
-    host.start()            # find the drives and reserve them
     Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), ADDRESS, PORT)
+    threading.Thread(target=host.start, daemon=True).start()     # find and reserve the drives; a hung one does not delay the server
     server.serve_forever()
 
 

@@ -175,5 +175,28 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(data["mounts"], [found[0]._asdict()])
         print(".I_MOUNTS")
 
+    def test_AK_driveTrouble(self) -> None:
+        "a search that fails or a drive that cannot be set up or described never takes an answer away; it is logged once"
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+
+        def broken() -> TD_Pool:
+            raise OSError("no sysfs today")
+
+        host = Host(pool=broken)
+        host.start()
+        data = json.loads(host.drives().get_data(as_text=True))
+        self.assertEqual((data["tape_drives"], data["messages"]), ([], ["[ERROR] the search for drives failed, OSError: no sysfs today"]))
+        self.assertEqual(host.status().status_code, 200)
+        self.assertEqual(out.getvalue().count("TAPE  [ERROR] the search for drives failed"), 1)
+
+        self._plug("nst0")
+        host = self._host()
+        host.start()
+        with mock.patch.object(FakeTapeDrive, "_asdict", side_effect=RuntimeError("mute")):
+            described = json.loads(host.status().get_data(as_text=True))["tape_drives"]
+        self.assertEqual(described, [{"environment": {"path": os.path.join(self.tmp, "nst0")}, "error": "RuntimeError: mute"}])
+        print(".K_DRIVE_TROUBLE")
+
 if __name__ == '__main__':
     unittest.main()
