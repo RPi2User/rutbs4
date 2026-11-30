@@ -355,5 +355,32 @@ class UT_Host(unittest.TestCase):
         self.assertIn("not released, OSError: busy", out.getvalue())
         print(".Q_SHUTDOWN_GIVES_UP")
 
+    def test_AR_releaseABusyDrive(self) -> None:
+        "a drive that is still busy is asked again until it is free; another refusal is taken as it is, and the waiting ends"
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0")
+        host.beat()
+        for answers, stop_wait, expected in (([("EBUSY", False), ("EBUSY", False), ("", True)], 5, 3),
+                                             ([("release /dev/nst0: Reservation conflict", False), ("", True)], 5, 1),
+                                             ([("EBUSY", False)] * 100, 0.1, None)):
+            tries: list = []
+
+            def release(drive) -> bool:
+                drive.error, done = answers[len(tries)]
+                tries.append(done)
+                return done
+
+            began = time()
+            with mock.patch.object(Host, "STOP_WAIT", stop_wait), mock.patch.object(Host, "BUSY_RETRY", 0.02), \
+                 mock.patch.object(FakeTapeDrive, "release", autospec=True, side_effect=release):
+                host.shutdown()
+            self.assertLess(time() - began, 3)
+            if expected:
+                self.assertEqual(len(tries), expected)
+            else:
+                self.assertGreater(len(tries), 1)
+        print(".R_RELEASE_BUSY")
+
 if __name__ == '__main__':
     unittest.main()

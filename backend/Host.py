@@ -68,7 +68,8 @@ class Host:
     MACHINE_ID: str = "/etc/machine-id"
     HIDDEN_FILESYSTEMS = ("tmpfs", "devtmpfs", "efivarfs")
     HEARTBEAT: float = 30           # seconds between two looks at the host
-    STOP_WAIT: float = 150          # seconds a stop waits for what cannot be killed (rewind, eject), see tbkd.service
+    STOP_WAIT: float = 150          # seconds a stop waits for the drives (rewind, eject, a busy one), see tbkd.service
+    BUSY_RETRY: float = 1           # seconds between two tries to release a busy drive
     BEAT_WAIT: float = 10           # and for a heartbeat that runs, a hung drive must not hold the stop
     TOC_DIR: str = "/var/lib/tbkd/tocs"
 
@@ -101,19 +102,27 @@ class Host:
     def shutdown(self) -> None:
         Job.Stop()          # first: from here on nothing new starts, no closing step of a job that is being stopped either
         self.stop()
-        self._awaitDrives()
+        end: float = time.monotonic() + self.STOP_WAIT      # one limit for all the waiting
+        self._awaitDrives(end)
         Job.Flush()         # asks every command to end, and kills what does not
         for drive in list(self.pool.drives) if self.pool else []:
             try:
-                drive.release()     # refused (and in the log) if a command that cannot be killed still holds the drive
+                self._release(drive, end)
             except Exception as ex:
                 Log.get("TAPE").error("%s: not released, %s: %s", drive.path, type(ex).__name__, ex, exc_info=True)
 
-    def _awaitDrives(self) -> None:
+    def _release(self, drive: TapeDrive, end: float) -> None:
+        """
+        A drive is busy for a while after a `dd` that wrote to it was ended (it empties its buffer: 8 s measured on the
+        LTO-3): the release is asked again until it is free. Another refusal, or the end of the waiting, is in the log.
+        """
+        while not drive.release() and "EBUSY" in drive.error and time.monotonic() < end:
+            time.sleep(self.BUSY_RETRY)
+
+    def _awaitDrives(self, end: float) -> None:
         "A rewind, eject or load is a call that cannot be interrupted: it is waited for, the drive is in a known state then."
         with Job.lock:
             calls = [e.command for e in Job.queue if e.tape and e.state is EntryState.RUNNING and isinstance(e.command, CallCommand)]
-        end: float = time.monotonic() + self.STOP_WAIT
         for call in calls:
             call.status()
             if call.running:
