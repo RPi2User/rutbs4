@@ -24,6 +24,7 @@ class UT_Folder(unittest.TestCase):
         - AA-AC: File collection, own Key/IV and Command per File, odd file names
         - AD:    Sub directories are scanned, tape order = sorted relative paths, ids start at 1
         - AE:    No encrypted copy is made, the original stays
+        - AF-AG: All or nothing: what cannot be read or is no regular file refuses the Folder, nothing is left out
         - B:     Single File end-to-end via Job against a FakeTapeDrive
         - C:     Job-chain structure for checksum -> write (encrypt in the pipe), and NONE/NONE
         - D:     A failing File aborts the rest of the write
@@ -138,6 +139,32 @@ class UT_Folder(unittest.TestCase):
                 finally:
                     os.chmod(locked, 0o700)
         print("AF_INCOMPLETE_SCAN")
+
+    def test_AG_nothingIsLeftOut(self) -> None:
+        """What is no regular file, or has a name that cannot be taken, refuses the Folder: it is never just left out"""
+        cases: dict = {
+            "symlink to a file": lambda r: os.symlink("real", os.path.join(r, "ln")),
+            "symlink to a directory": lambda r: os.symlink("/etc", os.path.join(r, "lndir")),
+            "dangling symlink": lambda r: os.symlink("/nowhere", os.path.join(r, "ln")),
+            "pipe": lambda r: os.mkfifo(os.path.join(r, "pipe")),
+        }
+        for what, make in cases.items():
+            with tempfile.TemporaryDirectory() as src:
+                open(os.path.join(src, "real"), "w").close()
+                make(src)
+                with self.assertRaisesRegex(SystemError, "only regular files: .*(ln|lndir|pipe)", msg=what):
+                    Folder(src, ChecksumType.NONE)
+        for name in (b"a\nb", b"latin1-\xe4"):
+            with tempfile.TemporaryDirectory() as src:
+                open(os.path.join(os.fsencode(src), name), "w").close()
+                with self.assertRaises(FileNotFoundError, msg=name):
+                    Folder(src, ChecksumType.NONE)
+        with tempfile.TemporaryDirectory() as src:
+            for n in range(7):
+                os.symlink("/nowhere", os.path.join(src, f"ln{n}"))
+            with self.assertRaisesRegex(SystemError, "and 2 more"):
+                Folder(src, ChecksumType.NONE)
+        print("AG_NOTHING_LEFT_OUT")
 
     def test_AE_noEncryptedCopy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

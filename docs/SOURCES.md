@@ -143,9 +143,8 @@ Notes:
 ### Folder.py
 
 All files below one directory, sub directories included, sharing one checksum type and
-one encryption mode. Every file has its own key and IV. The files are sorted by relative
-path (the tape order) and `File.id` counts from 1: it is the tape file number, tape file 0
-is the TOC.
+one encryption mode. Every file has its own key and IV. The files are sorted by size, the largest first, equal sizes by
+relative path (the tape order); `File.id` counts from 1: it is the tape file number, tape file 0 is the TOC.
 
 - `Folder(path, checksumType=SHA256, encryptionMode=E_Mode.NONE)`. Both are decided with the
   request and read-only afterwards (assigning raises `AttributeError`); build a new `Folder`.
@@ -154,7 +153,9 @@ is the TOC.
   ahead of the drive as far as the thread limit allows. With a runlist id, a failing file stops the files after it.
 
 Notes:
-- Raises `SystemError` if `find` could not read everything: the tape would be incomplete without a word.
+- All or nothing: `SystemError` if `find` could not read everything, or if anything is neither a regular file nor a
+  directory (symlink, pipe, socket, device); `FileNotFoundError` for a name that is no line of UTF-8 text. Empty directories
+  are not recorded.
 - The checksum is taken from the plain file, before encryption.
 
 ### Job.py

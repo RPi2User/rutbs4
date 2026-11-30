@@ -18,7 +18,9 @@ class Folder:
     Folder is made and does not depend on timing. Why the largest first: it keeps the tape busy for the longest time, while
     checksum and encryption prepare the smaller ones, which take less time each, so the drive does not run dry.
     The checksum defaults to SHA256 (pass `ChecksumType.NONE` to switch it off).
-    Raises `SystemError` if anything below the directory cannot be read: the list would be incomplete.
+    **What is below the directory is all in the list, or there is no list** (`SystemError`): if anything cannot be read, or is
+    neither a regular file nor a directory (a symlink, a pipe, a socket, a device), it would be missing on the tape. A name that
+    is no line of UTF-8 text raises `FileNotFoundError`. Directories without a file are not in the list.
     """
 
     SCAN_DEADLINE_MS: int = 60000   # a big tree on a slow disk; not a system command in the 2 s sense
@@ -29,11 +31,12 @@ class Folder:
         self._checksumType: ChecksumType = checksumType
         self._encMode: E_Mode = encryptionMode
 
-        find_files: Command = Command("find " + Command.quote(path) + " -type f")
-        Job.Run(find_files, deadlineMs=self.SCAN_DEADLINE_MS)
-        # an incomplete list would write an incomplete tape: killed, or something could not be read (exit code 1)
-        if find_files.killed or find_files.exitCode != 0:
-            raise SystemError("[ERROR] Scanning " + path + " failed: " + " ".join(find_files.status_msg + find_files.stderr))
+        left: Command = self._find(path, "! -type f ! -type d")      # symlinks, pipes, ...: asked first, they refuse the Folder
+        if left.stdout:
+            more: str = " and " + str(len(left.stdout) - 5) + " more" if len(left.stdout) > 5 else ""
+            raise SystemError("[ERROR] Not everything below " + path + " can be written to tape, only regular files: " +
+                              ", ".join(left.stdout[:5]) + more)
+        find_files: Command = self._find(path, "-type f")
 
         # find does not promise any order, the tape order must not depend on it: the largest first, then by path
         files: List[File] = [File(0, filepath, self.path) for filepath in find_files.stdout]     # every File brings its own Key and IV
@@ -43,6 +46,14 @@ class Folder:
             file.cksum.setType(self._checksumType)
             file.encryption_scheme.mode = self._encMode
             self.files.append(file)
+
+    def _find(self, path: str, which: str) -> Command:
+        command: Command = Command("find " + Command.quote(path) + " " + which)
+        Job.Run(command, deadlineMs=self.SCAN_DEADLINE_MS)
+        # an incomplete list would write an incomplete tape: killed, or something could not be read (exit code 1)
+        if command.killed or command.exitCode != 0:
+            raise SystemError("[ERROR] Scanning " + path + " failed: " + " ".join(command.status_msg + command.stderr))
+        return command
 
     # Both are decided with the request and cannot be changed afterwards: assigning raises AttributeError.
     # To change them, create a new Folder. The one exception is removeEncryption(), see TableOfContent.

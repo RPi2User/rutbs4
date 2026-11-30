@@ -241,6 +241,9 @@ id so the next phase can depend on it. The file derives its state from those ent
 There is no second, blocking way to run a phase. The phases are implemented in
 `backend/File.py`; `Validate()` creates the checksum, and compares to it when there is one.
 
+- **Everything below the source is in the TOC, or the request fails** (decided 2026-11-30). A file that is missing is an
+  error, never a warning; what is no regular file (symlink, pipe, socket, device) refuses the request. Empty directories are
+  not recorded.
 - The relative path of a file is kept, so a directory tree is restored 1:1.
   Sub directories are scanned recursively; the files are sorted by size, the largest first, equal
   sizes by relative path: that is the tape order.
