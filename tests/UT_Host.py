@@ -1,23 +1,44 @@
 import io
 import json
+import os
+import tempfile
 import unittest
 from unittest import mock
 
 # Module imports
 from backend.Job import Job
 from backend.Log import Log
+from backend.Mount import Mount
+from backend.TD_Pool import TD_Pool
 from backend.Version import Version
+from tests.fixtures import FakeTapeDrive
 
 try:
     from backend.Host import Host
     from backend.Response import Response
-except ImportError as ex:       # flask is not installed here
+except ImportError as ex:       # flask or psutil are not installed here
     Host = None
     IMPORT_ERROR: str = str(ex)
 
 
-@unittest.skipIf(Host is None, "Host needs flask")
+@unittest.skipIf(Host is None, "Host needs flask and psutil")
 class UT_Host(unittest.TestCase):
+
+    """
+    No test here touches a real drive: the host gets a pool over a fake sysfs (`self.sysfs`, empty unless `_plug()`).
+    """
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp: str = tmp.name
+        self.sysfs: str = os.path.join(self.tmp, "class")
+
+    def _host(self, **args) -> "Host":
+        return Host(pool=lambda: TD_Pool(self.sysfs, self.tmp, FakeTapeDrive), **args)
+
+    def _plug(self, nst: str) -> None:
+        os.makedirs(os.path.join(self.sysfs, "scsi_tape", nst, "device"))
 
     def test_AA_version(self) -> None:
         "the answer is a Response with the version as JSON, and the host keeps it"
@@ -32,12 +53,14 @@ class UT_Host(unittest.TestCase):
 
     def test_AB_asdict(self) -> None:
         "`__str__` is the JSON of `_asdict()`, for the host and its response"
-        host = Host()
+        host = self._host()
         host.version()
         self.assertEqual(host.response._asdict(),
                          {"response_body": json.dumps(Version._asdict()), "mimetype": "application/json", "status_code": 200})
-        for obj in (host, host.response):
-            self.assertEqual(str(obj), json.dumps(obj._asdict(), indent=2))
+        self.assertEqual(str(host.response), json.dumps(host.response._asdict(), indent=2))
+        data: dict = host._asdict()         # the load changes from call to call: the same one for both
+        with mock.patch.object(Host, "_asdict", return_value=data):
+            self.assertEqual(str(host), json.dumps(data, indent=2))
         print(".B_ASDICT")
 
     def test_AC_log(self) -> None:
@@ -85,6 +108,63 @@ class UT_Host(unittest.TestCase):
             self.assertEqual(Job.limit, threads)
         self.assertEqual(out.getvalue(), f"<6>REST  thread limit {threads} -> 1\n<6>REST  thread limit 1 -> {threads}\n")
         print(".E_THREADLIMIT")
+
+    def test_AF_status(self) -> None:
+        "the host with its load; the status holds the last answer and is not kept itself, so it does not grow"
+        machine_id: str = os.path.join(self.tmp, "machine-id")
+        with open(machine_id, "w") as f:
+            f.write("0123456789abcdef\n")
+        host = self._host(machine_id=machine_id)
+        kept = host.version()
+        first = host.status()
+        self.assertEqual((first.status_code, first.mimetype), (200, "application/json"))
+        data = json.loads(first.get_data(as_text=True))
+        self.assertEqual(sorted(data), sorted(["timestamp", "hostname", "host_uuid", "ip_addr", "uptime", "cpu_by_core",
+                                               "thread_count", "thread_limit", "mem", "load", "tape_drives", "last_response"]))
+        self.assertEqual(data["host_uuid"], "0123456789abcdef")
+        self.assertEqual((len(data["cpu_by_core"]), len(data["load"])), (os.cpu_count(), 3))
+        self.assertEqual((data["thread_limit"], data["tape_drives"]), (Job.limit, []))
+        self.assertGreater(data["mem"]["total"], 0)
+        self.assertEqual(data["last_response"], kept._asdict())
+        self.assertIs(host.response, kept)
+        self.assertEqual(json.loads(host.status().get_data(as_text=True))["last_response"], kept._asdict())
+        print(".F_STATUS")
+
+    def test_AG_no_fingerprint(self) -> None:
+        "without the machine id file the host has no fingerprint and says so in the log"
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+        self.assertEqual(self._host(machine_id=os.path.join(self.tmp, "missing")).uuid, "")
+        self.assertIn("<4>REST  the host has no fingerprint", out.getvalue())
+        print(".G_NO_FINGERPRINT")
+
+    def test_AH_drives(self) -> None:
+        "204 without a drive; a drive that comes later is found at the next request and stays the same one"
+        host = self._host()
+        host.start()
+        self.assertEqual(host.drives().status_code, 204)
+        self._plug("nst0")
+        response = host.drives()
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(response.get_data(as_text=True))
+        self.assertEqual(sorted(data), ["messages", "tape_drives", "timestamp"])
+        self.assertEqual([d["environment"]["path"] for d in data["tape_drives"]], [os.path.join(self.tmp, "nst0")])
+        self.assertTrue(any("no wwid" in m for m in data["messages"]))
+        drive = host.pool.drives[0]
+        self._plug("nst1")
+        self.assertEqual(len(json.loads(host.status().get_data(as_text=True))["tape_drives"]), 2)
+        self.assertIs(host.pool.drives[0], drive)
+        print(".H_DRIVES")
+
+    def test_AI_mounts(self) -> None:
+        "the mounts of `findmnt` without the file systems that live in memory"
+        found = [Mount("/dev/sda1", "ext4", 100, 40, "/", 60), Mount("tmpfs", "tmpfs", 10, 0, "/run", 10),
+                 Mount("udev", "devtmpfs", 10, 0, "/dev", 10), Mount("efivarfs", "efivarfs", 1, 0, "/sys/firmware/efi/efivars", 1)]
+        with mock.patch.object(Mount, "list", return_value=found):
+            data = json.loads(self._host().mounts().get_data(as_text=True))
+        self.assertEqual(sorted(data), ["mounts", "timestamp"])
+        self.assertEqual(data["mounts"], [found[0]._asdict()])
+        print(".I_MOUNTS")
 
 if __name__ == '__main__':
     unittest.main()

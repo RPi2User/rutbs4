@@ -103,6 +103,50 @@ def get_host_debug() -> Response:
     return host.debug()
 
 
+@app.get("/host/status")
+def get_host_status() -> Response:
+    """
+    The host, its load and its drives
+    ---
+    tags:
+      - Host
+    responses:
+      200:
+        description: timestamp, hostname, host_uuid (/etc/machine-id), ip_addr, uptime in s, cpu_by_core in percent, thread_count, thread_limit, mem in bytes, load, tape_drives and last_response
+    """
+    return host.status()
+
+
+@app.get("/host/drives")
+def get_host_drives() -> Response:
+    """
+    The tape drives of the host, looked for at every request
+    ---
+    tags:
+      - Host
+    responses:
+      200:
+        description: timestamp, tape_drives and the messages of the search
+      204:
+        description: no tape drive found
+    """
+    return host.drives()
+
+
+@app.get("/host/mounts")
+def get_host_mounts() -> Response:
+    """
+    The mounted file systems, without tmpfs, devtmpfs and efivarfs
+    ---
+    tags:
+      - Host
+    responses:
+      200:
+        description: timestamp and mounts, each with filesystem, fstype, size, used, avail (bytes) and mountpoint
+    """
+    return host.mounts()
+
+
 @app.get("/host/version")
 def get_host_version() -> Response:
     """
@@ -175,7 +219,9 @@ def main() -> None:
     Log.setup()
     Job.KillAtExit()        # a stop of the service takes every running command with it
     logging.getLogger("werkzeug").setLevel(logging.ERROR)       # the requests are logged by log_request()
-    server = make_server(ADDRESS, PORT, app, threaded=True)
+    server = make_server(ADDRESS, PORT, app, threaded=True)     # first: a second tbkd ends here and takes no drive
+    Job.Work()              # the steps of the drives run in the queue
+    host.start()            # find the drives and reserve them
     Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), ADDRESS, PORT)
     server.serve_forever()
 

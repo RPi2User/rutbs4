@@ -1,11 +1,15 @@
 import io
+import os
+import tempfile
 import unittest
 from unittest import mock
 
 # Module imports
 from backend.Job import Job
 from backend.Log import Log
+from backend.TD_Pool import TD_Pool
 from backend.Version import Version
+from tests.fixtures import FakeTapeDrive
 
 try:
     import tbkd
@@ -14,13 +18,20 @@ except ImportError as ex:       # flask or flasgger are not installed here
     IMPORT_ERROR: str = str(ex)
 
 
-@unittest.skipIf(tbkd is None, "tbkd needs flask and flasgger")
+@unittest.skipIf(tbkd is None, "tbkd needs flask, flasgger and psutil")
 class UT_Tbkd(unittest.TestCase):
 
     def setUp(self) -> None:
         self.out = io.StringIO()
         Log.setup("REST=DEBUG", self.out, journal=True)
         self.client = tbkd.app.test_client()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        # never the real drives of the host the tests run on
+        fake = tbkd.Host(pool=lambda: TD_Pool(os.path.join(tmp.name, "class"), tmp.name, FakeTapeDrive))
+        patch = mock.patch.object(tbkd, "host", fake)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_AA_version(self) -> None:
         "the version, and a read is only a DEBUG entry"
@@ -33,7 +44,8 @@ class UT_Tbkd(unittest.TestCase):
     def test_AB_swagger(self) -> None:
         "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
-        self.assertEqual(sorted(spec["paths"]), ["/host", "/host/debug", "/host/log", "/host/threadlimit/{count}", "/host/version"])
+        self.assertEqual(sorted(spec["paths"]), ["/host", "/host/debug", "/host/drives", "/host/log", "/host/mounts", "/host/status",
+                                                 "/host/threadlimit/{count}", "/host/version"])
         self.assertEqual(spec["info"]["version"], Version.text())
         self.assertEqual(self.client.get("/apidocs/").status_code, 200)
         print(".B_SWAGGER")
@@ -76,6 +88,9 @@ class UT_Tbkd(unittest.TestCase):
             self.assertEqual(Job.limit, 1)
             self.assertEqual(self.client.post("/host/threadlimit/0").status_code, 400)
             self.assertEqual(self.client.post("/host/threadlimit/-1").status_code, 404)
+        self.assertEqual(self.client.get("/host/drives").status_code, 204)
+        self.assertEqual(self.client.get("/host/status").get_json()["tape_drives"], [])
+        self.assertIn("mounts", self.client.get("/host/mounts").get_json())
         print(".F_PATHS")
 
 if __name__ == '__main__':
