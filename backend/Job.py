@@ -12,6 +12,7 @@ import uuid
 from typing import Callable, Dict, List, Optional
 
 from backend.Command import Command
+from backend.ErrorArchive import ErrorArchive
 from backend.Log import Log
 
 log = Log.get("JOB")
@@ -23,6 +24,9 @@ class EntryState(Enum):
     READY4EXEC = 1
     RUNNING = 2
     COMPLETED = 3
+
+class JobBusy(RuntimeError):
+    "a new job list for a caller whose job is still running (REST: 409)"
 
 class Entry():
 
@@ -55,6 +59,7 @@ class Entry():
     | `self.command`   | `Command`    | The work itself                                 |
     | `self.tape`      | `str`        | Drive id, `""` for CPU/Disk work                |
     | `self.drive`     | `str`        | Drive id of the request, see `drive` above      |
+    | `self.caller`    | `str`        | Who asked for it, see `Job`, `""` if unknown    |
     | `self.dependsOn` | `str`        | Parent id, `""` if there is no parent           |
     | `self.waitFor`   | `List[str]`  | Further ids to wait for, `[]` if none           |
     | `self.runlist`   | `str`        | Request id, `""` if the Entry stands alone      |
@@ -76,6 +81,7 @@ class Entry():
         self.command: Command = command
         self.tape: str = tape
         self.drive: str = drive or tape
+        self.caller: str = ""                   # set by Job.Add()
         self.dependsOn: str = dependsOn
         self.waitFor: List[str] = list(waitFor or [])
         self.runlist: str = runlist
@@ -97,9 +103,11 @@ class Entry():
     def _asdict(self) -> dict:
         _out: dict = {
             "id": self.id,
+            "name": self.name,
             "state": self.state.name,
             "tape": self.tape,
             "drive": self.drive,
+            "caller": self.caller,
             "depends_on": self.dependsOn,
             "wait_for": self.waitFor,
             "runlist": self.runlist,
@@ -172,9 +180,22 @@ class Job():
         Entry needs, directly or not, is started, nothing else, so the checksums of later files do not take the disk from the one it
         waits for. Once the stream runs, everything goes on in parallel again.
 
+    Callers, and how long results live:
+        Every job list belongs to a caller: the work on a tape to the fingerprint of that tape (there is no tape job without
+        one), a batch job of the host (e.g. format) to `Job.host`, and what the host asks on its own (the heartbeat, every
+        Entry without a runlist, every urgent one) to `Job.PollCaller()`. The results of a caller are kept until it asks for
+        something new: `NewList()` removes the finished Entries of that caller, and refuses (`JobBusy`) while one of its
+        Entries is not finished. The heartbeat does the same for the poll caller with `Recycle()`.
+        A list that ends with a failed or killed Entry goes into the error archive (`Job.errors`, see ErrorArchive), where
+        it stays until it is deleted (`Forget()`) or tbkd restarts. An urgent Entry is a list of its own.
+
     | `Job.`             | Description                                              |
     |--------------------|----------------------------------------------------------|
     | `Job.Add()`        | Adds a Command, returns the Entry id (`urgent=True`: starts it now) |
+    | `Job.NewList()`    | A new job list of a caller: removes its old results, returns the runlist id |
+    | `Job.Recycle()`    | Removes the finished Entries of a caller                 |
+    | `Job.Lists()`      | The registry by caller; `Summary()` without the Entries  |
+    | `Job.Errors()`     | The error archive; `Forget()` deletes one error or all   |
     | `Job.Run()`        | Urgent Command, blocks, returns the finished Command     |
     | `Job.Occupied()`   | True if an Entry of a drive is waiting or running               |
     | `Job.Failed()`     | True if an Entry of a runlist failed (closing steps excluded) |
@@ -198,6 +219,10 @@ class Job():
     urgent: List[Entry] = []                    # started by Add(urgent=True), never part of the queue
     index: Dict[str, Entry] = {}                # both lists by id: a folder has thousands of Entries, nothing may search them
     commands: set = set()                       # id() of every Command in both lists
+    host: str = "host"                          # the caller of the batch jobs of the host, Host sets it to its fingerprint
+    lists: Dict[str, str] = {}                  # runlist -> caller, see NewList()
+    errors: ErrorArchive = ErrorArchive()
+    reported: set = set()                       # runlist (or id of an Entry without) that is in the archive
     aborted: set = set()                        # runlists with a FAILED Entry, as of the last _updateStates()
     limit: int = DEFAULT_THREADLIMIT            # max. parallel CPU/Disk Entries
     lock: threading.RLock = threading.RLock()   # Add() and the scheduler thread share the queue
@@ -217,6 +242,7 @@ class Job():
                 if tape or dependsOn or runlist or always or prepare or waitFor:
                     raise ValueError("ERROR: An urgent Entry stands alone: no tape, parent, runlist or prepare")
                 _u: Entry = Entry(cmd, startAfterCreate=True, deadlineMs=Job.DEFAULT_DEADLINE_MS if deadlineMs is None else deadlineMs, drive=drive)    # starts the Command
+                _u.caller = Job.PollCaller()
                 Job.urgent.append(_u)
                 Job._register(_u)
                 Job._trimUrgent()
@@ -227,6 +253,7 @@ class Job():
                 Job.Get(parent)         # raises LookupError if the parent is unknown
 
             _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive, name=name)
+            _e.caller = Job.lists.get(runlist, "") if runlist else Job.PollCaller()
             Job.queue.append(_e)
             Job._register(_e)
             log.debug("queued %s: %s, drive %s, runlist %s, after %s", _e.id, _e.name, tape or "-", runlist or "-", ", ".join(_e.parents) or "-")
@@ -244,10 +271,71 @@ class Job():
         (a killed Command has the exit code of the signal, or -1 if it could not be killed;
         `status_msg` says why). Does not drive the queue, so it is safe inside `prepare` hooks.
         """
-        _id: str = Job.Add(cmd, urgent=True, deadlineMs=deadlineMs)
-        while Job.Get(_id).state not in Job.FINISHED:
+        with Job.lock:          # the Entry itself is kept: the heartbeat may remove it from the registry once it is finished
+            entry: Entry = Job.Get(Job.Add(cmd, urgent=True, deadlineMs=deadlineMs))
+        while entry.state not in Job.FINISHED:
             time.sleep(0.002)
+            with Job.lock:
+                Job._checkUrgent(entry)
         return cmd
+
+    @staticmethod
+    def PollCaller() -> str:
+        "The caller of what the host asks on its own"
+        return Job.host + "/poll"
+
+    @staticmethod
+    def NewList(caller: str, runlist: str = "") -> str:
+        """
+        The next job list of `caller` (a tape fingerprint, or `Job.host`): the results of its last one are removed. Returns the
+        runlist id (the given one, else a new one) for the Entries. JobBusy while an Entry of the caller is not finished.
+        Whoever shares the caller with others holds `Job.lock` from here until its Entries are added.
+        """
+        if not caller:
+            raise ValueError("A job list needs a caller, a tape job the fingerprint of its tape")
+        with Job.lock:
+            Job._updateStates()
+            if any(e.caller == caller and e.state not in Job.FINISHED for e in Job.queue):
+                raise JobBusy("The job of " + caller + " is still running")
+            Job.Recycle(caller)
+            runlist = runlist or str(uuid.uuid4())
+            Job.lists[runlist] = caller
+            return runlist
+
+    @staticmethod
+    def Recycle(caller: str) -> None:
+        "Removes the finished Entries of a caller. What failed is in the archive before."
+        with Job.lock:
+            for entry in Job.urgent:
+                Job._checkUrgent(entry)
+            Job._archiveFailed()
+            Job._drop([e for e in Job.queue + Job.urgent if e.caller == caller])
+
+    @staticmethod
+    def Summary() -> List[dict]:
+        "Per caller: `caller`, `state` (RUNNING, else FAILED, else COMPLETED) and how many `entries`"
+        with Job.lock:
+            return [{"caller": c, "state": Job._stateOf(es), "entries": len(es)} for c, es in Job._byCaller().items()]
+
+    @staticmethod
+    def Lists() -> List[dict]:
+        "The registry by caller: `caller`, `state` and the `entries`"
+        with Job.lock:
+            return [{"caller": c, "state": Job._stateOf(es), "entries": [e._asdict() for e in es]} for c, es in Job._byCaller().items()]
+
+    @staticmethod
+    def Errors() -> List[dict]:
+        with Job.lock:
+            for entry in Job.urgent:
+                Job._checkUrgent(entry)
+            Job._archiveFailed()
+            return Job.errors.list()
+
+    @staticmethod
+    def Forget(errorId: str = "") -> int:
+        "Deletes one error of the archive, or all of them; returns how many"
+        with Job.lock:
+            return int(Job.errors.delete(errorId)) if errorId else Job.errors.clear()
 
     @staticmethod
     def Occupied(tape: str) -> bool:
@@ -305,16 +393,10 @@ class Job():
                         killed += 1
                 if killed:
                     log.warning("flush: %d running Entries killed%s", killed, " of drive " + drive if drive else "")
-                Job.queue[:] = [e for e in Job.queue if not mine(e)]
-                Job.urgent[:] = [e for e in Job.urgent if not mine(e)]
+                Job._remove({e.id for e in Job.queue + Job.urgent if mine(e)})
             else:
-                Job._updateStates()     # a WAITING child never loses its unfinished parent
-                Job.queue[:] = [e for e in Job.queue if not (mine(e) and e.state in Job.FINISHED)]
-                Job.urgent[:] = [e for e in Job.urgent if not (mine(e) and e.state in Job.FINISHED)]
-            Job.index = {e.id: e for e in Job.queue + Job.urgent}
-            Job.commands = {id(e.command) for e in Job.queue + Job.urgent}
-            Job._updateAborted()
-            Job._updateJobState()
+                Job._updateStates()
+                Job._drop([e for e in Job.queue + Job.urgent if mine(e)])
 
     @staticmethod
     def Refresh() -> None:
@@ -324,6 +406,7 @@ class Job():
             Job._updateStates()
             Job._startEntries()
             Job._updateJobState()
+            Job._archiveFailed()
 
     @staticmethod
     def Wait(entryIds: List[str], timeoutSec: float = 0) -> bool:
@@ -333,7 +416,9 @@ class Job():
         Returns False on timeout.
         """
         end: float = time.time() + timeoutSec
-        while any(Job.Get(i).state not in Job.FINISHED for i in entryIds):
+        with Job.lock:          # kept: a finished Entry may leave the registry meanwhile
+            entries: List[Entry] = [Job.Get(i) for i in entryIds]
+        while any(e.state not in Job.FINISHED for e in entries):
             if timeoutSec and time.time() > end:
                 return False
             Job.Refresh()
@@ -370,6 +455,57 @@ class Job():
     def _register(e: Entry) -> None:
         Job.index[e.id] = e
         Job.commands.add(id(e.command))
+
+    @staticmethod
+    def _drop(entries: List[Entry]) -> None:
+        "Removes those that are finished and that no Entry still waits for"
+        needed: set = {p for e in Job.queue if e.state is EntryState.WAITING_FOR_PARENT for p in e.parents}
+        Job._remove({e.id for e in entries if e.state in Job.FINISHED and e.id not in needed})
+
+    @staticmethod
+    def _remove(ids: set) -> None:
+        gone: set = {e.runlist for e in Job.queue if e.id in ids and e.runlist}
+        Job.queue[:] = [e for e in Job.queue if e.id not in ids]
+        Job.urgent[:] = [e for e in Job.urgent if e.id not in ids]
+        Job.index = {e.id: e for e in Job.queue + Job.urgent}
+        Job.commands = {id(e.command) for e in Job.queue + Job.urgent}
+        for runlist in gone - {e.runlist for e in Job.queue}:
+            Job.lists.pop(runlist, None)
+        Job.reported &= {e.runlist or e.id for e in Job.queue + Job.urgent}
+        Job._updateAborted()
+        Job._updateJobState()
+
+    @staticmethod
+    def _archiveFailed() -> None:
+        "A list goes into the archive once, when all its Entries are finished and one failed or was killed"
+        bad: set = {EntryState.FAILED, EntryState.KILLED}
+        new: set = {e.runlist or e.id for e in Job.queue + Job.urgent if e.state in bad} - Job.reported
+        if not new:
+            return
+        lists: Dict[str, List[Entry]] = {}
+        for e in Job.queue + Job.urgent:
+            if (e.runlist or e.id) in new:
+                lists.setdefault(e.runlist or e.id, []).append(e)
+        for key, entries in lists.items():
+            if all(e.state in Job.FINISHED for e in entries):
+                Job.reported.add(key)
+                failed: List[Entry] = [e for e in entries if e.state in bad]
+                Job.errors.add(failed[0].caller, entries, failed)
+
+    @staticmethod
+    def _byCaller() -> Dict[str, List[Entry]]:
+        for entry in Job.urgent:
+            Job._checkUrgent(entry)
+        callers: Dict[str, List[Entry]] = {}
+        for e in Job.queue + Job.urgent:
+            callers.setdefault(e.caller, []).append(e)
+        return callers
+
+    @staticmethod
+    def _stateOf(entries: List[Entry]) -> str:
+        if any(e.state not in Job.FINISHED for e in entries):
+            return "RUNNING"
+        return "COMPLETED" if all(e.state is EntryState.COMPLETED for e in entries) else "FAILED"
 
     @staticmethod
     def _updateState(e: Entry) -> None:
@@ -456,11 +592,13 @@ class Job():
             return
         for e in Job.urgent:
             Job._checkUrgent(e)
+        Job._archiveFailed()
         finished: List[Entry] = [e for e in Job.urgent if e.state in Job.FINISHED]
         for old in finished[:max(0, len(Job.urgent) - Job.URGENT_KEEP)]:
             Job.urgent.remove(old)
             del Job.index[old.id]
             Job.commands.discard(id(old.command))
+            Job.reported.discard(old.id)
 
     @staticmethod
     def _startEntries() -> None:

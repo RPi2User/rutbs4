@@ -5,11 +5,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from time import sleep, time
+from unittest import mock
 
 # Module imports
-from backend.Job import Job, JobState, Entry, EntryState
+from backend.ErrorArchive import ErrorArchive
+from backend.Job import Job, JobBusy, JobState, Entry, EntryState
 from backend.Command import Command
 from backend.Log import Log
 
@@ -31,6 +34,7 @@ class UT_Job(unittest.TestCase):
         - AI-AJ: Tape order, abort of a runlist
         - AR: Entry.drive, Registry(drive=), Flush(drive=)
         - AM-AP: Urgent Entries (system commands): own list, no slot, deadline, from a prepare hook
+        - BA-BE: callers: results live until the next list, recycling, the error archive
 
     Most tests call Job.Refresh() by hand, this keeps them deterministic.
     Depdencies:
@@ -624,6 +628,138 @@ class UT_Job(unittest.TestCase):
             Log.setup("", io.StringIO(), journal=True)
         self.assertEqual([l[:19] for l in out.getvalue().splitlines() if "SYS" in l], ["<7>JOB   START SYS ", "<7>JOB   END   SYS "])
         print("BA_URGENT_DEBUG")
+
+    def _run(self, *ids: str) -> None:
+        self.assertTrue(Job.Wait(list(ids), 10))
+        Job.Refresh()
+
+    def test_BA_newListReplacesTheResultsOfACaller(self) -> None:
+        """results stay until the caller asks for something new; a running job refuses it; other callers are not touched"""
+        Job.Forget()
+        first: str = Job.NewList("tape-A")
+        a1: str = Job.Add(Command("true"), runlist=first)
+        other: str = Job.Add(Command("true"), runlist=Job.NewList("tape-B"))
+        loose: str = Job.Add(Command("true"))                                       # no runlist: the host asks on its own
+        unknown: str = Job.Add(Command("true"), runlist="made by hand")             # nobody claimed it
+        self.assertEqual([Job.Get(i).caller for i in (a1, other, loose, unknown)], ["tape-A", "tape-B", Job.PollCaller(), ""])
+        self.assertEqual(Job.Get(a1)._asdict()["caller"], "tape-A")
+        self._run(a1, other, loose, unknown)
+        self.assertEqual(Job.Get(a1).state, EntryState.COMPLETED)                   # kept
+
+        second: str = Job.NewList("tape-A")
+        self.assertNotEqual(second, first)
+        self.assertEqual(set(Job.Registry()), {other, loose, unknown})
+        self.assertNotIn(first, Job.lists)
+        slow: str = Job.Add(Command("sleep 0.5"), runlist=second)
+        with self.assertRaises(JobBusy):
+            Job.NewList("tape-A")
+        self.assertIn(slow, Job.Registry())
+        self.assertEqual({c["caller"]: (c["state"], c["entries"]) for c in Job.Summary()},
+                         {"tape-A": ("RUNNING", 1), "tape-B": ("COMPLETED", 1), Job.PollCaller(): ("COMPLETED", 1), "": ("COMPLETED", 1)})
+        self._run(slow)
+        self.assertEqual(Job.NewList("tape-A", "given"), "given")
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            Job.NewList("")
+        print(".BA_NEW_LIST")
+
+    def test_BB_recycleKeepsWhatIsNeeded(self) -> None:
+        """only finished Entries go, and none that another one still waits for; Flush(killRunning=False) the same"""
+        done: str = Job.Add(Command("true"))
+        slow: str = Job.Add(Command("sleep 0.5"))
+        waits: str = Job.Add(Command("true"), waitFor=[done, slow])
+        self._run(done)
+        for remove in (lambda: Job.Recycle(Job.PollCaller()), lambda: Job.Flush(killRunning=False)):
+            remove()
+            self.assertEqual(set(Job.Registry()), {done, slow, waits})
+        self._run(waits)
+        self.assertEqual(Job.Get(waits).state, EntryState.COMPLETED)
+        Job.Recycle(Job.PollCaller())
+        self.assertEqual(Job.Registry(), {})
+        self.assertEqual(Job.state, JobState.EMPTY)
+        print(".BB_RECYCLE")
+
+    def test_BC_waitAndRunSurviveRecycling(self) -> None:
+        """the heartbeat recycles while others wait: Job.Run() and Job.Wait() still get their result"""
+        stop = threading.Event()
+
+        def beat() -> None:
+            while not stop.is_set():
+                Job.Recycle(Job.PollCaller())
+                Job.Refresh()
+
+        thread = threading.Thread(target=beat)
+        thread.start()
+        try:
+            for _ in range(40):
+                self.assertEqual(Job.Run(Command("echo hi")).stdout, ["hi"])
+            quick: str = Job.Add(Command("true"))
+            slow: str = Job.Add(Command("sleep 0.3"))
+            try:
+                self.assertTrue(Job.Wait([quick, slow], 10))
+            except LookupError:
+                pass        # gone before Wait() could look: only possible for a finished one
+        finally:
+            stop.set()
+            thread.join()
+        print(".BC_WAIT_RECYCLE")
+
+    def test_BD_errorArchive(self) -> None:
+        """a failed list goes to the archive once it ended; the same failure counts up; deleted by hand"""
+        Job.Forget()
+
+        def write(caller: str, command: str = "sh -c 'echo broken >&2; exit 3'") -> str:
+            r: str = Job.NewList(caller)
+            bad: str = Job.Add(Command(command), runlist=r, name="WRITE x")
+            follows: str = Job.Add(Command("true"), runlist=r, dependsOn=bad, name="never")
+            closing: str = Job.Add(Command("sleep 0.3"), runlist=r, always=True, name="REWIND")
+            Job.Wait([bad, follows], 10)
+            self.assertEqual(Job.Errors(), self.before)         # the closing step still runs: not yet
+            self._run(closing)
+            return r
+
+        self.before: list = []
+        write("tape-A")
+        [error] = Job.Errors()
+        self.assertEqual((error["caller"], error["count"]), ("tape-A", 1))
+        self.assertEqual(error["errors"], [{"step": "WRITE x", "exit_code": 3, "message": "broken"}])
+        self.assertEqual([e["name"] for e in error["entries"]], ["WRITE x", "never", "REWIND"])     # the whole list
+        Job.Refresh()
+        self.assertEqual(Job.Errors()[0]["count"], 1)           # once
+
+        self.before = Job.Errors()
+        write("tape-A")                                         # the same again
+        [again] = Job.Errors()
+        self.assertEqual((again["id"], again["count"], again["first"]), (error["id"], 2, error["first"]))
+        self.assertGreater(again["last"], error["last"])
+        self.before = Job.Errors()
+        write("tape-B")                                         # another caller
+        self.before = Job.Errors()
+        write("tape-A", "sh -c 'exit 4'")                       # another failure
+        self.assertEqual([(e["caller"], e["count"]) for e in Job.Errors()], [("tape-A", 2), ("tape-B", 1), ("tape-A", 1)])
+
+        Job.Add(Command("true"), runlist=Job.NewList("tape-A"))     # new results: the archive stays
+        self.assertEqual(len(Job.Errors()), 3)
+        self.assertEqual((Job.Forget(error["id"]), Job.Forget(error["id"])), (1, 0))
+        self.assertEqual(Job.Forget(), 2)
+        self.assertEqual(Job.Errors(), [])
+        print(".BD_ARCHIVE")
+
+    def test_BE_errorsOfTheHostAndTheLimit(self) -> None:
+        """a failed system command is an error of the poll caller, removed from the registry or not; the archive is limited"""
+        Job.Forget()
+        for _ in range(3):
+            Job.Run(Command("false"))
+        Job.Recycle(Job.PollCaller())
+        self.assertEqual(Job.Registry(), {})
+        [error] = Job.Errors()
+        self.assertEqual((error["caller"], error["count"]), (Job.PollCaller(), 3))
+        with mock.patch.object(ErrorArchive, "KEEP", 2):
+            for code in (5, 6, 7):
+                Job.Run(Command(f"sh -c 'exit {code}'"))
+                Job.Errors()
+            self.assertEqual([e["errors"][0]["exit_code"] for e in Job.Errors()], [6, 7])
+        Job.Forget()
+        print(".BE_HOST_ERRORS")
 
 if __name__ == '__main__':
     print("UT_Job:")
