@@ -24,8 +24,8 @@ There are two generations of code in the repository:
 
 | Status | Files |
 |--------|-------|
-| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py`, `logd.py`, `tbkd.py` (needs `flask` and `flasgger`) |
-| **Archived** in `rest/`, unchanged, not importable | `Host`, `Response`, `rbs_backend.py`, `UT_Host.py` — the REST layer. Still written against the package `tbk`, which no longer exists. It will be used again. |
+| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py`, `logd.py`, `tbkd.py`, `Host`, `Response` (the last three need `flask`, `tbkd.py` also `flasgger`) |
+| **Archived** in `rest/`, unchanged, not runnable | `Host`, `Response`, `rbs_backend.py`, `UT_Host.py` — the old REST layer. Still written against the package `tbk`, which no longer exists. Its paths are ported one by one. |
 
 Conventions used by all current classes:
 
@@ -327,7 +327,13 @@ One mounted file system from `findmnt`: `filesystem`, `fstype`, `size`, `used`, 
 `mountpoint`. `Mount.list()` returns all, `Mount.of(path)` the one that holds an existing
 path (`None` otherwise). `ReadJob` uses it to see whether the target has room; `Host` will use it for its status.
 
-### rest/Response.py
+### Host.py and Response.py
+
+`Host` is the logic behind the REST API: every public method answers with a `Response` (a Flask response with `_asdict()`
+and `__str__()`), `tbkd.py` hands it out as it is. The body is `json.dumps()` of a dict. The last answer is kept in
+`Host.response`. So far there is `version()`.
+
+### rest/Response.py — archived
 
 `flask.Response` with `_asdict()` / `__str__()`. Used by `Host`.
 
@@ -497,6 +503,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Version.py` | 16 bit version value | — |
 | `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal | — |
 | `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a message cannot fake a line | — |
+| `UT_Host.py` | the answer of `Host` is a `Response`, it is kept, `_asdict()`; skipped without `flask` | `flask` |
 | `UT_Tbkd.py` | the version path, Swagger, the request log, 404 / 405 / 500; skipped without `flask` and `flasgger` | `flask`, `flasgger` |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
 | `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
