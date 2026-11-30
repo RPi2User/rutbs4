@@ -26,7 +26,7 @@
   (`dd | openssl -d | tee file | openssl sha256 -r`), the compare is a step after the last TOC, no second read. Measured on mule: 15 min 41 s for 50 GiB
   (2 threads, one HDD), 18 of 18 files identical; the first version read every file twice and took 47 min. It does not check what the disk made of the bytes.
 - **Thread limit on a single disk:** the default of 4 is meant for a RAID of four disks. On a single HDD (mule) it is `--threads 1`, the operator sets it.
-- **REST backend:** the new one is `tbkd.py` (2026-11-30), it only tells its version; request log, `Log.setup()` and `Job.KillAtExit()`
+- **REST backend:** the new one is `tbkd.py` (2026-11-30), it tells its version and its log; request log, `Log.setup()` and `Job.KillAtExit()`
   are in. The old one in `rest/` is not ported: it does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive`
   arguments), `Status` and `TableOfContent` are undefined in `rbs_backend.py`. The way the drive is driven (Job, TapeDrive, WriteJob,
   ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with the next paths:

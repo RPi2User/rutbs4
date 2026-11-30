@@ -202,6 +202,8 @@ In a terminal (not a file, not the journal, not with `NO_COLOR`) the level is co
 colours of their own and the result of an Entry is green (COMPLETED), red (FAILED) or yellow (KILLED), the closing line `job COMPLETED` of the scripts as well.
 `TBKD_LOGD=http://127.0.0.1:5534/log` sends every entry to the log service as well (a thread does it, a missing service stops nothing).
 The service itself must not have it set.
+The newest 10000 entries (`Log.KEPT`) stay in memory, `Log.entries(after)` returns them as dicts with `number`, `time`, `domain`,
+`level` and `message`; a number is higher than every earlier one, also after a restart.
 
 ### TapeType.py
 
@@ -331,7 +333,7 @@ path (`None` otherwise). `ReadJob` uses it to see whether the target has room; `
 
 `Host` is the logic behind the REST API: every public method answers with a `Response` (a Flask response with `_asdict()`
 and `__str__()`), `tbkd.py` hands it out as it is. The body is `json.dumps()` of a dict. The last answer is kept in
-`Host.response`. So far there is `version()`.
+`Host.response`. So far there are `version()` and `log(after)`.
 
 ### rest/Response.py — archived
 
@@ -467,15 +469,24 @@ journalctl -u tbkd-logd -o short-iso-precise
 
 ### tbkd.py and tbkd.service
 
-The backend, the start of the new REST layer: Flask on port 5533 (all addresses, no login), one path.
+The backend, the start of the new REST layer: Flask on port 5533 (all addresses, no login).
 
 | Path | Answer |
 |------|--------|
 | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
+| `GET /log` | list of the log entries of `tbkd`, oldest first; `?after=<number>` only the later ones, 400 if that is no number |
 | `/apidocs/` | Swagger UI |
 
 Every request is one entry of the domain `REST` (DEBUG if it only reads, INFO if it changes something, ERROR for a 5xx),
-an exception of a request goes there as well. It needs the Debian packages `python3-flask` and `python3-flasgger`.
+an exception of a request goes there as well. The entries of `logd.py` are in its own process, `/log` does not
+show them. It needs `flask` and `flasgger`: on Debian the packages `python3-flask` and `python3-flasgger`, Fedora has no package
+of Flasgger, there a venv is the way:
+
+```
+python3 -m venv ~/.venvs/tbkd && ~/.venvs/tbkd/bin/pip install flask flasgger
+~/.venvs/tbkd/bin/python tbkd.py
+```
+
 The unit starts it from `/opt/rutbs4`.
 
 ```
@@ -501,10 +512,10 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | File | Covers | Needs |
 |------|--------|-------|
 | `UT_Version.py` | 16 bit version value | — |
-| `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal | — |
+| `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal, the kept entries | — |
 | `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a message cannot fake a line | — |
-| `UT_Host.py` | the answer of `Host` is a `Response`, it is kept, `_asdict()`; skipped without `flask` | `flask` |
-| `UT_Tbkd.py` | the version path, Swagger, the request log, 404 / 405 / 500; skipped without `flask` and `flasgger` | `flask`, `flasgger` |
+| `UT_Host.py` | the answer of `Host` is a `Response`, it is kept, `_asdict()`, version and log; skipped without `flask` | `flask` |
+| `UT_Tbkd.py` | the version and log paths, Swagger, the request log, 404 / 405 / 500; skipped without `flask` and `flasgger` | `flask`, `flasgger` |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
 | `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |
