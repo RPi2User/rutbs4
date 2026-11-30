@@ -24,8 +24,9 @@ codes of 2026-11-28). Old and new `openssl` calls read each other in all four mo
   - [ ] Stop in the middle of a write and of a restore (SIGTERM): no `dd` or `openssl` stays behind, the job is not good.
   - [ ] A write protected tape.
   - [ ] Reboot with the current `tbkd`: the drive is found and reserved.
-- LTO-8, only when its backup is done. **Until then neither `tbkd` nor a script of this branch is started there:** `TD_Pool`
-  now really reserves the drive, what that does to the second path is not known.
+- LTO-8, only when the tape of the backup is out. **Until then neither `tbkd` nor a script of this branch is started
+  there:** `TD_Pool` now really reserves the drive (what that does to the second path is not known) and the heartbeat asks it
+  every 30 s.
   - [ ] Round trip, compared byte by byte; a restore of a tape written by `origin/main`.
   - [ ] Rate of the pipes: does `dd | openssl -d | tee | openssl sha256` keep up with the drive?
   - [ ] The reservation and the second path; the cartridge memory.
@@ -46,8 +47,6 @@ Found on the way, open:
   - LTO-8: does the reservation (`TapeDrive.reserve()`) of one path stop the other path (`/dev/nst1`)? Not before the backup is done.
   - LTO-8: does `nstX` of the second path say `EBUSY` while a write runs on the first one? (see the drive state machine)
   - LTO-8: a rewind from the end of a full tape.
-- **From the review of 2026-11-22**, read in the code, not reproduced:
-  - `Job.Flush(killRunning=False)` removes a finished parent of an entry that still waits for others (`waitFor`): `LookupError` at the next tick?
 - **Plan for the small things (2026-11-29), in this order:**
   1. *Ctrl+C leaves the spool behind:* gone with the spool, there is none any more (2026-11-29).
   2. *`UT_TableOfContent.G`:* does not fail any more (0 of 300 runs on 2026-11-29: 200 under full load here, 100 on mule next to the ceph cluster); entry and note in SOURCES.md removed.
@@ -66,9 +65,13 @@ Found on the way, open:
   runnable): the paths below `/drive` including the TOC ones. The way the drive is driven (Job, TapeDrive, WriteJob,
   ReadJob) ran on real LTO-3 and LTO-8 hardware, for the current state see "Before main". To do with the next paths:
   - **Log:** `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it).
-  - **Status** (DESIGN.md): the mounts and the jobs are not part of `/host/status` yet; the two command line arguments (TOC
-    directory, machine id file) are not there.
-  - **Tape in the status:** it is what was known when the drive was last asked, a cartridge changed by hand is not seen.
+  - **Status** (DESIGN.md): the two command line arguments (TOC directory, machine id file) are not there; the interval of
+    the heartbeat cannot be set through the API.
+  - **Jobs through REST:** `JobBusy` is the 409; the job object (`WriteJob`, `ReadJob`) of a caller goes when its list goes.
+  - **Tape changed unnoticed:** a tape swapped between two heartbeats that looks the same keeps the old chip data in the status
+    until a job asks.
+  - **Scripts next to tbkd:** the heartbeat asks the drives every 30 s; if a script on the same host runs a job, a `dd` that
+    opens the drive in that moment gets `EBUSY`. Goes away with the scripts.
   - **Logger into tbkd** (DESIGN.md, one service only): open whether a path to write entries is needed at all, there is no
     command line, every client uses REST. Without it `logd.py`, its unit and `TBKD_LOGD` can go. With it: tbkd listens on all
     addresses without a login, the request log must not write an entry of its own for every entry, no `TBKD_LOGD` for tbkd.

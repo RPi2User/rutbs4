@@ -9,6 +9,25 @@ requests are queued. System commands that cannot wait live in a second list (`Jo
 shown by `Job.Registry()`; `Job.Get()` and `Job.Wait()` find an id in either. Several requests can be
 in the registry at once, for example one per drive; `Entry.drive` tells them apart (`Job.Registry(drive=)`).
 
+## Callers, results and errors
+
+Every job list (`runlist`) belongs to a caller, `Entry.caller`. `Job.NewList(caller, runlist="")` claims the next list of a
+caller: it removes the finished entries of that caller and returns the runlist id; while an entry of the caller is not
+finished it raises `JobBusy`. Who shares a caller holds `Job.lock` from the claim until its entries are added.
+
+| Caller | Who claims it |
+|--------|---------------|
+| fingerprint of the tape | `WriteJob.queue()`, `ReadJob.queue()` |
+| `Job.host` | `ReadJob.open()`, `Fingerprint.format()`, the benchmark |
+| `Job.PollCaller()` (`<host>/poll`) | nobody claims it: every entry without a runlist and every urgent one. `Job.Recycle()` removes its finished entries, the heartbeat calls it |
+
+An entry whose runlist nobody claimed has the caller `""` and stays until `Flush()`. Only finished entries are removed, and
+none that another entry still waits for. `Job.Run()` and `Job.Wait()` hold their entries, so a removal does not disturb them.
+
+When all entries of a list are finished and one is `FAILED` or `KILLED`, the list goes into `Job.errors` (`ErrorArchive`),
+once. The same failure (caller, step, exit code, message) counts up. `Job.Errors()` lists, `Job.Forget(id="")` deletes.
+`Job.Lists()` is the registry by caller, `Job.Summary()` the same without the entries.
+
 ## Entry
 
 `Job.Add(cmd, ...)` returns the id of the new `Entry`.
@@ -226,9 +245,9 @@ They are not meant for the regular case.
 ## What Job does not do
 
 - A queued command has no deadline. Stopping a running job is a matter of the API (abort, kill), not of the queue.
-- Nothing is stored. The registry lives in memory and a new write or read request replaces it
-  (`Job.Flush()`: `killRunning=True` kills and removes everything, `False` removes the finished entries only;
-  `drive=` limits it to the entries of one drive, so the request of another drive is not touched).
+- Nothing is stored. The registry and the error archive live in memory, see "Callers, results and errors".
+  `Job.Flush()` removes by hand: `killRunning=True` kills and removes everything, `False` removes the finished entries only;
+  `drive=` limits it to the entries of one drive.
 - It does not know what a command means. Drive state and tape order are the business of `TapeDrive` and the jobs on top.
 
 ## Typical flow: write one file

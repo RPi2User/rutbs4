@@ -190,8 +190,15 @@ thread limit.
   then entries that lead to a tape entry, then the rest.
 
 Notes:
-- Finished entries stay in the queue until `Flush()` is called (a new write or read request replaces the registry).
+- Finished entries stay until their caller asks for something new (`Job.NewList()`, `Job.Recycle()`) or `Flush()`;
+  failed lists are kept in `Job.errors`.
 - [JOB.MD](JOB.MD) tells the whole story; this section is the short version.
+
+### ErrorArchive.py
+
+The failed job lists, in memory. `add(caller, entries, failed)`: the same failure of the same caller counts up (`count`,
+`first`, `last`, the entries of the last time), at most `KEEP` (200) different ones. `list()`, `delete(id)`, `clear()`.
+`Job` fills it, `Job.Errors()` / `Job.Forget()` are the way to it.
 
 ### Log.py
 
@@ -260,6 +267,10 @@ Notes:
 - Whether the drive can take a step is not asked before it yet (see DESIGN.md).
 - A regular file as tape is truncated by every `Write()`.
 - `Eject()` exists and is never part of a test run on the real drive.
+
+- `poll()` is the heartbeat of a drive: nothing while it has orders; else the serial if unknown, the reservation (taken
+  again if nobody holds the drive and the operator did not release it) and the tape (`refreshTape(reread=False)`: a tape
+  that looks the same stays as it is known, the chip is not read again). The same error is logged once.
 
 ### CallCommand.py
 
@@ -337,10 +348,10 @@ path (`None` otherwise). `ReadJob` uses it to see whether the target has room; `
 `Host` is the logic behind the REST API: every public method answers with a `Response` (a Flask response with `_asdict()`
 and `__str__()`), `tbkd.py` hands it out as it is. The body is `json.dumps()` of a dict. The last answer is kept in
 `Host.response`, except those of `heartbeat()`, `status()` (it contains the last one) and `log()`. One method per path:
-`greeter()`, `heartbeat()`, `version()`, `status()`, `drives()`, `mounts()`, `setThreadlimit(count)`, `debug()`, `log(after)`.
-`Host(machine_id=..., pool=...)` takes the file of the fingerprint and what finds the drives (the tests hand in fakes);
-`start()` finds the drives once, every later question looks for them again (`TD_Pool` keeps the known ones). What it tells
-about a tape is what was known when the drive was last asked.
+`greeter()`, `heartbeat()`, `version()`, `status()`, `drives()`, `mounts()`, `setThreadlimit(count)`, `debug()`, `log(after)`, `jobs()`, `errors()`, `deleteError(id)`, `deleteErrors()`.
+`Host(machine_id=..., pool=...)` takes the file of the fingerprint and what finds the drives (the tests hand in fakes).
+`start()` starts the heartbeat (every `HEARTBEAT` = 30 s, `beat()` is one), which looks for drives, polls them and takes
+load, mounts and the job summary; `status()`, `drives()` and `mounts()` answer with that snapshot and its timestamp.
 
 ### rest/Response.py — archived
 
@@ -477,7 +488,7 @@ journalctl -u tbkd-logd -o short-iso-precise
 ### tbkd.py and tbkd.service
 
 The backend, the start of the new REST layer: Flask on port 5533 (all addresses, no login). At its start it starts the
-scheduler (`Job.Work()`) and, while it already answers, finds the drives and reserves them. Trouble with a drive is part of
+scheduler (`Job.Work()`) and the heartbeat of the host, which finds the drives and reserves them while it already answers. Trouble with a drive is part of
 the answers and of the log, it does not stop the server; the unit restarts it always (`Restart=always`, no start limit). The paths below `/host` of the old API are ported.
 
 | Path | Answer |
@@ -485,9 +496,12 @@ the answers and of the log, it does not stop the server; the unit restarts it al
 | `GET /` | greeting: `THIS IS A TBKD BACKEND!` |
 | `GET /host` | heartbeat: 200, empty |
 | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
-| `GET /host/status` | `timestamp`, `hostname`, `host_uuid` (`/etc/machine-id`), `ip_addr`, `uptime` (s), `cpu_by_core` (percent, measured over 0.1 s), `thread_count`, `thread_limit`, `mem` (bytes), `load`, `tape_drives`, `last_response` |
-| `GET /host/drives` | `timestamp`, `tape_drives` (`TapeDrive._asdict()`), `messages` of the search; 204 if there is no drive |
-| `GET /host/mounts` | `timestamp`, `mounts` (`Mount`, bytes), without tmpfs, devtmpfs and efivarfs |
+| `GET /host/status` | the last heartbeat: `timestamp`, `hostname`, `host_uuid` (`/etc/machine-id`), `ip_addr`, `uptime` (s), `cpu_by_core` (percent), `thread_count`, `thread_limit`, `mem` (bytes), `load`, `tape_drives`, `mounts`, `jobs` (per caller), `errors` (how many), `last_response` |
+| `GET /host/drives` | the last heartbeat: `timestamp`, `tape_drives` (`TapeDrive._asdict()`), `messages` of the search; 204 if there is no drive |
+| `GET /host/mounts` | the last heartbeat: `timestamp`, `mounts` (`Mount`, bytes), without tmpfs, devtmpfs and efivarfs |
+| `GET /host/jobs` | the registry by caller, as it is now: `caller`, `state`, `entries` |
+| `GET /host/errors` | the error archive: `id`, `caller`, `count`, `first`, `last`, `errors`, `entries` |
+| `DELETE /host/errors` and `/host/errors/<id>` | delete all, or one (404 if there is none) |
 | `POST /host/threadlimit/<count>` | sets `Job.limit`; 400 if not between 1 and the threads of the host |
 | `GET /host/debug` | 418 "No Bugs found"; the place to try something out if `Host.DEBUG` is set |
 | `GET /host/log` | list of the log entries of `tbkd`, oldest first; `?after=<number>` only the later ones, 400 if that is no number |

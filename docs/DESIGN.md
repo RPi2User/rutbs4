@@ -196,11 +196,20 @@ limit. An entry is started when it is ready and resources are free. Resources ar
 when the number of running commands equals the thread limit, or when the drive an entry
 needs is already busy.
 
-The registry (`Job.queue` and `Job.urgent`) is not archived. A new write or read request replaces the
-registry of the previous request **of the same drive**; the frontend archives finished runs if it wants to
-(the output is verbose enough for that). Every entry carries the id (wwid) of the drive of its request
-(`Entry.drive`, set by the job also for checksums and closing steps), so the API calls
-`Job.Flush(killRunning=False, drive=id)` and a running request on another drive is not touched.
+**Every job list has a caller, and its results live until the caller asks for something new** (decided 2026-11-30).
+
+| Caller | Job lists |
+|--------|-----------|
+| fingerprint of the tape | every job of a tape (write, restore). **There is no tape job without a fingerprint** |
+| the host (`host_uuid`) | batch jobs: format, benchmark, the first look at a tape (its fingerprint is not known yet) |
+| `host_uuid/poll` | what the host asks on its own: the heartbeat, every system command, the reading of a chip |
+
+- A new list removes the finished entries of the same caller (`Job.NewList()`), the heartbeat does that for the poll caller.
+  While a job of the caller still runs, the new request is refused (`JobBusy`, REST 409); stopping a job is a request of its own.
+- **A list that failed goes to the error archive** with all its entries (`Job.errors`). The same failure of the same caller
+  counts up (count, first and last time) instead of a new item, at most 200 different ones are kept. Errors are deleted by
+  hand through the API or with a restart of tbkd.
+- Nothing is on disk. The registry is read through the API (`GET /host/jobs`, `GET /host/errors`).
 
 A queued command has no deadline: a running step is finished or stopped by the operator. Two requests
 are planned for that, **abort** (finish the current step, then end peacefully) and **kill** (terminate),
@@ -330,6 +339,11 @@ There is no second, blocking way to run a phase. The phases are implemented in
 
 ## Host and REST API
 
+- **The heartbeat** (decided 2026-11-30): every 30 s the host looks for drives (a new one, e.g. an external SAS drive, is
+  reserved at once), asks every idle drive what changed, and takes load, mounts and jobs. The status requests answer with
+  what the last beat saw. A drive with orders is not asked. A drive nobody holds any more is reserved again, unless the
+  operator released it. The chip is read when another tape is found: a tape changed between two beats that looks the same is
+  not noticed until a job asks (a job always asks anew).
 - **The backend runs whenever the host does** (decided 2026-11-30). No drive, a faulty or a hung drive never stops `tbkd` or
   delays its start; what is wrong with a drive is told through the API. systemd always restarts it.
 - One service: `tbkd`. In the end the log receiver (`logd.py`, `tbkd-logd.service`) moves into the backend and its own
