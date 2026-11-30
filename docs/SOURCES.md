@@ -474,11 +474,11 @@ The backend, the start of the new REST layer: Flask on port 5533 (all addresses,
 | Path | Answer |
 |------|--------|
 | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
-| `GET /log` | list of the log entries of `tbkd`, oldest first; `?after=<number>` only the later ones, 400 if that is no number |
+| `GET /host/log` | list of the log entries of `tbkd`, oldest first; `?after=<number>` only the later ones, 400 if that is no number |
 | `/apidocs/` | Swagger UI |
 
 Every request is one entry of the domain `REST` (DEBUG if it only reads, INFO if it changes something, ERROR for a 5xx),
-an exception of a request goes there as well. The entries of `logd.py` are in its own process, `/log` does not
+an exception of a request goes there as well. The entries of `logd.py` are in its own process, `/host/log` does not
 show them. It needs `flask` and `flasgger`: on Debian the packages `python3-flask` and `python3-flasgger`, Fedora has no package
 of Flasgger, there a venv is the way:
 

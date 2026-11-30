@@ -4,7 +4,7 @@ The backend: a REST server on port 5533. So far it tells its version and its log
 
     python3 tbkd.py
     curl http://127.0.0.1:5533/host/version
-    curl http://127.0.0.1:5533/log
+    curl http://127.0.0.1:5533/host/log
 
 The paths are described by Swagger at `/apidocs/`. It listens on all addresses, there is no login and no HTTPS
 (see DESIGN.md, "Bring your own security"). Every request is one entry of the domain `REST`: DEBUG if it only reads,
@@ -77,13 +77,13 @@ def get_host_version() -> Response:
     return host.version()
 
 
-@app.get("/log")
-def get_log() -> Response:
+@app.get("/host/log")
+def get_host_log() -> Response:
     """
     The log of the backend, the newest 10000 entries since its start, the oldest first
     ---
     tags:
-      - Log
+      - Host
     parameters:
       - name: after
         in: query

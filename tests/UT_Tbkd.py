@@ -32,7 +32,7 @@ class UT_Tbkd(unittest.TestCase):
     def test_AB_swagger(self) -> None:
         "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
-        self.assertEqual(sorted(spec["paths"]), ["/host/version", "/log"])
+        self.assertEqual(sorted(spec["paths"]), ["/host/log", "/host/version"])
         self.assertEqual(spec["info"]["version"], Version.text())
         self.assertEqual(self.client.get("/apidocs/").status_code, 200)
         print(".B_SWAGGER")
@@ -58,12 +58,12 @@ class UT_Tbkd(unittest.TestCase):
     def test_AE_log(self) -> None:
         "what was logged can be read, with `after` only what is new"
         self.client.post("/host/version")
-        entries = self.client.get("/log").get_json()
+        entries = self.client.get("/host/log").get_json()
         self.assertEqual(entries[-1]["domain"], "REST")
         self.assertIn("POST /host/version -> 405", entries[-1]["message"])
-        newer = self.client.get(f"/log?after={entries[-1]['number']}").get_json()
-        self.assertEqual([e["message"].split(" (")[0] for e in newer], ["GET /log -> 200"])      # the first read, REST=DEBUG
-        self.assertEqual(self.client.get("/log?after=x").status_code, 400)
+        newer = self.client.get(f"/host/log?after={entries[-1]['number']}").get_json()
+        self.assertEqual([e["message"].split(" (")[0] for e in newer], ["GET /host/log -> 200"])      # the first read, REST=DEBUG
+        self.assertEqual(self.client.get("/host/log?after=x").status_code, 400)
         print(".E_LOG")
 
 if __name__ == '__main__':
