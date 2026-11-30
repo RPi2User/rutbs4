@@ -10,7 +10,7 @@ State: all unit tests pass without hardware. LTO-3: round trip of 10 files (9.4 
 codes of 2026-11-28). Old and new `openssl` calls read each other in all four modes, the TOC format did not change.
 
 - **Blocked:** the LTO-3 on mule reported `Medium Error, Cartridge fault, Error on write filemark` on 2026-11-30 12:01, as on
-  2026-11-29 12:29 and 17:28. Check drive, cartridge and power first.
+  2026-11-29 12:29 and 17:28. Cause (2026-11-30): the power supply of the workstation is too weak.
 - LTO-3, needed before the merge:
   - [ ] The tests of the real drive (`TBKD_TEST_TAPE=1`): `UT_ReadJob` E and F, `UT_Tape` JA. On 2026-11-30 only JA passed, E hit
     the fault, F found the drive not ready after it.
