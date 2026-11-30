@@ -9,17 +9,16 @@ State: all unit tests pass without hardware. LTO-3: round trip of 10 files (9.4 
 `0c30805`, restored with `de1b2e6`), but without a reservation. LTO-8: nothing since the review of 2026-11-22 (and the sense
 codes of 2026-11-28). Old and new `openssl` calls read each other in all four modes, the TOC format did not change.
 
-- **Blocked:** the LTO-3 on mule reported `Medium Error, Cartridge fault, Error on write filemark` on 2026-11-30 12:01, as on
-  2026-11-29 12:29 and 17:28. Cause (2026-11-30): the power supply of the workstation is too weak.
-  After the reset and a `Load()` it came again at 12:11, at the first file mark written.
+- The `Medium Error, Cartridge fault` of the LTO-3 on mule (2026-11-29 and -30) came from the power supply of the workstation.
+  Since the drive and its fan have lines of their own (2026-11-30, 15:21) there was none. If it comes back: new power supply.
 - LTO-3, needed before the merge:
-  - [ ] The tests of the real drive (`TBKD_TEST_TAPE=1`): `UT_ReadJob` E and F, `UT_Tape` JA. On 2026-11-30 only JA passed, E hit
-    the fault, F found the drive not ready after it.
-  - [ ] A big round trip with the drive reserved, compared byte by byte.
+  - [x] The tests of the real drive (`TBKD_TEST_TAPE=1`): `UT_ReadJob` E and F, `UT_Tape` JA (2026-11-30).
+  - [x] A big round trip with the drive reserved: 18 files, 50 GiB, `0f5d899`, byte identical, no error of the drive
+        (written in 20 min, the tape waited 3 min for checksums at the start and 3 min between files; restored in 16 min).
   - [ ] Reservation: restart of tbkd, eject and load, `release()`, and what is left after a power cycle of the drive.
   - [ ] Stop in the middle of a write and of a restore (SIGTERM): no `dd` or `openssl` stays behind, the job is not good.
   - [ ] A write protected tape.
-  - [ ] Reboot with the current `tbkd`: the drive is found and reserved.
+  - [x] Reboot with the current `tbkd`: the drive is found and reserved (2026-11-30 15:21).
 - LTO-8, only when the tape of the backup is out. **Until then neither `tbkd` nor a script of this branch is started
   there:** `TD_Pool` now really reserves the drive (what that does to the second path is not known) and the heartbeat asks it
   every 30 s.
