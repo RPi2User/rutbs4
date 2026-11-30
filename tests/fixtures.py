@@ -48,6 +48,10 @@ class FakeTapeDrive(TapeDrive):
         if tape is not None:
             self.tapeOverride(tape)
 
+    @staticmethod
+    def sysfsRead(path: str, attribute: str, root: str = "") -> str:
+        return ""       # the host the tests run on may have a drive of the same name
+
     def refreshDrive(self) -> None:
         pass
 
