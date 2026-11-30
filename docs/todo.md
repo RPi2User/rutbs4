@@ -18,11 +18,13 @@ Checked on the LTO-3 of mule (the data path is that of `0f5d899`, the end of tbk
 ## Open tests
 
 - What is left of a reservation after a power cycle of the drive.
-- LTO-8, only when the tape of the backup is out. **Until then neither `tbkd` nor a script of this code is started there:**
-  `TD_Pool` really reserves the drive (what that does to the second path is not known) and the heartbeat asks it every 30 s.
+- LTO-8: the tape of the backup is out and `tbkd` runs on leonie01 since 2026-11-30. A script next to it can get `EBUSY`
+  from the heartbeat: stop tbkd for it (that releases the drive) and start it again afterwards.
   - [ ] Round trip, compared byte by byte; a restore of a tape written before the merge.
   - [ ] Rate of the pipes: does `dd | openssl -d | tee | openssl sha256` keep up with the drive?
-  - [ ] The reservation and the second path; the cartridge memory.
+  - [x] The reservation and the second path (2026-11-30, leonie01 on `main`): reserved through `nst0`, `nst1` gets a
+        reservation conflict.
+  - [ ] The cartridge memory.
 
 Found on the way, open:
 - A restore creates every target file (empty) when it is queued: a cancel has to delete these as well, not only the file

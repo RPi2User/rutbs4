@@ -323,7 +323,8 @@ There is no second, blocking way to run a phase. The phases are implemented in
   of the drive), and nothing would show that. After a crash the drives stay reserved: `systemctl restart tbkd`, then
   `systemctl stop tbkd` gives them back. Later the operator gets a single drive back through REST,
   `POST /host/drive/<id>/release`. Measured on the LTO-3: it works, a wrong key cannot release it. Open: a reservation belongs to the path, not to the program, so a
-  process of this host on the same path (`mt` on `/dev/nst0`) is NOT stopped; and whether the second path of the LTO-8 conflicts.
+  process of this host on the same path (`mt` on `/dev/nst0`) is NOT stopped. The second path of the LTO-8 conflicts (measured 2026-11-30:
+  reserved through `nst0`, a question through `nst1` ends with a reservation conflict).
   Not implemented yet (the rest). Open: which query shows reliably that the drive is busy on its other path
   (TEST UNIT READY, or RESERVE / RELEASE); to be tried on the drive while a write runs. Today `TapeDrive`
   only looks at the state of its own `Command`.
