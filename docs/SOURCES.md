@@ -234,7 +234,8 @@ It logs in the domain `TAPE`, with the id of the drive in front: what the operat
 (`tape ejected`, `tape loaded`; a step that failed is an ERROR with its state and the last line the call wrote, for a SCSI error that is
 the sense), a reservation, a change of the tape and a refused job. The detail (`rewound`, state changes, `Write` and `Read` queued) is DEBUG.
 
-- `TapeDrive(path, generic_path, blocksize="128K", paths=None, wwid="")` —
+- `TapeDrive(path, generic_path, blocksize="128K", paths=None, wwid="", reserve=False)` (`TD_Pool` sets `reserve`: the drive is
+  reserved before its tape is asked) —
   `path` is the non-rewinding device (`/dev/nst0`), `generic_path` the SCSI generic device
   (`/dev/sg0`), information only, nothing opens it. The constructor asks vendor / model (sysfs), the serial and the tape (ioctls).
   `wwid` is the id the kernel gives the logical unit (read from sysfs if not given), `paths` all

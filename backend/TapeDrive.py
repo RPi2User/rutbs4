@@ -108,7 +108,7 @@ class TapeDrive:
             return ""
 
     def __init__(self, path: str, generic_path: str, blocksize: str = "128K",
-                 paths: List[Tuple[str, str]] | None = None, wwid: str = ""):
+                 paths: List[Tuple[str, str]] | None = None, wwid: str = "", reserve: bool = False):
         self.path: str = path
         self.generic_path: str = generic_path
         self.paths: List[Tuple[str, str]] = paths or [(path, generic_path)]     # all (nst, sg) pairs of this drive, the first one is used
@@ -126,6 +126,8 @@ class TapeDrive:
         self._state: TD_State = TD_State.IDLE
         self._gather: bool = False                      # a load finished while orders were waiting: ask what tape it is when the drive is idle
         self.refreshDrive()
+        if reserve:             # before the tape is asked: that queues the reading of the chip, and a drive with an order is not asked
+            self.reserve()
         self.refreshTape()
         log.debug("%s: %s %s, serial %s, path %s, %d path(s)", self.id, self.vendor, self.model, self.serial, self.path, len(self.paths))
 

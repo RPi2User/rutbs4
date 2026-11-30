@@ -41,8 +41,8 @@ class FakeTapeDrive(TapeDrive):
     """
 
     def __init__(self, path: str, generic_path: str = "", blocksize: str = "128K", paths: List[Tuple[str, str]] | None = None,
-                 wwid: str = "", tape: Tape | None = None) -> None:
-        super().__init__(path, generic_path, blocksize, paths, wwid)
+                 wwid: str = "", tape: Tape | None = None, reserve: bool = False) -> None:
+        super().__init__(path, generic_path, blocksize, paths, wwid, reserve)
         self.rewindCommand: Command | None = None
         self.ejectCommand: Command | None = None
         if tape is not None:

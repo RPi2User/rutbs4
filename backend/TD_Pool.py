@@ -115,10 +115,10 @@ class TD_Pool:
             drive: TapeDrive | None = known.get((info["wwid"], tuple(info["paths"])))
             if drive is None:
                 first = info["paths"][0]
-                drive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"])
+                # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
+                drive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"], reserve=True)
                 drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
                 drive.model = drive.model or info["model"]
-                drive.reserve()         # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
             drives.append(drive)
         self.drives = drives
 

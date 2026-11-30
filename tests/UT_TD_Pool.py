@@ -4,6 +4,8 @@ import unittest
 from typing import List
 
 # Module imports
+from backend.Command import Command
+from backend.Job import Job
 from backend.TapeDrive import TapeDrive
 from tests.fixtures import FakeTapeDrive
 from backend.TD_Pool import TD_Pool
@@ -155,6 +157,31 @@ class UT_TD_Pool(unittest.TestCase):
             self.assertEqual([d.path for d in drives], ["/dev/nst1", "/dev/nst2"])
             self.assertIs(drives[0], second)
         print("F_KEEPS_KNOWN")
+
+
+    def test_G_reservedBeforeTheTapeIsAsked(self) -> None:
+        "asking the tape queues the reading of the chip, and a drive with an order is not asked: the reservation comes first"
+        asked: List[bool] = []
+
+        class QueuingDrive(FakeTapeDrive):
+            def refreshTape(self) -> None:
+                Job.Add(Command("true"), tape=self.id)
+
+            def _reservation(self, operation) -> bool:
+                asked.append(Job.Occupied(self.id))
+                return True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root: str = os.path.join(tmp, "class")
+            self._device(root, "sg1", nst="nst0", wwid="naa.7")
+            try:
+                pool: TD_Pool = TD_Pool(root, "/dev", QueuingDrive)
+                pool.gatherDrives()                                     # a known drive is not reserved again
+                self.assertEqual(asked, [False])
+                self.assertTrue(Job.Occupied("naa.7"))
+            finally:
+                Job.Flush()
+        print("G_RESERVED_FIRST")
 
 
 if __name__ == "__main__":
