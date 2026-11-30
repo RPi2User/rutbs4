@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""
+The backend: a REST server on port 5533. So far it only tells its version.
+
+    python3 tbkd.py
+    curl http://127.0.0.1:5533/host/version
+
+The paths are described by Swagger at `/apidocs/`. It listens on all addresses, there is no login and no HTTPS
+(see DESIGN.md, "Bring your own security"). Every request is one entry of the domain `REST`: DEBUG if it only reads,
+INFO if it changes something, ERROR if it ends with a 5xx.
+"""
+import logging
+import time
+
+from flasgger import Swagger  # type: ignore
+from flask import Flask, Response, g, jsonify, request
+from werkzeug.serving import make_server
+
+from backend.Job import Job
+from backend.Log import Log
+from backend.Version import Version
+
+HOST = "0.0.0.0"
+PORT = 5533
+
+app = Flask(__name__)
+app.logger = Log.get("REST")        # an exception of a request is logged like everything else
+swagger = Swagger(app, template={"info": {"title": Version.NAME, "version": Version.text(), "description": "REST API of the tape backend"}})
+
+
+@app.before_request
+def start_clock() -> None:
+    g.start = time.monotonic()
+
+
+@app.after_request
+def log_request(response: Response) -> Response:
+    if response.status_code >= 500:
+        level = logging.ERROR
+    elif request.method in ("GET", "HEAD", "OPTIONS"):
+        level = logging.DEBUG
+    else:
+        level = logging.INFO
+    ms: float = (time.monotonic() - g.start) * 1000
+    Log.get("REST").log(level, "%s %s -> %d (%.0f ms)", request.method, request.path, response.status_code, ms)
+    return response
+
+
+@app.get("/host/version")
+def get_host_version() -> Response:
+    """
+    The version of the backend
+    ---
+    tags:
+      - Host
+    responses:
+      200:
+        description: name, version as text and as the 16 bit value that is stored on tape
+        schema:
+          type: object
+          properties:
+            name:
+              type: string
+              example: tbkd
+            version:
+              type: string
+              example: 4.0.0
+            word:
+              type: integer
+              example: 16384
+    """
+    return jsonify(Version._asdict())
+
+
+def main() -> None:
+    Log.setup()
+    Job.KillAtExit()        # a stop of the service takes every running command with it
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)       # the requests are logged by log_request()
+    server = make_server(HOST, PORT, app, threaded=True)
+    Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), HOST, PORT)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
