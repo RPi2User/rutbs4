@@ -11,7 +11,6 @@ The paths are described by Swagger at `/apidocs/`. It listens on all addresses, 
 INFO if it changes something, ERROR if it ends with a 5xx.
 """
 import logging
-import threading
 import time
 
 from flasgger import Swagger  # type: ignore
@@ -121,13 +120,13 @@ def get_host_debug() -> Response:
 @app.get("/host/status")
 def get_host_status() -> Response:
     """
-    The host, its load and its drives
+    The host as the last heartbeat saw it (every 30 s)
     ---
     tags:
       - Host
     responses:
       200:
-        description: timestamp, hostname, host_uuid (/etc/machine-id), ip_addr, uptime in s, cpu_by_core in percent, thread_count, thread_limit, mem in bytes, load, tape_drives and last_response
+        description: timestamp, hostname, host_uuid (/etc/machine-id), ip_addr, uptime in s, cpu_by_core in percent, thread_count, thread_limit, mem in bytes, load, tape_drives, mounts, jobs (per caller), errors (how many) and last_response
     """
     return host.status()
 
@@ -135,7 +134,7 @@ def get_host_status() -> Response:
 @app.get("/host/drives")
 def get_host_drives() -> Response:
     """
-    The tape drives of the host, looked for at every request
+    The tape drives of the host as the last heartbeat saw them
     ---
     tags:
       - Host
@@ -151,7 +150,7 @@ def get_host_drives() -> Response:
 @app.get("/host/mounts")
 def get_host_mounts() -> Response:
     """
-    The mounted file systems, without tmpfs, devtmpfs and efivarfs
+    The mounted file systems as the last heartbeat saw them, without tmpfs, devtmpfs and efivarfs
     ---
     tags:
       - Host
@@ -160,6 +159,69 @@ def get_host_mounts() -> Response:
         description: timestamp and mounts, each with filesystem, fstype, size, used, avail (bytes) and mountpoint
     """
     return host.mounts()
+
+
+@app.get("/host/jobs")
+def get_host_jobs() -> Response:
+    """
+    The job registry by caller, as it is now: the results of a caller are kept until it asks for something new
+    ---
+    tags:
+      - Jobs
+    responses:
+      200:
+        description: list of caller (tape fingerprint, host_uuid, or host_uuid/poll), state (RUNNING, FAILED, COMPLETED) and entries
+    """
+    return host.jobs()
+
+
+@app.get("/host/errors")
+def get_host_errors() -> Response:
+    """
+    The job lists that failed, kept until deleted or until tbkd restarts
+    ---
+    tags:
+      - Jobs
+    responses:
+      200:
+        description: list of id, caller, count, first, last, errors (step, exit_code, message) and entries; the latest at the end
+    """
+    return host.errors()
+
+
+@app.delete("/host/errors")
+def delete_host_errors() -> Response:
+    """
+    Delete all errors
+    ---
+    tags:
+      - Jobs
+    responses:
+      200:
+        description: how many were deleted
+    """
+    return host.deleteErrors()
+
+
+@app.delete("/host/errors/<error_id>")
+def delete_host_error(error_id: str) -> Response:
+    """
+    Delete one error
+    ---
+    tags:
+      - Jobs
+    parameters:
+      - name: error_id
+        in: path
+        type: string
+        required: true
+    responses:
+      200:
+        description: deleted
+      404:
+        description: no such error
+    """
+    return host.deleteError(error_id)
 
 
 @app.get("/host/version")
@@ -237,7 +299,7 @@ def main() -> None:
     server = make_server(ADDRESS, PORT, app, threaded=True)     # first: a second tbkd ends here and takes no drive
     Job.Work()              # the steps of the drives run in the queue
     Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), ADDRESS, PORT)
-    threading.Thread(target=host.start, daemon=True).start()     # find and reserve the drives; a hung one does not delay the server
+    host.start()            # the heartbeat finds and reserves the drives, in its own thread: a hung one does not delay the server
     server.serve_forever()
 
 

@@ -1,6 +1,7 @@
 import json
 import os
 import socket
+import threading
 import time
 from datetime import datetime
 from typing import Callable, List
@@ -23,24 +24,33 @@ class Host:
 
     The logic behind the REST API. Every request ends up here, every public method answers with a `Response`
     that the REST server hands out as it is. The last one is kept in `response`, except those of `heartbeat()` (polled all the
-    time), `status()` (it holds the last one, it would grow with every call) and `log()` (big).
+    time), `status()` (it holds the last one, it would grow with every call), `jobs()`, `errors()` and `log()` (big).
 
-    The drives are found by `start()` and looked for again whenever somebody asks for them; whoever finds a drive reserves it
-    (see `TD_Pool`). Nothing else touches a drive here: what is told about the tape is what was known when it was last asked.
+    **The heartbeat** (`start()`, every `HEARTBEAT` seconds) is what looks at the host: it removes what the last one asked
+    from the registry (`Job.PollCaller()`), looks for drives (a new one is reserved at once, see `TD_Pool`), asks every idle
+    drive what changed (`TapeDrive.poll()`), and takes the load, the mounts and the jobs. `status()`, `drives()` and
+    `mounts()` answer with what the last beat saw, with its `timestamp`; they ask nobody.
+
     The host is online whatever its drives do: a search that fails or a drive that cannot describe itself is part of the answer
     (and of the log), never an exception.
 
     `Host(machine_id=..., pool=...)`: the file with the fingerprint of the host, and what finds the drives (the tests hand in fakes).
+    The fingerprint is the caller of the batch jobs of the host (`Job.host`).
 
     | `Host.`                 | Description                                                                             |
     |-------------------------|-----------------------------------------------------------------------------------------|
     | `response`              | the last answer, status 0 before the first                                              |
-    | `start()`               | finds the drives, call once when the server starts                                      |
+    | `start()`, `stop()`     | the heartbeat in a thread of its own: at once, then every `interval` seconds            |
+    | `beat()`                | one heartbeat, returns what it saw                                                      |
     | `greeter()`             | 200, `Host.GREETING` as text                                                            |
-    | `heartbeat()`           | 200, empty                                                                              |
-    | `status()`              | 200, `_asdict()` as JSON: the host, its load and its drives                             |
+    | `heartbeat()`           | 200, empty (is the host there?)                                                         |
+    | `status()`              | 200, `_asdict()` as JSON: the host, its load, drives, mounts, jobs                      |
     | `drives()`              | 200, `timestamp`, `tape_drives` and the `messages` of the search; 204: none, no error   |
     | `mounts()`              | 200, `timestamp` and `mounts` (`Mount`, bytes), without tmpfs, devtmpfs and efivarfs    |
+    | `jobs()`                | 200, the registry by caller (`Job.Lists()`), as it is now                               |
+    | `errors()`              | 200, the error archive (`Job.Errors()`)                                                 |
+    | `deleteError(errorId)`  | 200, or 404 if there is no such error                                                   |
+    | `deleteErrors()`        | 200, says how many were deleted                                                         |
     | `version()`             | 200, `Version._asdict()` as JSON                                                        |
     | `setThreadlimit(count)` | 200, sets `Job.limit`; 400 if `count` is not between 1 and the threads of the host      |
     | `debug()`               | 418, nothing to debug; with `Host.DEBUG` 400, the place to try something out            |
@@ -51,33 +61,40 @@ class Host:
     GREETING: str = "THIS IS A TBKD BACKEND!"
     MACHINE_ID: str = "/etc/machine-id"
     HIDDEN_FILESYSTEMS = ("tmpfs", "devtmpfs", "efivarfs")
+    HEARTBEAT: float = 30           # seconds between two looks at the host
 
     def __init__(self, machine_id: str = MACHINE_ID, pool: Callable[[], TD_Pool] = TD_Pool) -> None:
         self.response: Response = Response(response="", mimetype="text/plain", status=0)
         self.uuid: str = self._read(machine_id)
+        Job.host = self.uuid or "host"
         self.pool: TD_Pool | None = None
         self._newPool: Callable[[], TD_Pool] = pool
         self.problem: str = ""          # why the last search for drives failed, "" if it did not
+        self.snapshot: dict = {}        # what the last heartbeat saw
+        self._silent: set = set()       # drives whose heartbeat failed, in the log already
+        self._beating: threading.Lock = threading.Lock()
+        self._stopped: threading.Event = threading.Event()
+        self._thread: threading.Thread | None = None
 
-    def start(self) -> None:
-        with Job.lock:
-            self._gather()
+    def start(self, interval: float = HEARTBEAT) -> None:
+        self._stopped.clear()
+        self._thread = threading.Thread(target=self._heartbeats, args=(interval,), daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stopped.set()
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
+
+    def beat(self) -> dict:
+        with self._beating:
+            return self._look()
 
     def _asdict(self) -> dict:
-        return {
-            "timestamp": self._now(),
-            "hostname": socket.gethostname(),
-            "host_uuid": self.uuid,
-            "ip_addr": self._address(),
-            "uptime": int(time.time() - psutil.boot_time()),
-            "cpu_by_core": psutil.cpu_percent(interval=0.1, percpu=True),     # measured now: without the interval it needs an earlier call
-            "thread_count": Job.DEFAULT_THREADLIMIT,
-            "thread_limit": Job.limit,
-            "mem": psutil.virtual_memory()._asdict(),
-            "load": list(os.getloadavg()),
-            "tape_drives": self._tapeDrives(),
-            "last_response": self.response._asdict(),
-        }
+        seen: dict = self._seen()
+        return {**{key: value for key, value in seen.items() if key != "messages"},
+                "thread_limit": Job.limit, "last_response": self.response._asdict()}
 
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)
@@ -95,15 +112,31 @@ class Host:
         return self._json(self._asdict())
 
     def drives(self) -> Response:
-        drives: List[dict] = self._tapeDrives()
-        messages: List[str] = (self.pool.messages if self.pool else []) + ([self.problem] if self.problem else [])
-        if not drives and not any(m.startswith("[ERROR]") for m in messages):
+        seen: dict = self._seen()
+        if not seen["tape_drives"] and not any(m.startswith("[ERROR]") for m in seen["messages"]):
             return self._answer(self._text(204, ""))
-        return self._answer(self._json({"timestamp": self._now(), "tape_drives": drives, "messages": messages}))
+        return self._answer(self._json({key: seen[key] for key in ("timestamp", "tape_drives", "messages")}))
 
     def mounts(self) -> Response:
-        mounts: List[dict] = [m._asdict() for m in Mount.list() if m.fstype not in Host.HIDDEN_FILESYSTEMS]
-        return self._answer(self._json({"timestamp": self._now(), "mounts": mounts}))
+        seen: dict = self._seen()
+        return self._answer(self._json({key: seen[key] for key in ("timestamp", "mounts")}))
+
+    def jobs(self) -> Response:
+        return self._json(Job.Lists())
+
+    def errors(self) -> Response:
+        return self._json(Job.Errors())
+
+    def deleteError(self, errorId: str) -> Response:
+        if not Job.Forget(errorId):
+            return self._answer(self._text(404, "No such error"))
+        Log.get("REST").info("error %s deleted", errorId)
+        return self._answer(self._text(200, "Error deleted"))
+
+    def deleteErrors(self) -> Response:
+        count: int = Job.Forget()
+        Log.get("REST").info("all errors deleted, %d", count)
+        return self._answer(self._text(200, f"{count} errors deleted"))
 
     def setThreadlimit(self, count: int) -> Response:
         threads: int = Job.DEFAULT_THREADLIMIT
@@ -125,6 +158,51 @@ class Host:
             return self._text(400, "after is no number")
         return self._json(Log.entries(number))
 
+    def _heartbeats(self, interval: float) -> None:
+        while not self._stopped.is_set():
+            try:
+                self.beat()
+            except Exception:       # the next one tries again, the thread never ends by itself
+                Log.get("REST").exception("the heartbeat failed")
+            self._stopped.wait(interval)
+
+    def _seen(self) -> dict:
+        "What the last heartbeat saw. Before the first one has seen anything it is awaited, or made."
+        if not self.snapshot:
+            with self._beating:
+                if not self.snapshot:
+                    self._look()
+        return self.snapshot
+
+    def _look(self) -> dict:
+        Job.Recycle(Job.PollCaller())       # what the last beat asked is old now
+        drives: List[dict] = self._tapeDrives()
+        self.snapshot = {                   # replaced as a whole: a request sees one beat or the next
+            "timestamp": self._now(),
+            "hostname": socket.gethostname(),
+            "host_uuid": self.uuid,
+            "ip_addr": self._address(),
+            "uptime": int(time.time() - psutil.boot_time()),
+            "cpu_by_core": psutil.cpu_percent(interval=0.1, percpu=True),     # measured now: without the interval it needs an earlier call
+            "thread_count": Job.DEFAULT_THREADLIMIT,
+            "mem": psutil.virtual_memory()._asdict(),
+            "load": list(os.getloadavg()),
+            "tape_drives": drives,
+            "messages": (self.pool.messages if self.pool else []) + ([self.problem] if self.problem else []),
+            "mounts": self._mounts(),
+            "jobs": Job.Summary(),
+            "errors": len(Job.Errors()),
+        }
+        return self.snapshot
+
+    @staticmethod
+    def _mounts() -> List[dict]:
+        try:
+            return [m._asdict() for m in Mount.list() if m.fstype not in Host.HIDDEN_FILESYSTEMS]
+        except Exception as ex:
+            Log.get("REST").error("the mounts are unknown, %s: %s", type(ex).__name__, ex)
+            return []
+
     def _gather(self) -> None:
         "Looks for the drives. What goes wrong is kept in `problem`, the drives that are known stay."
         try:
@@ -140,9 +218,23 @@ class Host:
             self.problem = problem
 
     def _tapeDrives(self) -> List[dict]:
-        with Job.lock:      # one request at a time looks for drives, and the scheduler does not change them meanwhile
+        with Job.lock:      # the scheduler does not change the drives while they are looked for
             self._gather()
-            return [self._describe(drive) for drive in self.pool.drives] if self.pool else []
+        seen: List[dict] = []
+        for drive in list(self.pool.drives) if self.pool else []:
+            with Job.lock:  # nor does it start a dd while the drive is asked, that would find the device busy
+                self._poll(drive)
+                seen.append(self._describe(drive))
+        return seen
+
+    def _poll(self, drive: TapeDrive) -> None:
+        try:
+            drive.poll()
+            self._silent.discard(drive.path)
+        except Exception as ex:
+            if drive.path not in self._silent:      # once, not with every beat
+                self._silent.add(drive.path)
+                Log.get("TAPE").error("%s: could not be asked, %s: %s", drive.path, type(ex).__name__, ex, exc_info=True)
 
     @staticmethod
     def _describe(drive: TapeDrive) -> dict:

@@ -3,9 +3,11 @@ import json
 import os
 import tempfile
 import unittest
+from time import sleep, time
 from unittest import mock
 
 # Module imports
+from backend.Command import Command
 from backend.Job import Job
 from backend.Log import Log
 from backend.Mount import Mount
@@ -29,6 +31,10 @@ class UT_Host(unittest.TestCase):
     """
 
     def setUp(self) -> None:
+        Job.Flush()
+        Job.Forget()
+        self.addCleanup(Job.Forget)
+        self.addCleanup(Job.Flush)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp: str = tmp.name
@@ -129,7 +135,8 @@ class UT_Host(unittest.TestCase):
         self.assertEqual((first.status_code, first.mimetype), (200, "application/json"))
         data = json.loads(first.get_data(as_text=True))
         self.assertEqual(sorted(data), sorted(["timestamp", "hostname", "host_uuid", "ip_addr", "uptime", "cpu_by_core",
-                                               "thread_count", "thread_limit", "mem", "load", "tape_drives", "last_response"]))
+                                               "thread_count", "thread_limit", "mem", "load", "tape_drives", "mounts", "jobs",
+                                               "errors", "last_response"]))
         self.assertEqual(data["host_uuid"], "0123456789abcdef")
         self.assertEqual((len(data["cpu_by_core"]), len(data["load"])), (os.cpu_count(), 3))
         self.assertEqual((data["thread_limit"], data["tape_drives"]), (Job.limit, []))
@@ -148,11 +155,14 @@ class UT_Host(unittest.TestCase):
         print(".G_NO_FINGERPRINT")
 
     def test_AH_drives(self) -> None:
-        "204 without a drive; a drive that comes later is found at the next request and stays the same one"
+        "204 without a drive; a drive that comes later is found at the next heartbeat, reserved, and stays the same one"
         host = self._host()
-        host.start()
         self.assertEqual(host.drives().status_code, 204)
         self._plug("nst0")
+        self.assertEqual(host.drives().status_code, 204)        # nobody looked yet
+        with mock.patch.object(FakeTapeDrive, "_reservation", return_value=True) as reservation:
+            host.beat()
+        self.assertEqual([c.args[0].__name__ for c in reservation.call_args_list], ["reserve"])
         response = host.drives()
         self.assertEqual(response.status_code, 200)
         data = json.loads(response.get_data(as_text=True))
@@ -161,6 +171,7 @@ class UT_Host(unittest.TestCase):
         self.assertTrue(any("no wwid" in m for m in data["messages"]))
         drive = host.pool.drives[0]
         self._plug("nst1")
+        host.beat()
         self.assertEqual(len(json.loads(host.status().get_data(as_text=True))["tape_drives"]), 2)
         self.assertIs(host.pool.drives[0], drive)
         print(".H_DRIVES")
@@ -184,7 +195,8 @@ class UT_Host(unittest.TestCase):
             raise OSError("no sysfs today")
 
         host = Host(pool=broken)
-        host.start()
+        host.beat()
+        host.beat()
         data = json.loads(host.drives().get_data(as_text=True))
         self.assertEqual((data["tape_drives"], data["messages"]), ([], ["[ERROR] the search for drives failed, OSError: no sysfs today"]))
         self.assertEqual(host.status().status_code, 200)
@@ -192,11 +204,71 @@ class UT_Host(unittest.TestCase):
 
         self._plug("nst0")
         host = self._host()
-        host.start()
-        with mock.patch.object(FakeTapeDrive, "_asdict", side_effect=RuntimeError("mute")):
+        with mock.patch.object(FakeTapeDrive, "_asdict", side_effect=RuntimeError("mute")), \
+             mock.patch.object(FakeTapeDrive, "poll", side_effect=RuntimeError("deaf")):
             described = json.loads(host.status().get_data(as_text=True))["tape_drives"]
         self.assertEqual(described, [{"environment": {"path": os.path.join(self.tmp, "nst0")}, "error": "RuntimeError: mute"}])
         print(".K_DRIVE_TROUBLE")
+
+    def test_AL_snapshot(self) -> None:
+        "status, drives and mounts answer with what the last heartbeat saw; a beat removes what the one before asked"
+        host = self._host()
+        self._plug("nst0")
+        seen = host.beat()
+        for _ in range(2):
+            self.assertEqual(json.loads(host.status().get_data(as_text=True))["timestamp"], seen["timestamp"])
+            self.assertEqual(json.loads(host.mounts().get_data(as_text=True)), {"timestamp": seen["timestamp"], "mounts": seen["mounts"]})
+        asked = Job.Run(Command("true"))
+        self.assertIn(asked, [e.command for e in Job.urgent])
+        sleep(0.01)
+        self.assertGreater(host.beat()["timestamp"], seen["timestamp"])
+        self.assertNotIn(asked, [e.command for e in Job.urgent])
+        self.assertEqual([j["caller"] for j in host.snapshot["jobs"]], [Job.PollCaller()])     # `findmnt` of this beat
+        print(".L_SNAPSHOT")
+
+    def test_AM_beats(self) -> None:
+        "the heartbeat runs by itself, one that fails does not end it, stop() does"
+        host = self._host()
+        beats: list = []
+
+        def beat() -> None:
+            beats.append(time())
+            if len(beats) == 1:
+                raise RuntimeError("the first one fails")
+
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+        with mock.patch.object(host, "beat", side_effect=beat):
+            host.start(interval=0.02)
+            end = time() + 5
+            while len(beats) < 3 and time() < end:
+                sleep(0.01)
+            host.stop()
+            count = len(beats)
+            sleep(0.1)
+        self.assertGreaterEqual(count, 3)
+        self.assertEqual(len(beats), count)
+        self.assertIn("<3>REST  the heartbeat failed", out.getvalue())
+        print(".M_BEATS")
+
+    def test_AN_jobs_and_errors(self) -> None:
+        "the registry by caller and the error archive; an error is deleted by its id, or all of them"
+        Log.setup("", io.StringIO())
+        host = self._host()
+        for caller, command in (("tape-A", "false"), ("tape-B", "sh -c 'exit 3'"), ("tape-C", "true")):
+            Job.Wait([Job.Add(Command(command), runlist=Job.NewList(caller), name="step")], 10)
+        Job.Refresh()
+        jobs = {j["caller"]: j for j in json.loads(host.jobs().get_data(as_text=True))}
+        self.assertEqual([jobs[c]["state"] for c in ("tape-A", "tape-B", "tape-C")], ["FAILED", "FAILED", "COMPLETED"])
+        errors = json.loads(host.errors().get_data(as_text=True))
+        self.assertEqual([(e["caller"], e["count"]) for e in errors], [("tape-A", 1), ("tape-B", 1)])
+        self.assertEqual(host.response.status_code, 0)          # neither is kept
+        self.assertEqual(host.deleteError(errors[0]["id"]).status_code, 200)
+        self.assertEqual(host.deleteError(errors[0]["id"]).status_code, 404)
+        response = host.deleteErrors()
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (200, "1 errors deleted"))
+        self.assertEqual(json.loads(host.errors().get_data(as_text=True)), [])
+        print(".N_JOBS_ERRORS")
 
 if __name__ == '__main__':
     unittest.main()
