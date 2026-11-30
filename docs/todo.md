@@ -32,6 +32,9 @@
   ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with the next paths:
   - **Log:** `Host.setThreadlimit` writes `thread limit 4 -> 2` (INFO; `Job.limit` is a plain attribute, nothing else can see the change).
     `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it).
+  - **Logger into tbkd** (DESIGN.md, one service only), proposal: `POST /log` in `tbkd.py`, `TBKD_LOGD` points to port 5533, then
+    `logd.py` and its unit are removed. To settle then: tbkd listens on all addresses without a login, `logd.py` on 127.0.0.1 only;
+    the request log must not write an entry of its own for every `/log`; tbkd must not have `TBKD_LOGD` set.
   - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
   - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).

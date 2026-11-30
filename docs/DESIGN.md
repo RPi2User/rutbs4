@@ -330,6 +330,10 @@ There is no second, blocking way to run a phase. The phases are implemented in
 
 ## Host and REST API
 
+- One service: `tbkd`. In the end the log receiver (`logd.py`, `tbkd-logd.service`) moves into the backend and its own
+  service goes away (decided 2026-11-30).
+- `Host` holds the logic. Every public method returns a `Response`, the server (`tbkd.py`) only hands it out. A JSON body
+  is a dict written with `json.dumps()`, no `jsonify` (decided 2026-11-30).
 - The host has a stable fingerprint, so a frontend can recognise it and send the matching
   configuration. It is read from a machine id file.
 - The backend has exactly two command line arguments. Everything else is configured at run
