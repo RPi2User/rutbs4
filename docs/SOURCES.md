@@ -355,7 +355,7 @@ and `__str__()`), `tbkd.py` hands it out as it is. The body is `json.dumps()` of
 `Host(machine_id=..., pool=...)` takes the file of the fingerprint and what finds the drives (the tests hand in fakes).
 `start()` starts the heartbeat (every `HEARTBEAT` = 30 s, `beat()` is one), which looks for drives, polls them and takes
 load, mounts and the job summary; `status()`, `drives()` and `mounts()` answer with that snapshot and its timestamp.
-`shutdown()` is the end of the server: heartbeat and scheduler stop, a running rewind, eject or load is waited for
+`shutdown()` is the end of the server: scheduler and heartbeat stop, a running rewind, eject or load is waited for
 (`STOP_WAIT`), the rest is stopped (`Job.Flush()`), every drive is released.
 
 ### rest/Response.py — archived
@@ -527,7 +527,7 @@ python3 -m venv ~/.venvs/tbkd && ~/.venvs/tbkd/bin/pip install -r docs/requireme
 
 The unit starts it from `/opt/rutbs4`, systemd makes `/var/lib/tbkd` for it (`StateDirectory`). The only argument is
 `--toc-dir`, the TOC library (default `/var/lib/tbkd/tocs`, made at the start). The drives are reserved while it runs, a
-`systemctl stop tbkd` releases them; after a crash `systemctl restart tbkd` and then `systemctl stop tbkd` do it.
+`systemctl stop tbkd` releases them (the unit signals tbkd only, `KillMode=mixed`); after a crash `systemctl restart tbkd` and then `systemctl stop tbkd` do it.
 
 ```
 sudo apt install python3-flask python3-flasgger python3-psutil

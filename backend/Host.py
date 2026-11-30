@@ -99,8 +99,8 @@ class Host:
             self._thread = None
 
     def shutdown(self) -> None:
+        Job.Stop()          # first: from here on nothing new starts, no closing step of a job that is being stopped either
         self.stop()
-        Job.Stop()          # from here on nothing new starts
         self._awaitDrives()
         Job.Flush()         # asks every command to end, and kills what does not
         for drive in list(self.pool.drives) if self.pool else []:

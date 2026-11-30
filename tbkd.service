@@ -18,6 +18,9 @@ Restart=always
 RestartSec=5
 # a stop releases the drives; it waits for a rewind or eject that runs (Host.STOP_WAIT)
 TimeoutStopSec=180
+# a stop asks tbkd only, it ends its commands itself; else a dd dies under the running scheduler, which then starts
+# the closing steps of its job. What is left when tbkd is gone is killed
+KillMode=mixed
 # a stop ends with 128 + SIGTERM (Job.KillAtExit), that is no failure
 SuccessExitStatus=143
 

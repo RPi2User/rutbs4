@@ -318,11 +318,14 @@ class UT_Host(unittest.TestCase):
             return True
 
         began = time()
+        stopped: list = []
+        real = host.stop
+        host.stop = lambda: stopped.append(Job.scheduler) or real()        # the scheduler is gone before anything else
         with mock.patch.object(FakeTapeDrive, "_reservation", autospec=True, side_effect=released):
             host.shutdown()
         self.assertLess(time() - began, 10)             # the process was not waited for
         self.assertEqual(events, ["eject done", ("release", "nst0", False, 0), ("release", "nst1", False, 0)])
-        self.assertEqual((later, Job.scheduler), ([], None))
+        self.assertEqual((later, Job.scheduler, stopped), ([], None, [None]))
         self.assertIn("waiting for", out.getvalue())
         print(".P_SHUTDOWN")
 
