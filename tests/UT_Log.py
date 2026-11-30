@@ -3,8 +3,10 @@ import json
 import logging
 import re
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 # Module imports
 from backend.Log import Log
@@ -119,6 +121,34 @@ class UT_Log(unittest.TestCase):
         Log.get("JOB").error("x")
         self.assertNotIn("\033", self.out.getvalue())
         print(".G_COLOR")
+
+    def test_AH_entries(self) -> None:
+        "the newest entries are kept as dicts without prefix and colour, numbered; `after` gives only the later ones"
+        Log.setup("", self.out, journal=False, color=True)
+        Log.get("JOB").debug("hidden")
+        Log.get("JOB").info("%s", "END   TAPE", extra={"kind": "TAPE", "result": ""})
+        try:
+            raise RuntimeError("broken")
+        except RuntimeError:
+            Log.get("REST").exception("a\nb")
+        first, second = Log.entries()
+        self.assertEqual(sorted(first), ["domain", "level", "message", "number", "time"])
+        self.assertEqual((first["domain"], first["level"], first["message"]), ("JOB", "INFO", "END   TAPE"))
+        self.assertRegex(first["time"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$")
+        self.assertTrue(second["message"].startswith("a\nb\nTraceback"), second["message"])
+        self.assertTrue(second["message"].endswith("RuntimeError: broken"), second["message"])
+        self.assertEqual(second["number"], first["number"] + 1)
+        self.assertEqual(Log.entries(first["number"]), [second])
+        self.assertEqual(Log.entries(second["number"]), [])
+
+        with mock.patch.object(Log, "KEPT", 2):
+            time.sleep(0.01)                                        # a restart is never this fast
+            Log.setup("", self.out, journal=True)
+        for text in ("one", "two", "three"):
+            Log.get("TOC").info(text)
+        self.assertEqual([e["message"] for e in Log.entries()], ["two", "three"])
+        self.assertGreater(Log.entries()[0]["number"], second["number"])      # they go on growing after a new start
+        print(".H_ENTRIES")
 
 if __name__ == '__main__':
     unittest.main()

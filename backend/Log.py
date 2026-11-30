@@ -1,4 +1,5 @@
 import atexit
+import itertools
 import json
 import logging
 import logging.handlers
@@ -7,7 +8,9 @@ import queue
 import sys
 import time
 import urllib.request
-from typing import Dict, Optional, TextIO
+from collections import deque
+from datetime import datetime
+from typing import Deque, Dict, List, Optional, TextIO
 
 
 class Log:
@@ -30,6 +33,9 @@ class Log:
     `CPU` have colours of their own and the way an Entry ended is green (COMPLETED), red (FAILED) or yellow (KILLED). A caller says what
     to paint with `extra={"kind": "TAPE", "result": "COMPLETED"}`.
 
+    The newest `Log.KEPT` entries stay in memory as well, `Log.entries()` returns them as dicts (the REST API reads them). Their
+    numbers go up by one and start at the time in ms, so they go on growing after a restart.
+
     With `TBKD_LOGD=http://127.0.0.1:5534/log` (or `remote` of `Log.setup`) every entry is also sent to the log service
     (`logd.py`). A thread does that, so a slow or missing service never stops the program; what it cannot send is dropped.
 
@@ -39,6 +45,7 @@ class Log:
     | `Log.get(domain)`     | the logger of a domain, `ValueError` if there is none        |
     | `Log.setup(spec)`     | sets handlers and levels, call once from `main()`            |
     | `Log.parse(spec)`     | "TAPE=DEBUG,REST=WARNING" -> {"TAPE": 10, "REST": 30}        |
+    | `Log.entries(after)`  | the kept entries with a number above `after`, oldest first   |
     """
 
     DOMAINS = ("REST", "TAPE", "JOB", "TOC", "SCHED")
@@ -46,6 +53,7 @@ class Log:
                               "ERROR": logging.ERROR, "CRITICAL": logging.CRITICAL}
     PRIORITY: Dict[int, int] = {logging.DEBUG: 7, logging.INFO: 6, logging.WARNING: 4, logging.ERROR: 3, logging.CRITICAL: 2}
     ROOT = "tbkd"
+    KEPT = 10000
 
     @staticmethod
     def get(domain: str) -> logging.Logger:
@@ -66,6 +74,11 @@ class Log:
         return levels
 
     @staticmethod
+    def entries(after: int = 0) -> List[dict]:
+        "`number`, `time`, `domain`, `level` and `message` of each; empty before `setup()`"
+        return [] if _memory is None else _memory.after(after)
+
+    @staticmethod
     def setup(spec: Optional[str] = None, stream: Optional[TextIO] = None, journal: Optional[bool] = None,
               remote: Optional[str] = None, color: Optional[bool] = None) -> None:
         """
@@ -74,7 +87,7 @@ class Log:
         """
         levels = Log.parse(os.environ.get("TBKD_LOG", "") if spec is None else spec)
         url: str = os.environ.get("TBKD_LOGD", "") if remote is None else remote
-        global _sender
+        global _sender, _memory
         if _sender is not None:
             _sender.stop()          # what is still on its way is sent first
             _sender = None
@@ -87,6 +100,8 @@ class Log:
             color = handler.stream.isatty() and "NO_COLOR" not in os.environ
         handler.setFormatter(_Formatter(journal, color and not journal))
         root.addHandler(handler)
+        _memory = _Memory(Log.KEPT)
+        root.addHandler(_memory)
         if url:
             waiting: queue.SimpleQueue = queue.SimpleQueue()
             root.addHandler(logging.handlers.QueueHandler(waiting))
@@ -100,6 +115,34 @@ class Log:
 
 _sender: Optional[logging.handlers.QueueListener] = None
 atexit.register(lambda: _sender.stop() if _sender is not None else None)
+
+
+class _Memory(logging.Handler):
+
+    "Keeps the newest entries, as they are: no prefix, no colour, a traceback is part of the message."
+
+    def __init__(self, size: int) -> None:
+        super().__init__()
+        self.kept: Deque[dict] = deque(maxlen=size)
+        self.numbers = itertools.count(time.time_ns() // 1_000_000)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            text: str = record.getMessage()
+            if record.exc_info:
+                text += "\n" + logging.Formatter().formatException(record.exc_info)
+            self.kept.append({"number": next(self.numbers),
+                              "time": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds"),
+                              "domain": record.name.rsplit(".", 1)[-1], "level": record.levelname, "message": text})
+        except Exception:
+            self.handleError(record)
+
+    def after(self, number: int) -> List[dict]:
+        with self.lock:     # type: ignore      # the lock `handle()` holds around `emit()`
+            return [dict(entry) for entry in self.kept if entry["number"] > number]
+
+
+_memory: Optional[_Memory] = None
 
 
 class _Remote(logging.Handler):
