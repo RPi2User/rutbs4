@@ -91,6 +91,15 @@ class UT_Host(unittest.TestCase):
             self.assertEqual(host.debug().status_code, 400)
         print(".D_HEARTBEAT_DEBUG")
 
+    def test_AJ_greeter(self) -> None:
+        "the greeting is text, and it is kept"
+        host = Host()
+        response = host.greeter()
+        self.assertEqual((response.status_code, response.mimetype, response.get_data(as_text=True)),
+                         (200, "text/plain", "THIS IS A TBKD BACKEND!"))
+        self.assertIs(host.response, response)
+        print(".J_GREETER")
+
     def test_AE_threadlimit(self) -> None:
         "1 to the threads of the host, anything else is refused and changes nothing; the change is logged"
         out = io.StringIO()

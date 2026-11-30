@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-The backend: a REST server on port 5533. So far there are the paths below `/host`.
+The backend: a REST server on port 5533. So far there are a greeting at `/` and the paths below `/host`.
 
     python3 tbkd.py
     curl http://127.0.0.1:5533/host/version
@@ -49,6 +49,20 @@ def log_request(response: FlaskResponse) -> FlaskResponse:     # also the 404 an
     ms: float = (time.monotonic() - g.start) * 1000
     Log.get("REST").log(level, "%s %s -> %d (%.0f ms)", request.method, request.path, response.status_code, ms)
     return response
+
+
+@app.get("/")
+def get_slash() -> Response:
+    """
+    The greeting
+    ---
+    tags:
+      - General
+    responses:
+      200:
+        description: a line of text that says what this is
+    """
+    return host.greeter()
 
 
 @app.get("/host")

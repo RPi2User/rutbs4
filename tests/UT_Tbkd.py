@@ -44,7 +44,7 @@ class UT_Tbkd(unittest.TestCase):
     def test_AB_swagger(self) -> None:
         "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
-        self.assertEqual(sorted(spec["paths"]), ["/host", "/host/debug", "/host/drives", "/host/log", "/host/mounts", "/host/status",
+        self.assertEqual(sorted(spec["paths"]), ["/", "/host", "/host/debug", "/host/drives", "/host/log", "/host/mounts", "/host/status",
                                                  "/host/threadlimit/{count}", "/host/version"])
         self.assertEqual(spec["info"]["version"], Version.text())
         self.assertEqual(self.client.get("/apidocs/").status_code, 200)
@@ -81,6 +81,7 @@ class UT_Tbkd(unittest.TestCase):
 
     def test_AF_paths(self) -> None:
         "every path answers with the status of the Host"
+        self.assertEqual(self.client.get("/").get_data(as_text=True), "THIS IS A TBKD BACKEND!")
         self.assertEqual(self.client.get("/host").status_code, 200)
         self.assertEqual(self.client.get("/host/debug").status_code, 418)
         with mock.patch.object(Job, "limit", Job.limit):

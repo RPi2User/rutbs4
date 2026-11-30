@@ -33,6 +33,7 @@ class Host:
     |-------------------------|-----------------------------------------------------------------------------------------|
     | `response`              | the last answer, status 0 before the first                                              |
     | `start()`               | finds the drives, call once when the server starts                                      |
+    | `greeter()`             | 200, `Host.GREETING` as text                                                            |
     | `heartbeat()`           | 200, empty                                                                              |
     | `status()`              | 200, `_asdict()` as JSON: the host, its load and its drives                             |
     | `drives()`              | 200, `timestamp`, `tape_drives` and the `messages` of the search; 204 if there is none  |
@@ -44,6 +45,7 @@ class Host:
     """
 
     DEBUG: bool = False
+    GREETING: str = "THIS IS A TBKD BACKEND!"
     MACHINE_ID: str = "/etc/machine-id"
     HIDDEN_FILESYSTEMS = ("tmpfs", "devtmpfs", "efivarfs")
 
@@ -75,6 +77,9 @@ class Host:
 
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)
+
+    def greeter(self) -> Response:
+        return self._answer(self._text(200, Host.GREETING))
 
     def heartbeat(self) -> Response:
         return self._text(200, "")
