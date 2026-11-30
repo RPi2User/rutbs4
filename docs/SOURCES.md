@@ -319,6 +319,7 @@ serial number. The `sg` device, the `wwid`, vendor and model are optional: witho
   `vendor`, `model`, `paths` (`[(nst, sg), ...]`, sorted by nst number, `sg` is `""` if there is none).
 - The constructor calls `gatherDrives()`: one `TapeDrive` per drive (it queries the drive), kept in `drives`; call it again to look anew,
   a known drive keeps its object and with it its state.
+- A drive that cannot be set up costs only itself: an `[ERROR]` in `messages`, tried again at the next search.
 - A drive is never hidden: every tape with an `nst` device is listed. Paths that cannot be
   proven to be one drive (no `wwid`, or the same `wwid` with another vendor / model) are
   listed on their own, with a `[WARNING]` in `messages`. Only a tape without `nst` device
@@ -476,7 +477,8 @@ journalctl -u tbkd-logd -o short-iso-precise
 ### tbkd.py and tbkd.service
 
 The backend, the start of the new REST layer: Flask on port 5533 (all addresses, no login). At its start it starts the
-scheduler (`Job.Work()`), finds the drives and reserves them. The paths below `/host` of the old API are ported.
+scheduler (`Job.Work()`) and, while it already answers, finds the drives and reserves them. Trouble with a drive is part of
+the answers and of the log, it does not stop the server; the unit restarts it always (`Restart=always`, no start limit). The paths below `/host` of the old API are ported.
 
 | Path | Answer |
 |------|--------|

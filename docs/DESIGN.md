@@ -330,6 +330,8 @@ There is no second, blocking way to run a phase. The phases are implemented in
 
 ## Host and REST API
 
+- **The backend runs whenever the host does** (decided 2026-11-30). No drive, a faulty or a hung drive never stops `tbkd` or
+  delays its start; what is wrong with a drive is told through the API. systemd always restarts it.
 - One service: `tbkd`. In the end the log receiver (`logd.py`, `tbkd-logd.service`) moves into the backend and its own
   service goes away (decided 2026-11-30).
 - `Host` holds the logic. Every public method returns a `Response`, the server (`tbkd.py`) only hands it out. A JSON body
