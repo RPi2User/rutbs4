@@ -12,7 +12,6 @@
   - LTO-8: a rewind from the end of a full tape.
 - **From the review of 2026-11-22**, read in the code, not reproduced:
   - `Job.Flush(killRunning=False)` removes a finished parent of an entry that still waits for others (`waitFor`): `LookupError` at the next tick?
-  - `Job.KillAtExit()` is called by the command line programs; the REST backend needs it as well when it is ported.
 - **Plan for the small things (2026-11-29), in this order:**
   1. *Ctrl+C leaves the spool behind:* gone with the spool, there is none any more (2026-11-29).
   2. *`UT_TableOfContent.G`:* does not fail any more (0 of 300 runs on 2026-11-29: 200 under full load here, 100 on mule next to the ceph cluster); entry and note in SOURCES.md removed.
@@ -27,17 +26,14 @@
   (`dd | openssl -d | tee file | openssl sha256 -r`), the compare is a step after the last TOC, no second read. Measured on mule: 15 min 41 s for 50 GiB
   (2 threads, one HDD), 18 of 18 files identical; the first version read every file twice and took 47 min. It does not check what the disk made of the bytes.
 - **Thread limit on a single disk:** the default of 4 is meant for a RAID of four disks. On a single HDD (mule) it is `--threads 1`, the operator sets it.
-- **REST backend:** does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive` arguments), `Status` and `TableOfContent` are
-  undefined in `rbs_backend.py`. Known, see DESIGN.md, "Milestone and what comes after". Not part of this refactor, the way the
-  drive is driven (Job, TapeDrive, WriteJob, ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with it:
-  - **Log** (domain `REST`, `backend/Log.py`; `Log.setup()` once at the start): one Flask `after_request` hook writes every request,
-    `POST /drive/nst0/eject -> 202 (3 ms)`, INFO for what changes something, DEBUG for `GET` (the heartbeat `/host` is polled all the time),
-    ERROR for a 5xx. `Host.setThreadlimit` writes `thread limit 4 -> 2` (INFO; `Job.limit` is a plain attribute, nothing else can see the change).
-    `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it). `Job.KillAtExit()` and `Log.setup()` go into
-    the start of the service. `tbkd-logd.service` is the unit to copy.
+- **REST backend:** the new one is `tbkd.py` (2026-11-30), it only tells its version; request log, `Log.setup()` and `Job.KillAtExit()`
+  are in. The old one in `rest/` is not ported: it does not start on a host with a drive (`Host.get_drives()` uses the old `TapeDrive`
+  arguments), `Status` and `TableOfContent` are undefined in `rbs_backend.py`. The way the drive is driven (Job, TapeDrive, WriteJob,
+  ReadJob) is proven on real LTO-3 and LTO-8 hardware. To do with the next paths:
+  - **Log:** `Host.setThreadlimit` writes `thread limit 4 -> 2` (INFO; `Job.limit` is a plain attribute, nothing else can see the change).
+    `drive_eject` answers 202 at once, the result is in the domain `TAPE` (`TapeDrive` writes it).
   - `release`: give a drive back for manual work (`TapeDrive.release()`, the SCSI reservation is taken at the start of tbkd, see DESIGN.md).
   - `format`: make or change the fingerprint (`Fingerprint.format()`, what `format_tape.py` does), destructive, needs an explicit confirmation.
-  - `Job.KillAtExit()` at the end of the program, so no process stays behind.
 - **RC:** Tape format with the bandwidth measurement / block size benchmark (destructive on purpose), result into the cartridge memory. See [TapeFormat.md](TapeFormat.md).
 - **Invalidate the tape if there is no space left.** If the write fails with "No space left on device", the tape gets a
   new TOC at its begin: state `FAILED` and an **empty body**, the files are removed from it. Nobody must get the idea that

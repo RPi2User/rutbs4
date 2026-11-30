@@ -3,6 +3,7 @@
 ## Dependencies
 
 - openssl (encryption, checksumming)
+- Flask and Flasgger (the REST backend, `tbkd.py`)
 
 THIS PROJEKT IS VERY WIP!
 

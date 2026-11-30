@@ -24,7 +24,7 @@ There are two generations of code in the repository:
 
 | Status | Files |
 |--------|-------|
-| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py` |
+| **Current**, importable, unit tests pass | `Version`, `Command`, `Checksum`, `Encryption`, `File`, `Folder`, `Mount`, `Job`, `Tape`, `TapeDrive`, `TD_Pool`, `TableOfContent`, `WriteJob`, `ReadJob`, `write_folder_to_tape.py`, `read_tape_to_folder.py`, `logd.py`, `tbkd.py` (needs `flask` and `flasgger`) |
 | **Archived** in `rest/`, unchanged, not importable | `Host`, `Response`, `rbs_backend.py`, `UT_Host.py` — the REST layer. Still written against the package `tbk`, which no longer exists. It will be used again. |
 
 Conventions used by all current classes:
@@ -459,6 +459,26 @@ curl -X POST http://127.0.0.1:5534/log -d '{"domain": "TAPE", "message": "hello"
 journalctl -u tbkd-logd -o short-iso-precise
 ```
 
+### tbkd.py and tbkd.service
+
+The backend, the start of the new REST layer: Flask on port 5533 (all addresses, no login), one path.
+
+| Path | Answer |
+|------|--------|
+| `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
+| `/apidocs/` | Swagger UI |
+
+Every request is one entry of the domain `REST` (DEBUG if it only reads, INFO if it changes something, ERROR for a 5xx),
+an exception of a request goes there as well. It needs the Debian packages `python3-flask` and `python3-flasgger`.
+The unit starts it from `/opt/rutbs4`.
+
+```
+sudo apt install python3-flask python3-flasgger
+sudo ln -s /opt/rutbs4/tbkd.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now tbkd
+curl http://127.0.0.1:5533/host/version
+journalctl -u tbkd -o short-iso-precise
+```
+
 ### rest/rbs_backend.py — archived
 
 Flask REST API (port 5533, Swagger via flasgger) with `/host/...` and `/drive/<alias>/...`
@@ -477,6 +497,7 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | `UT_Version.py` | 16 bit version value | — |
 | `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal | — |
 | `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a message cannot fake a line | — |
+| `UT_Tbkd.py` | the version path, Swagger, the request log, 404 / 405 / 500; skipped without `flask` and `flasgger` | `flask`, `flasgger` |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
 | `UT_File.py` | create, touch, remove, size; the phases against a fake tape: derived state, pass-through, tape and back, damaged tape, refusals | `openssl` |
 | `UT_Checksum.py` | `File.Validate()`: create and compare, MD5 / SHA256 / SHA512, mismatch | `openssl` |

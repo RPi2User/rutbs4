@@ -387,7 +387,7 @@ Everything below comes after the milestones and is postponed:
 3. **Format a tape**, see [TapeFormat.md](TapeFormat.md): fingerprint and version into the cartridge memory,
    plus the block size benchmark. No zeros are written over the whole tape, but the benchmark is destructive
    on purpose. The old `format` step of the run list is gone: a format is a request of its own.
-4. **The REST API** on the new core; then remove `write_folder_to_tape.py` and `read_tape_to_folder.py`.
+4. **The REST API** on the new core (started: `tbkd.py`, only `/host/version`); then remove `write_folder_to_tape.py` and `read_tape_to_folder.py`.
 5. **Drive state machine.** The drive is asked for its state before each step (see "Drives"). Next big item.
 6. System commands: done, see "System commands". What stays: `Host` (REST layer, still on the old `tbk`) has its own `subprocess.run` calls until it is rebuilt on the new core.
 7. Abort and kill of a running job as API requests (see "Job").
