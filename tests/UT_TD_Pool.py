@@ -184,5 +184,28 @@ class UT_TD_Pool(unittest.TestCase):
         print("G_RESERVED_FIRST")
 
 
+    def test_H_oneDriveCostsOnlyItself(self) -> None:
+        "a drive that cannot be set up is an error in the messages, the others are listed; it is tried again"
+        broken: set = {"/dev/nst0"}
+
+        class Sometimes(FakeTapeDrive):
+            def __init__(self, path: str, *args, **kwargs) -> None:
+                if path in broken:
+                    raise OSError("it does not answer")
+                super().__init__(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root: str = os.path.join(tmp, "class")
+            self._device(root, "sg1", nst="nst0", wwid="naa.1")
+            self._device(root, "sg2", nst="nst1", wwid="naa.2")
+            pool: TD_Pool = TD_Pool(root, "/dev", Sometimes)
+            self.assertEqual([d.path for d in pool.drives], ["/dev/nst1"])
+            self.assertEqual(pool.messages, ["[ERROR] /dev/nst0: cannot be set up, OSError: it does not answer"])
+            broken.clear()
+            self.assertEqual([d.path for d in pool.gatherDrives()], ["/dev/nst0", "/dev/nst1"])
+            self.assertEqual(pool.messages, [])
+        print("H_ONE_COSTS_ITSELF")
+
+
 if __name__ == "__main__":
     unittest.main()

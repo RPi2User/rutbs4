@@ -3,6 +3,7 @@ import os
 import re
 from typing import Dict, List
 
+from backend.Log import Log
 from backend.TapeDrive import TapeDrive
 
 class TD_Pool:
@@ -15,6 +16,9 @@ class TD_Pool:
     reads the device identification (SCSI INQUIRY VPD page 0x83) of every device and
     publishes the id of the logical unit in sysfs as `wwid` (e.g. `naa.50050763121a839e`).
     Devices with the same `wwid` are one drive, and `TapeDrive.paths` lists all of them.
+
+    A drive that cannot be set up costs only itself: it is an `[ERROR]` in `messages` (and once in the log), the others are
+    listed, and it is tried again at the next search.
 
     The list starts from the `nst` devices, nothing else is needed. A drive is never hidden: whenever the
     kernel made a `/dev/nstX` for it, it is listed. Everything else the kernel tells (the `sg` device, `wwid`,
@@ -38,6 +42,7 @@ class TD_Pool:
         self.driveClass: type[TapeDrive] = driveClass       # the tests make fakes
         self.drives: List[TapeDrive] = []
         self.messages: List[str] = []
+        self._reported: set = set()     # what could not be set up and is in the log already
         self.gatherDrives()
 
     @staticmethod
@@ -116,7 +121,15 @@ class TD_Pool:
             if drive is None:
                 first = info["paths"][0]
                 # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
-                drive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"], reserve=True)
+                try:
+                    drive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"], reserve=True)
+                except Exception as ex:     # whatever it is: one drive must not take the host down
+                    problem: str = "[ERROR] " + first[0] + ": cannot be set up, " + type(ex).__name__ + ": " + str(ex)
+                    self.messages.append(problem)
+                    if problem not in self._reported:
+                        self._reported.add(problem)
+                        Log.get("TAPE").error("%s", problem, exc_info=True)
+                    continue
                 drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
                 drive.model = drive.model or info["model"]
             drives.append(drive)
