@@ -13,23 +13,8 @@ from backend.TapeDrive import TapeDrive
 class Fingerprint:
 
     """
-    #### === Fingerprint ======================================================
-
-    The identity of a tape. **A tape is only used, to read or to write, if its leading TOC was read cleanly** (decided
-    2026-12-01): that, and nothing about the chip, decides whether it can be used. Otherwise the operator changes the tape or
-    formats it. The cartridge memory is optional: **if it carries a fingerprint, that is the one the cartridge keeps**, every
-    TOC written from then on gets it. A random one is made only by a `format()` that finds none there.
-
-    | `Fingerprint.`  | Description                                                                                   |
-    |-----------------|-----------------------------------------------------------------------------------------------|
-    | `of(drive)`     | The fingerprint a write puts on the tape, `ValueError` with the reason if the tape cannot be used |
-    | `format(drive)` | A `BLANK` TOC at the begin of the tape, with the fingerprint of the chip or a new one             |
-
-    `of()` is that of the chip, without one that of the leading TOC; they differ if the tape was formatted where the chip could
-    not be read, the next write corrects it. `format()` writes a TOC with state `BLANK` and no files at the begin of the tape:
-    **that destroys what was on it** (a write does the same). An empty chip gets the new fingerprint; a chip that holds something
-    is never overwritten, and one that does not take it stops nothing. The block size benchmark destroys the leading TOC: such a
-    tape has to be formatted again afterwards.
+    The identity of a tape. `of()` reads it (the leading TOC decides whether a tape is used; a chip that carries a
+    fingerprint wins), `format()` writes a BLANK TOC and destroys what was on the tape. See docs/backend/Fingerprint.md.
     """
 
     @staticmethod

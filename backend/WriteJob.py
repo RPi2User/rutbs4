@@ -15,45 +15,9 @@ from backend.TapeDrive import TapeDrive
 class WriteJob:
 
     """
-    The complete run list of one write request, queued in one go:
-
-        rewind -> first TOC -> per file, the largest first: checksum, encrypt and write (one pipe) -> last TOC -> rewind [-> eject]
-
-    The order on the tape is the order of the queue (see Job). The first TOC does not wait for a checksum: it holds the plan and the
-    keys (state IDLE, no checksum values), so the tape starts as soon as the first file is checksummed. The last TOC is
-    made just before it is written (state COMPLETE, or FAILED if a step failed) and holds the checksums of all files. A tape cannot be
-    changed in place, so the first TOC could never be completed afterwards. After a failure no further file is written, but the last
-    TOC and the rewind still run. The eject only runs if the job succeeded and `eject=True`, it is off by default.
-
-        >>> job = WriteJob("/data/in", td, "passphrase", "/path/to/storage")
-        >>> job.queue()
-        >>> job.wait()
-        >>> print(job)
-
-    | `WriteJob.`        | Description                                                          |
-    |--------------------|----------------------------------------------------------------------|
-    | `queue()`          | Checks the request, reads the leading TOC, queues everything, returns the ids |
-    | `wait(timeout)`    | Blocks until everything is finished, False on timeout                |
-    | `state`            | `NEW`, `RUNNING`, `COMPLETED` or `FAILED`                            |
-    | `folder`, `toc`    | what is written; `folder.files[n].state` is the result per file      |
-    | `messages`         | what did not go as asked although the tape may be good (no TOC copy) |
-
-    `queue()` refuses the request up front if the folder is empty, the tape is missing or write
-    protected, the files do not fit the native capacity of the tape or there is no leading TOC. There is no encrypted copy of a file: the
-    encryption is part of the tape write (`openssl ... < file | dd of=/dev/nstX`), the disk holds the originals only.
-    The two TOCs are the standard input of their `dd`, nothing is written to disk but their copies in the library `tocDir`
-    (`TableOfContent.keep()`, no library if it is `""`). A TOC gets there when it is on the tape: after its step completed,
-    exactly the bytes that were written. A copy that cannot be kept changes nothing for the tape or the job, it is in
-    `messages` and an ERROR in the log.
-
-    A tape is only written if its leading TOC was read cleanly: `queue()` reads it (`Fingerprint.of()`, the tape is rewound
-    before and after). Otherwise it raises `ValueError` and nothing is written: the operator changes the tape or formats it.
-    The TOCs get the fingerprint of the chip if it carries one, else that of the leading TOC. A write never makes one.
-
-    Without a passphrase the request is refused ("Passphrase for encryption required"), unless
-    `unencrypted=True`: then the TOC removes all encryption (see `TableOfContent.removeEncryption()`),
-    nothing is encrypted and the TOC is not sealed. `unencrypted` and a passphrase exclude each
-    other, `encryption` is ignored with `unencrypted`.
+    One write request, queued in one go:
+        rewind -> leading TOC -> per file, largest first: checksum, encrypt + write -> trailing TOC -> rewind [-> eject]
+    `queue()` refuses up front (ValueError) and needs a tape with a readable leading TOC. See docs/backend/WriteJob.md.
     """
 
     def __init__(self, inputDir: str, tapeDrive: TapeDrive, passphrase: str, tocDir: str = "",

@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
-Write a folder to tape: one WriteJob (the fingerprint of the tape is the known one: from its cartridge memory or its first TOC, a tape without one has to be formatted first with
-format_tape.py; every file checksummed, rewind, first TOC, every file encrypted with
-its own key and written, last TOC, rewind). The passphrase comes from TBKD_PASSPHRASE or is
-asked for; with --encryption none there is no passphrase and the TOC is plain. The tape is NOT ejected unless --eject is given.
+Write a folder to the tape in the first drive: rewind, leading TOC, every file checksummed and written encrypted
+with its own key, trailing TOC, rewind. The tape must be formatted (format_tape.py). The passphrase comes from
+TBKD_PASSPHRASE or is asked for; with --encryption none there is none and the TOC is plain. NOT ejected unless --eject.
 
-Example (real LTO drive, the first drive found):
+Example:
     TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /path/to/folder
 """
 

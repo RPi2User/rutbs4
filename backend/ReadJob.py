@@ -15,40 +15,8 @@ from backend.TapeDrive import TapeDrive
 class ReadJob:
 
     """
-    The complete run list of one restore request, in two steps because the operator is asked for
-    the passphrase after seeing which tape is loaded:
-
-        open():   rewind -> read the first TOC -> rewind
-        queue():  rewind -> read the first TOC -> per file: read, decrypt, checksum in one pipe -> read the last TOC -> compare -> rewind
-
-        >>> job = ReadJob(td, "/data/restore", "/stornvme", tocDir="/data/tocs")
-        >>> job.open()                       # the clear text header: which tape is this?
-        >>> job.queue("passphrase")          # TOC_WrongPassphrase: nothing was queued, ask again
-        >>> job.wait()
-        >>> print(job)
-
-    | `ReadJob.`         | Description                                                          |
-    |--------------------|----------------------------------------------------------------------|
-    | `open()`           | Reads the first TOC from the tape, returns its header (no passphrase); `RuntimeError` if there is none that counts |
-    | `queue(passphrase)`| Opens the first TOC, queues the restore, returns the ids (a plain tape needs no passphrase) |
-    | `wait(timeout)`    | Blocks until everything is finished, False on timeout                |
-    | `state`            | `NEW`, `OPEN`, `RUNNING`, `COMPLETED` or `FAILED`                    |
-    | `messages`         | what went wrong, for example that the tape is not valid              |
-
-    The tape is only read from its begin to its end, nothing is skipped or seeked. The first TOC says how many
-    files follow, so nothing is ever read behind the last TOC (that would lock the kernel driver, see
-    TapeDrive).
-
-    **The last TOC decides whether the files were restored.** It is read last and has to agree with the first
-    one about the plan (see `TableOfContent.differences()`) and to be `COMPLETE`. Without it, or if it
-    disagrees, the tape is not valid: the job is `FAILED`, whatever the files look like. There is no other
-    source for it. The first TOC only says which tape it is, and whether something happened to it already (a
-    `FAILED` one is refused at once).
-
-    `queue()` refuses the request if a file to restore exists already, or if the target mount
-    is too small. The files go to `<targetDir>/<relPath>`. With `tocDir` both TOCs are kept there in clear text
-    when the job is good (`*.first.plain.json`, `*.last.plain.json`): **they contain the keys of every file.**
-    A file is only good if the job is `COMPLETED` and `File.state` is `IDLE`, `MISMATCH` means the checksum differs.
+    The restore of a whole tape, in two steps: `open()` reads the leading TOC (no passphrase), `queue(passphrase)`
+    restores every file and lets the trailing TOC decide. See docs/backend/ReadJob.md.
     """
 
     TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (256 MiB of 64K blocks)

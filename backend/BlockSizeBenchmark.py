@@ -9,37 +9,8 @@ from backend.TapeDrive import TapeDrive
 class BlockSizeBenchmark:
 
     """
-    The block size benchmark of the tape format (see docs/TapeFormat.md). It is destructive on purpose:
-    for each candidate the tape is rewound and test data is written from its begin, then the tape is
-    rewound once more. It never ejects. Nothing is written to the cartridge memory here.
-
-        >>> bench = BlockSizeBenchmark(td)
-        >>> bench.queue()
-        >>> bench.wait()
-        >>> print(bench)
-
-    | `BlockSizeBenchmark.` | Description                                                          |
-    |-----------------------|----------------------------------------------------------------------|
-    | `queue()`             | Checks the request, queues everything, returns the ids               |
-    | `wait(timeout)`       | Blocks until everything is finished, False on timeout                |
-    | `state`               | `NEW`, `RUNNING` or `COMPLETED`                                      |
-    | `results`             | `{block size in bytes: bytes/s}`, only the candidates that were measured |
-    | `rate(stderr)`        | bytes/s of one write, the middle of the run, a pure function |
-    | `blocksize`, `note`   | the pick as text (`"256K"`) and the hint that goes with it, `""` if none |
-    | `pick(results, ideal)` | the rule, a pure function: block size in bytes and note           |
-
-    The rule: 64K (`FALLBACK`) only counts if nothing bigger could be written. Of the others, every block size with at least 90 % of the ideal rate of the cartridge (`TapeType.native_rate`)
-    is good enough, of those the smallest is taken: a smaller block is kinder to the HBA and the driver
-    buffer. If the LTO version has no known ideal rate, the best measured speed is the yardstick.
-    If even the best block size stays below 90 %, the note warns how much of the bandwidth is usable (a
-    half height drive or a worn tape?) and the smallest block size within 90 % of the best one is taken.
-    Only if nothing could be measured, `DEFAULT` is taken and the note says so.
-
-    A candidate that fails (the driver or the HBA refuses the block size) is left out and does not
-    stop the others: every step is a closing step (`always`) and a write only depends on the rewind before it,
-    the drive works its queue in order anyway. Each candidate writes the same amount of data,
-    `native_rate` times `seconds` (or `size` bytes). Few sizes are measured for a long time, and the speed is that
-    of the middle of the run (see `rate()`): spin up and spin down of the tape distort a short run.
+    Measures the write rate per block size from the begin of the tape (destructive on purpose) and picks one: the
+    smallest with 90 % of the ideal rate. See docs/backend/BlockSizeBenchmark.md.
     """
 
     DEFAULT: int = 128 * 1024

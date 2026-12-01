@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
 """
-The backend: a REST server on port 5533. So far there are a greeting at `/` and the paths below `/host`.
+tbkd, the backend: a REST server on port 5533 (Swagger at /apidocs/), no login, no HTTPS. It reserves the drives
+while it runs. See docs/tbkd.md.
 
     python3 tbkd.py [--toc-dir DIR]
-    curl http://127.0.0.1:5533/host/version
-    curl http://127.0.0.1:5533/host/log
-
-The paths are described by Swagger at `/apidocs/`. It listens on all addresses, there is no login and no HTTPS
-(see DESIGN.md, "Bring your own security"). Every request is one entry of the domain `REST`: DEBUG if it only reads,
-INFO if it changes something, ERROR if it ends with a 5xx.
-
-The drives are reserved while it runs: a stop gives them back (`Host.shutdown()`). After a crash,
-`systemctl restart tbkd` followed by `systemctl stop tbkd` does it.
-
-The only argument, `--toc-dir`, is the directory of the TOC library (default `/var/lib/tbkd/tocs`).
 """
 import argparse
 import logging

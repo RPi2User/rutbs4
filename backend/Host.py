@@ -21,46 +21,9 @@ from backend.Version import Version
 class Host:
 
     """
-    #### === HOST =============================================================
-
-    The logic behind the REST API. Every request ends up here, every public method answers with a `Response`
-    that the REST server hands out as it is. The last one is kept in `response`, except those of `heartbeat()` (polled all the
-    time), `status()` (it holds the last one, it would grow with every call), `jobs()`, `errors()` and `log()` (big).
-
-    **The heartbeat** (`start()`, every `HEARTBEAT` seconds) is what looks at the host: it removes what the last one asked
-    from the registry (`Job.PollCaller()`), looks for drives (a new one is reserved at once, see `TD_Pool`), asks every idle
-    drive what changed (`TapeDrive.poll()`), and takes the load, the mounts and the jobs. `status()`, `drives()` and
-    `mounts()` answer with what the last beat saw, with its `timestamp`; they ask nobody.
-
-    **The drives are ours as long as tbkd runs**: `shutdown()`, the end of the server, gives them back. It ends the heartbeat,
-    waits for a rewind, eject or load that runs (they cannot be killed), stops everything else and releases every drive. After
-    a crash a drive stays reserved until the next `shutdown()` of this host.
-
-    The host is online whatever its drives do: a search that fails or a drive that cannot describe itself is part of the answer
-    (and of the log), never an exception.
-
-    `Host(machine_id=..., pool=..., tocDir=...)`: the file with the fingerprint of the host, what finds the drives (the tests
-    hand in fakes) and the directory of the TOC library. The fingerprint is the caller of the batch jobs of the host (`Job.host`).
-
-    | `Host.`                 | Description                                                                             |
-    |-------------------------|-----------------------------------------------------------------------------------------|
-    | `response`              | the last answer, status 0 before the first                                              |
-    | `start()`, `stop()`     | makes the TOC library; the heartbeat in its own thread: at once, then every `interval` s |
-    | `beat()`                | one heartbeat, returns what it saw                                                      |
-    | `shutdown()`            | the end: no heartbeat, nothing runs any more, every drive is released                   |
-    | `greeter()`             | 200, `Host.GREETING` as text                                                            |
-    | `heartbeat()`           | 200, empty (is the host there?)                                                         |
-    | `status()`              | 200, `_asdict()` as JSON: the host, its load, drives, mounts, jobs                      |
-    | `drives()`              | 200, `timestamp`, `tape_drives` and the `messages` of the search; 204: none, no error   |
-    | `mounts()`              | 200, `timestamp` and `mounts` (`Mount`, bytes), without tmpfs, devtmpfs and efivarfs    |
-    | `jobs()`                | 200, the registry by caller (`Job.Lists()`), as it is now                               |
-    | `errors()`              | 200, the error archive (`Job.Errors()`)                                                 |
-    | `deleteError(errorId)`  | 200, or 404 if there is no such error                                                   |
-    | `deleteErrors()`        | 200, says how many were deleted                                                         |
-    | `version()`             | 200, `Version._asdict()` as JSON                                                        |
-    | `setThreadlimit(count)` | 200, sets `Job.limit`; 400 if `count` is not between 1 and the threads of the host      |
-    | `debug()`               | 418, nothing to debug; with `Host.DEBUG` 400, the place to try something out            |
-    | `log(after)`            | 200, `Log.entries()` with a number above `after` as JSON; 400 if `after` is no number   |
+    The logic behind the REST API: every public method answers with a `Response`. The heartbeat looks at host and
+    drives every `HEARTBEAT` seconds, the requests answer from what it saw; `shutdown()` releases the drives.
+    See docs/backend/Host.md.
     """
 
     DEBUG: bool = False
