@@ -165,6 +165,66 @@ def get_host_drive(drive: str) -> Response:
     return host.drive(drive)
 
 
+@app.post("/host/drives/<drive>/rewind")
+def post_host_drive_rewind(drive: str) -> Response:
+    """
+    Rewind the tape; queued, not waited for: the state of the drive shows how it went
+    ---
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      202:
+        description: queued
+      404:
+        description: no such drive
+      409:
+        description: the drive has orders
+    """
+    return host.step(drive, "rewind")
+
+
+@app.post("/host/drives/<drive>/eject")
+def post_host_drive_eject(drive: str) -> Response:
+    """
+    Eject the tape; queued, not waited for: the state of the drive shows how it went
+    ---
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      202:
+        description: queued
+      404:
+        description: no such drive
+      409:
+        description: the drive has orders
+    """
+    return host.step(drive, "eject")
+
+
+@app.post("/host/drives/<drive>/load")
+def post_host_drive_load(drive: str) -> Response:
+    """
+    Load a cartridge that sits in the drive unloaded; queued, not waited for: the state of the drive shows how it went
+    ---
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      202:
+        description: queued
+      404:
+        description: no such drive
+      409:
+        description: the drive has orders
+    """
+    return host.step(drive, "load")
+
+
 @app.get("/host/mounts")
 def get_host_mounts() -> Response:
     """

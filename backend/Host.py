@@ -137,6 +137,17 @@ class Host:
         with Job.lock:
             return self._json({"timestamp": self._now(), "tape_drive": self._describe(drive)})
 
+    def step(self, name: str, step: str) -> Response:
+        "`rewind`, `eject` or `load`, queued and not waited for: the state of the drive shows how it went."
+        drive: TapeDrive | None = self._drive(name)
+        if drive is None:
+            return self._noDrive(name)
+        with Job.lock:          # nothing is queued for the drive between the look and the step
+            if Job.Occupied(drive.id):
+                return self._answer(self._text(409, "The drive has orders, " + step + " refused"))
+            {"rewind": drive.Rewind, "eject": drive.Eject, "load": drive.Load}[step]()
+        return self._answer(self._text(202, step.capitalize() + " queued"))
+
     def jobs(self) -> Response:
         return self._json(Job.Lists())
 

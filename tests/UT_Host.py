@@ -410,5 +410,22 @@ class UT_Host(unittest.TestCase):
             self.assertEqual((response.status_code, response.get_data(as_text=True)), (404, "No such drive: " + name))
         print(".S_ONE_DRIVE")
 
+    def test_AT_steps(self) -> None:
+        "rewind, eject and load are queued and not waited for; refused while the drive has orders"
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        for step in ("rewind", "eject", "load"):
+            response = host.step("nst0", step)
+            self.assertEqual((response.status_code, response.get_data(as_text=True)), (202, step.capitalize() + " queued"))
+            self.assertIs(host.response, response)
+            self.assertEqual([(e.action, e.tape) for e in Job.queue], [(step.upper(), "naa.5005")])
+            refused = host.step("naa.5005", "eject")
+            self.assertEqual((refused.status_code, refused.get_data(as_text=True)), (409, "The drive has orders, eject refused"))
+            self.assertEqual(len(Job.queue), 1)
+            Job.Flush()
+        self.assertEqual(host.step("nst1", "rewind").status_code, 404)
+        print(".T_STEPS")
+
 if __name__ == '__main__':
     unittest.main()

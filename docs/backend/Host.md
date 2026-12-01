@@ -30,6 +30,9 @@ end.
   the first; the device names each.
 - **One drive is described as it is now**, not from the snapshot: the state of its steps changes between two beats,
   and describing a drive asks it nothing.
+- **Rewind, eject and load are answered at once** (202): they are queued, and the state of the drive shows how they
+  went. While the drive has orders they are refused (409); queued, they would run after the job, long after the
+  operator asked.
 - **The last answer is kept** in `response` and shown in the status, except for heartbeat, status, a single drive,
   jobs, errors and log (polled or big).
 - Nothing is redacted: file names and paths are in the answers (bring your own security).
@@ -47,6 +50,7 @@ end.
 | `status()` | `GET /host/status` | `timestamp`, `hostname`, `host_uuid`, `ip_addr`, `uptime`, `cpu_by_core`, `thread_count`, `thread_limit`, `mem`, `load`, `tape_drives`, `mounts`, `jobs`, `errors`, `last_response` |
 | `drives()` | `GET /host/drives` | `timestamp`, `tape_drives`, `messages`; 204 without drives and without errors |
 | `drive(name)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown drive |
+| `step(name, step)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 while the drive has orders |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
