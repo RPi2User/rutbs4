@@ -150,7 +150,7 @@ def get_host_drives() -> Response:
 @app.get("/host/drives/<drive>")
 def get_host_drive(drive: str) -> Response:
     """
-    One tape drive as it is now, from its steps and the last heartbeat; the drive is not asked
+    One tape drive as it is now, from its steps and the last heartbeat
     ---
     tags:
       - Drives

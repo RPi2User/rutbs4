@@ -30,8 +30,8 @@ end.
   `/host/drives/nst0`). The id is the wwid; a drive without one has its device path as its id, which cannot be part of
   a URL, so the name of the device is taken as well. A wwid that two drives share (see [TD_Pool](TD_Pool.md)) names
   the first; the device names each.
-- **One drive is described as it is now**, not from the snapshot: the state of its steps changes between two beats,
-  and describing a drive asks it nothing.
+- **One drive is described as it is now**, not from the snapshot: the state of its steps changes between two beats.
+  Describing a drive asks it nothing, except which tape a load that just finished brought.
 - **Rewind, eject and load are answered at once** (202): they are queued, and the state of the drive shows how they
   went. While the drive has orders they are refused (409); queued, they would run after the job, long after the
   operator asked.

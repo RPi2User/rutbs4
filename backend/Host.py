@@ -130,7 +130,7 @@ class Host:
         return self._answer(self._json({key: seen[key] for key in ("timestamp", "mounts")}))
 
     def drive(self, name: str) -> Response:
-        "One drive as it is now, from its steps and the last heartbeat: the drive is not asked."
+        "One drive as it is now, from its steps and the last heartbeat; it is asked only which tape a finished load brought."
         drive: TapeDrive | None = self._drive(name)
         if drive is None:
             return self._noDrive(name)
