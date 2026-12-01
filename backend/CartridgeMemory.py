@@ -42,6 +42,7 @@ class CartridgeMemory:
     | `format()`          | Queues the writing of name, version and a NEW fingerprint, then the reading back, see `entry` |
     | `cmd`, `entry`      | The last `Command` and its `Job` Entry id, `None` / `""` if none     |
     | `appName`, `version`, `fingerprint`, `error` | `""` if unknown                            |
+    | `known`             | True: the chip answered, the fields are what it holds (an empty chip too) |
     """
 
     ID_NAME: int = 0x0801
@@ -59,6 +60,7 @@ class CartridgeMemory:
         self._version: str = ""
         self._fingerprint: str = ""
         self._error: str = ""
+        self._known: bool = False
         self._pending: str = ""                 # the step that runs: "READ", "WRITE" or "" if none
 
 # --- PUBLIC FUNCTIONS ----------------------------------------------------------------------------
@@ -82,6 +84,11 @@ class CartridgeMemory:
     def error(self) -> str:
         self._refresh()
         return self._error
+
+    @property
+    def known(self) -> bool:
+        self._refresh()
+        return self._known
 
     def _add(self, call: CallCommand, pending: str, runlist: str = "") -> str:
         self._refresh()
@@ -154,11 +161,13 @@ class CartridgeMemory:
             self._error = step + " ATTRIBUTE failed: " + " ".join(self.cmd.status_msg + self.cmd.stderr)
             if step == "READ":
                 self._appName = self._version = self._fingerprint = ""
+                self._known = False
         else:
             self._takeOver()
 
     def _takeOver(self) -> None:
         self._appName = self._version = self._fingerprint = ""
+        self._known = False
         try:
             attributes: Dict[int, str] = self.parse(self.cmd.result)      # type: ignore
         except ValueError as ex:
@@ -166,6 +175,7 @@ class CartridgeMemory:
             return
 
         self._error = ""
+        self._known = True
         self._appName = attributes.get(self.ID_NAME, "")
         self._fingerprint = attributes.get(self.ID_LABEL, "")
         word: str = attributes.get(self.ID_VERSION, "")

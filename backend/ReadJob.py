@@ -29,7 +29,7 @@ class ReadJob:
 
     | `ReadJob.`         | Description                                                          |
     |--------------------|----------------------------------------------------------------------|
-    | `open()`           | Reads the first TOC from the tape, returns its header (no passphrase) |
+    | `open()`           | Reads the first TOC from the tape, returns its header (no passphrase); `RuntimeError` if there is none that counts |
     | `queue(passphrase)`| Opens the first TOC, queues the restore, returns the ids (a plain tape needs no passphrase) |
     | `wait(timeout)`    | Blocks until everything is finished, False on timeout                |
     | `state`            | `NEW`, `OPEN`, `RUNNING`, `COMPLETED` or `FAILED`                    |
@@ -106,8 +106,22 @@ class ReadJob:
         if not self._first:
             why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a tbkd TOC"
             raise RuntimeError("Cannot read the first TOC: " + why)
+        header: dict = TableOfContent.readHeader(self._first)
+        self._compare(header.get("fingerprint", ""))
         self._opened = True
-        return TableOfContent.readHeader(self._first)
+        return header
+
+    def _compare(self, fingerprint: str) -> None:
+        """
+        The TOC and the chip must hold the same fingerprint, else the TOC was not made properly. A chip that cannot be read
+        cannot be compared (no chip, or a controller that does not reach it): then the TOC is all there is.
+        """
+        if not fingerprint:
+            raise RuntimeError("The first TOC has no fingerprint")
+        memory = self.drive.tape.cartridgeMemory        # read before the TOC: it was queued first
+        if memory.known and memory.fingerprint != fingerprint:
+            raise RuntimeError("The first TOC was not made properly: its fingerprint is " + fingerprint + ", that of the cartridge memory " +
+                               (memory.fingerprint or "empty"))
 
     # === STEP 2: THE FILES ===================================================
 

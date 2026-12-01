@@ -8,6 +8,7 @@ from backend.CartridgeMemory import CartridgeMemory
 from backend.Fingerprint import Fingerprint
 from backend.Job import Job, JobBusy
 from backend.ReadJob import ReadJob
+from backend.TD_Ioctl import TD_Error
 from backend.TableOfContent import TableOfContent
 from backend.WriteJob import WriteJob
 import tests.UT_ReadJob as readjob     # the module, not its tests: unittest would run those again
@@ -20,10 +21,11 @@ class UT_Fingerprint(unittest.TestCase):
     """
     The identity of a tape is the one of its leading TOC, a write never makes one, only `format()` does.
     Tests A:
-        - A: the TOC counts, not the chip
+        - A: the chip and the TOC must hold the same fingerprint; a chip that cannot be read is not compared
         - B: format() writes a BLANK TOC, of() reads it back; a second format() changes it (here: a chip that takes nothing)
         - C: no cleanly read TOC (blank tape, foreign data, a chip alone): refused, with the reason
         - D: a chip that takes it holds the same fingerprint as the TOC
+        - G: a readable chip that does not take the new one: the format fails and the tape is not touched
         - E: nothing is written to an unformatted tape; a formatted one cannot be restored
         - F: format, write: the TOCs of the write carry the formatted fingerprint
     Depdencies:
@@ -54,14 +56,26 @@ class UT_Fingerprint(unittest.TestCase):
         with open(os.path.join(td.directory, "0"), "w") as f:
             f.write(text)
 
-    def test_A_theTocCounts(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            td: readjob.FakeTape = self._tape(tmp, self._chipWith("chip-fingerprint"))
-            td.tape.cartridgeMemory.read()
-            self._put(td, blankToc(td, "toc-fingerprint"))
-            self.assertEqual(Fingerprint.of(td), "toc-fingerprint")
-            self.assertEqual(td.reads, ["0"])
-        print("A_THE_TOC_COUNTS")
+    def test_A_chipAndTocMustMatch(self) -> None:
+        for chip, why in ((self._chipWith("toc-fingerprint"), ""), (tape.FakeChip(fail="refused"), ""),
+                          (self._chipWith("chip-fingerprint"), "not made properly.*chip-fingerprint"),
+                          (tape.FakeChip(tape.UT_Tape._answer(b"")), "not made properly.*empty")):
+            with tempfile.TemporaryDirectory() as tmp:
+                td: readjob.FakeTape = self._tape(tmp, chip)
+                td.tape.cartridgeMemory.read()
+                self._put(td, blankToc(td, "toc-fingerprint"))
+                if not why:
+                    self.assertEqual(Fingerprint.of(td), "toc-fingerprint")
+                else:
+                    with self.assertRaisesRegex(ValueError, why):
+                        Fingerprint.of(td)
+                    td.position = 0
+                    job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))     # no source either
+                    with self.assertRaisesRegex(RuntimeError, why):
+                        job.open()
+                    self.assertEqual(job.state, "NEW")
+            Job.Flush()
+        print("A_CHIP_AND_TOC_MATCH")
 
     def test_B_formatWritesABlankToc(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -91,7 +105,7 @@ class UT_Fingerprint(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a tbkd TOC"):
                 Fingerprint.of(td)
             self._put(td, '{"header": {"format": "tbkd"}}')
-            with self.assertRaisesRegex(ValueError, "no fingerprint"):
+            with self.assertRaisesRegex(ValueError, "has no fingerprint"):
                 Fingerprint.of(td)
             with mock.patch.object(Job, "NewList", side_effect=JobBusy("busy")), self.assertRaises(JobBusy):
                 Fingerprint.of(td)                          # says nothing about the tape
@@ -106,6 +120,24 @@ class UT_Fingerprint(unittest.TestCase):
             self.assertEqual(os.listdir(td.directory), ["0"])
             self.assertEqual(Fingerprint.of(td), fingerprint)
         print("D_CHIP_GETS_THE_SAME")
+
+    def test_G_chipMustTakeIt(self) -> None:
+        "a chip that answers but refuses the write, or ignores it: the tape stays as it was"
+        old = self._chipWith("old-fingerprint")
+
+        def refuse(device: str, values: list) -> None:
+            raise TD_Error(1, "writeattr refused")
+
+        for write in (refuse, lambda device, values: None):
+            with tempfile.TemporaryDirectory() as tmp:
+                td: readjob.FakeTape = self._tape(tmp, old)
+                td.tape.cartridgeMemory.read()
+                with mock.patch.object(old, "writeAttributes", side_effect=write), \
+                     self.assertRaisesRegex(RuntimeError, "did not take the new fingerprint, nothing was written"):
+                    Fingerprint.format(td)
+                self.assertEqual(os.listdir(td.directory), [])
+            Job.Flush()
+        print("G_CHIP_MUST_TAKE_IT")
 
     def test_E_refusals(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

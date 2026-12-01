@@ -399,8 +399,8 @@ BlockSizeBenchmark.pick(results, ideal)  # the rule alone
 ### Fingerprint.py
 
 The identity of a tape, see DESIGN.md: `Fingerprint.of(drive)` reads the leading TOC and returns its fingerprint, `ValueError`
-with the reason if there is none to read. `Fingerprint.format(drive)` makes a new one for good: a `BLANK` TOC at the begin of the
-tape (destroys the data), and a copy in the chip. `format_tape.py [--yes]` does it from the command line and asks first.
+with the reason if there is none to read or the chip holds another one. `Fingerprint.format(drive)` makes a new one for good:
+into the chip and into a `BLANK` TOC at the begin of the tape (destroys the data). `format_tape.py [--yes]` does it from the command line and asks first.
 `WriteJob.queue()` and `ReadJob.open()` read the TOC before anything else; `ReadJob` refuses a `BLANK` tape ("blank, it holds no
 files"). `UT_Fingerprint.py` tests it on a fake tape.
 

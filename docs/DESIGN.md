@@ -95,8 +95,8 @@ The Design aims to keep leading and trailing TOC identical. They differ by one c
 ## Fingerprint and cartridge memory
 
 - Every tape gets a fingerprint (random UUID) when it is formatted (see [TapeFormat.md](TapeFormat.md)). It is stored in clear
-  text in the TOC header, so operator and changer can check that the right tape is loaded. The leading TOC is what counts, the
-  chip holds a copy (decided 2026-12-01).
+  text in the TOC header, so operator and changer can check that the right tape is loaded. The chip is the memory of that
+  fingerprint: **TOC and chip must hold the same one**, else the TOC was not made properly (decided 2026-12-01).
 - `Tape.cartridgeMemory` is an optional object for the chip in the cartridge. Reading it
   is attempted; if that fails the tape works without it.
   - Fields: `fingerprint`, `version` (16 bit, the backend that registered it), write-error flag.
@@ -126,13 +126,14 @@ the job; for every file it shows which step failed and why. Its size does not ma
 - The first TOC is made before the first file is written (no checksum values), the
   trailing one after everything ran (with them).
 - **A tape is only used, as source or as target, if its leading TOC was read cleanly** (decided 2026-12-01): the fingerprint
-  is the one in that TOC (`Fingerprint.of()`, `WriteJob` and `ReadJob` read it themselves). Nothing else counts, also not the chip.
+  is the one in that TOC (`Fingerprint.of()`, `WriteJob` and `ReadJob` read it themselves). A chip that can be read and holds
+  another one, or none, refuses the tape; a chip that cannot be read is not compared, the tape works without it.
 - **Without it the tape needs the operator** (decided 2026-12-01): change the tape or format it. The backend never formats on
   its own, whether the tape is new, blank, of somebody else or just not readable. What a new tape looks like:
   [NewTape.md](NewTape.md).
 - **A format** (`Fingerprint.format()`, `format_tape.py`) writes a TOC with state `BLANK` and no files at the begin of the tape,
-  which destroys what was on it, and copies the new fingerprint into the chip if that takes it. **A write never makes a
-  fingerprint** (decided 2026-11-29), only a new format changes it.
+  which destroys what was on it, with the new fingerprint the chip took before; a readable chip that does not take it fails the
+  format, the tape is not touched. **A write never makes a fingerprint** (decided 2026-11-29), only a new format changes it.
 - **Unencrypted request** (`unencrypted=true`, only without a passphrase): the TOC removes all
   encryption (`removeEncryption()`), so `body_cipher` is `NONE`, the body is plain JSON, the files
   have mode `NONE` and no key. The tape then holds the original files and a readable TOC (file names,

@@ -57,10 +57,12 @@ Nothing is written. **tbkd does not format on its own**, the operator decides:
 1. Check which tape is in the drive. The same refusal comes for a tape of somebody else and for a tape whose leading TOC cannot
    be read (drive or media error, a rewind that fails). Such a tape may hold data; the reason says what happened.
 2. Change the tape, or format it: `python3 format_tape.py`. That writes a TOC with state `BLANK` to the begin of the tape, which
-   destroys what was on it, and copies the fingerprint into the chip if that takes it.
+   destroys what was on it, and puts the same fingerprint into the chip. A tape whose chip holds another one than its TOC is
+   refused as well.
 
 The chip is unusable behind a controller whose Linux driver allows 12 byte commands only (seen with `aic79xx`): READ and WRITE
-ATTRIBUTE need 16, the kernel refuses them (host status `0x05`). Nothing depends on it.
+ATTRIBUTE need 16, the kernel refuses them (host status `0x05`). There the TOC cannot be compared with the chip.
+A tape formatted there keeps what its chip had: a drive that reads the chip refuses it.
 
 ## Making a tape blank again
 

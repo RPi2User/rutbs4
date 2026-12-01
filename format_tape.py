@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Format a tape: it gets a NEW fingerprint, for good, in a TOC with state BLANK at the begin of the tape, which DESTROYS
-what is on the tape. The cartridge memory gets the fingerprint too, if it takes it. Only a formatted tape can be written.
+what is on the tape. The cartridge memory gets the same one, a tape is only used if both match. Only a formatted tape can be written.
 Asks before it does that, unless --yes is given. The tape is rewound and NOT ejected.
 
 Example (real LTO drive, the first drive found):
