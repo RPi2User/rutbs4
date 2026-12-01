@@ -19,18 +19,7 @@ from tests.fixtures import FakeTapeDrive
 
 class UT_Folder(unittest.TestCase):
 
-    """_summary_
-    Tests A:
-        - AA-AC: File collection, own Key/IV and Command per File, odd file names
-        - AD:    Sub directories are scanned, tape order = sorted relative paths, ids start at 1
-        - AE:    No encrypted copy is made, the original stays
-        - AF-AG: All or nothing: what cannot be read or is no regular file refuses the Folder, nothing is left out
-        - B:     Single File end-to-end via Job against a FakeTapeDrive
-        - C:     Job-chain structure for checksum -> write (encrypt in the pipe), and NONE/NONE
-        - D:     A failing File aborts the rest of the write
-    Depdencies:
-    - openssl (to build the expected ciphertext for the roundtrip check)
-    """
+    """Scenarios and reasons: docs/tests/UT_Folder.md."""
 
     def setUp(self) -> None:
         Job.Stop()

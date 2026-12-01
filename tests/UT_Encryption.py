@@ -14,16 +14,7 @@ from tests.fixtures import FakeTapeDrive
 
 class UT_Encryption(unittest.TestCase):
 
-    """_summary_
-    Tests A:
-        - AA-AC: key generation
-        - BA-BD: round trip per mode over a fake tape: Validate, Write (encrypt in the pipe), Read (decrypt in the pipe), Validate
-        - CA:    round trip for every mode
-        - DA-DB: wrong key shows as a mismatch (CTR) or as an error (CBC)
-    The original is never touched and no encrypted file is made: the fake tape is `<path>.tape`, Read() writes `<path>.restored`.
-    Depdencies:
-    - openssl; the fixture is made at run time
-    """
+    """Scenarios and reasons: docs/tests/UT_Encryption.md."""
 
     def setUp(self) -> None:
         Job.Stop()

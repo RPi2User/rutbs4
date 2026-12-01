@@ -13,18 +13,7 @@ from backend.TD_Pool import TD_Pool
 
 class UT_TD_Pool(unittest.TestCase):
 
-    """_summary_
-    Builds a fake sysfs (`scsi_tape`, `scsi_generic`) like the one of a host with a dual-cabled LTO drive.
-    Tests A:
-        - A: two sg devices with the same wwid are ONE drive with two paths, natural sg order
-        - B: nothing is hidden: no wwid, same wwid but different model are listed on their own; only a tape
-             without nst device is left out; disks are ignored
-        - C: gatherDrives() builds the TapeDrive objects, the drive id is the same on every path
-        - D: TapeDrive reads its own wwid from sysfs
-        - E: without sg devices (no sg driver) and without sysfs the nst devices are still listed
-    Depdencies:
-    - none (no SCSI command is sent)
-    """
+    """Scenarios and reasons: docs/tests/UT_TD_Pool.md."""
 
     def _device(self, root: str, sg: str, type: str = "1", nst: str = "", wwid: str = "",
                 vendor: str = "IBM     ", model: str = "ULT3580-HH8     ") -> None:

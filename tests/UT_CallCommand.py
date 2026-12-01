@@ -13,15 +13,7 @@ class Refused(OSError):
 
 class UT_CallCommand(unittest.TestCase):
 
-    """_summary_
-    Tests A: a function is a Command for Job
-        - A: the result, the exit code, the text of the call
-        - B: an exception is stderr and exit code 1, or the exitCode of the exception
-        - C: Job.Add() runs it in the queue and in the order of the drive
-        - D: an urgent call that does not return is given up (KILLED), the thread ends later
-        - E: one object, one run, reset() makes it startable again
-        - F: JSON
-    """
+    """Scenarios and reasons: docs/tests/UT_CallCommand.md."""
 
     def setUp(self) -> None:
         Job.Stop()

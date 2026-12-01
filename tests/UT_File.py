@@ -17,17 +17,7 @@ from tests.fixtures import FakeTapeDrive
 
 class UT_File(unittest.TestCase):
 
-    """_summary_
-    Tests A: sanity, touch, remove, size (fixtures made at run time)
-    Tests B: the phases (Validate, Write, Read) against a fake tape, the encryption is part of Write and Read
-        - BA: the state is derived from the Job entries
-        - BB: phases with nothing to do pass the chain on
-        - BC: a File goes onto the tape and comes back
-        - BD: a damaged tape is noticed by the last Validate()
-        - BE: refused phases
-        - BG: Write() leaves the original and makes no encrypted copy, the tape holds the ciphertext
-        - BH: Read(checksum=True) makes the checksum in the pipe, Validate() only compares: no second read of the file
-    """
+    """Scenarios and reasons: docs/tests/UT_File.md."""
 
     def setUp(self) -> None:
         Job.Stop()

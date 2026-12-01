@@ -17,22 +17,7 @@ MiB: int = 1024 * 1024
 
 class UT_BlockSizeBenchmark(unittest.TestCase):
 
-    """_summary_
-    The block size benchmark: the rule that picks a block size, and the run list on a fake drive
-    (a regular file, rewind is a shell command that leaves a trace).
-    Tests A:
-        - A: the candidates, 128K first; labels
-        - B: the rule: at least 90 % of the ideal rate is good enough, the smallest of those is taken
-        - C: below 90 % of the ideal rate: a warning with the usable percentage, the best one is the yardstick; nothing measured: 128K
-        - D: an unknown ideal rate: the best measured speed is the yardstick
-        - E: the whole run list on a fake drive: rewind, test data, ..., rewind; every candidate measured
-        - F: every write fails: the other steps still run, the final rewind too, 128K and the note
-        - G: requests that are refused up front
-        - H: the speed is that of the middle of the run, spin up and spin down do not count
-        - I: 64K is measured, but only picked if nothing bigger works
-    Depdencies:
-    - openssl, dd
-    """
+    """Scenarios and reasons: docs/tests/UT_BlockSizeBenchmark.md."""
 
     IDEAL: int = 80 * 10**6       # LTO-3
 

@@ -23,10 +23,7 @@ from tests.fixtures import FakeTapeDrive
 
 class UT_AsDict(unittest.TestCase):
 
-    """_summary_
-    The rule: every object has `_asdict()` and `__str__()`, `__str__()` is the JSON of `_asdict()`, the keys are snake_case
-    and nothing is wrapped in an envelope. Static classes (`Version`, `Job`) have a static `_asdict()`.
-    """
+    """Scenarios and reasons: docs/tests/UT_AsDict.md."""
 
     SNAKE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 

@@ -24,22 +24,7 @@ from tests.fixtures import FakeTapeDrive
 
 class UT_TapeDrive(unittest.TestCase):
 
-    """_summary_
-    A tape drive does four things (and seeks), each one a step in the Job queue.
-    Tests A:
-        - A: the commands of the steps (real drive: the st driver via TD_Ioctl, dd on the nst device)
-        - B: state and tape position are derived from the Job entries
-        - C: an override is a template, every step gets its own Command
-        - D: the last finished step failed -> ERROR, the next good one clears it
-        - F: block sizes: what may be one, and the minimum for a read
-        - G: the answers of a rewind: no tape, busy, anything else; the next good rewind says ONLINE
-        - H: the rewind helper: exit codes, a file is not a tape
-        - I: what is in the drive (MTIOCGET); a drive that does not tell is UNKNOWN and works
-        - J: a drive that hangs or is busy
-        - K: what goes into the ioctls
-    Depdencies:
-    - none (no drive is asked: FakeTapeDrive, fake ioctls)
-    """
+    """Scenarios and reasons: docs/tests/UT_TapeDrive.md."""
 
     def setUp(self) -> None:
         Job.Stop()

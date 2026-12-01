@@ -58,22 +58,9 @@ class FakeTape(FakeTapeDrive):
 
 class UT_ReadJob(unittest.TestCase):
 
-    """_summary_
-    The reading side: restoring a File from its TOC entry, the comparison of the two TOCs and, on the real
-    drive, the whole way tape -> files.
-    Tests A:
-        - A: a Key read back from a TOC is the same key
-        - B: a File restored from its TOC entry decrypts and validates; a wrong checksum is a MISMATCH
-        - C: the comparison of the first and the last TOC
-        - D: a TOC cannot make a file leave the target directory
-        - DA..DF: the whole way on a fake tape (one file per tape file, strictly in order): a good tape; a missing,
-          damaged, disagreeing or FAILED last TOC; a FAILED first TOC; a wrong passphrase; an empty plain file;
-          nothing is read behind the last TOC
-        - E: (real drive) write a folder, read it back: files identical, TOCs compared, tape rewound, NOT ejected
-        - F: (real drive) a wrong passphrase queues nothing
-    Depdencies:
-    - openssl
-    - E and F write to the FIRST tape drive from its begin: only with TBKD_TEST_TAPE=1 (TBKD_TEST_MOUNT=<mount point>)
+    """
+    The restore side. E and F use the real drive and OVERWRITE the tape in the first drive from its begin,
+    only with TBKD_TEST_TAPE=1. Scenarios and reasons: docs/tests/UT_ReadJob.md.
     """
 
     MOUNT: str = os.environ.get("TBKD_TEST_MOUNT", "/dev/shm")      # where the test files go

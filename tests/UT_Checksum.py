@@ -8,15 +8,7 @@ from tests import fixtures
 
 class UT_Checksum(unittest.TestCase):
 
-    """_summary_
-    File.Validate() creates the checksum if the File has none yet, else it compares to it.
-    Tests A:
-        - A-C: create MD5 / SHA256 / SHA512
-        - D-F: compare to the stored value, match
-        - G-I: compare to a spoiled value, mismatch
-    Depdencies:
-    - openssl; the fixture is made at run time
-    """
+    """Scenarios and reasons: docs/tests/UT_Checksum.md."""
 
     SIZE: int = 16 * 1024 * 1024
 

@@ -18,24 +18,7 @@ from backend.WriteJob import WriteJob
 
 class UT_WriteJob(unittest.TestCase):
 
-    """_summary_
-    The whole run list on a fake drive (a regular file, rewind and eject are shell commands that leave a trace).
-    Tests A:
-        - A: rewind, TOC, files, TOC, rewind in this order; the last TOC is COMPLETE and holds the results
-        - B: eject only on request
-        - C: a file fails after the first TOC: no further file, the last TOC says FAILED, rewind still runs, no eject
-        - D: requests that are refused up front
-        - E: the first TOC waits for no checksum and has none, the last one has them; the largest file first
-        - F: a file that cannot be read: the first file is on the tape, no further one, the last TOC says FAILED
-        - G: no passphrase needs unencrypted=True, and unencrypted excludes a passphrase
-        - H: unencrypted: plain files on the tape, plain TOC without keys
-        - I: no encrypted copy and no other file is made anywhere, however many files there are
-        - J: the fingerprint is the one of the leading TOC on the tape; without a readable one nothing is written
-        - M: every file below the source is in the TOC, checked by a walk of its own
-    The fake tape is truncated by every write, so only the last tape file (the last TOC) is left on it.
-    Depdencies:
-    - openssl
-    """
+    """Scenarios and reasons: docs/tests/UT_WriteJob.md."""
 
     PASSPHRASE: str = "passphrase"
 

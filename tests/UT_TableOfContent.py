@@ -17,18 +17,7 @@ from backend.Version import Version
 
 class UT_TableOfContent(unittest.TestCase):
 
-    """_summary_
-    Tests A:
-        - AA-AB: Header carries version, fingerprint, state and no key material
-        - B:     seal() -> open() round trip, key and IV of every file come back
-        - C:     wrong passphrase, empty passphrase, foreign document
-        - D:     header is readable without passphrase, state can change for the trailing TOC
-        - E:     TOC directory
-        - F:     removeEncryption(): a plain TOC without keys, no passphrase to seal or to open
-        - G:     passphrase and plain body (keys) reach openssl by environment and stdin, never the Job registry
-    Depdencies:
-    - openssl
-    """
+    """Scenarios and reasons: docs/tests/UT_TableOfContent.md."""
 
     PASSPHRASE: str = "correct horse battery staple"
 

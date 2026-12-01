@@ -6,14 +6,7 @@ from backend.TapeType import E_TapeType, TapeType
 
 class UT_TapeType(unittest.TestCase):
 
-    """_summary_
-    Tests A:
-        - AA: prepared data of a type
-        - AB: detect() finds every type by its density code, an unknown code is UNKNOWN
-        - AC: custom
-        - AD: every LTO type has capacity and rate, the data is never shared
-        - AE: JSON
-    """
+    """Scenarios and reasons: docs/tests/UT_TapeType.md."""
 
     def test_AA_of(self) -> None:
         t: TapeType = TapeType.of(E_TapeType.LTO_3)

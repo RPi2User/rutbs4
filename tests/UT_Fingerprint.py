@@ -18,21 +18,7 @@ from tests.fixtures import blankToc
 
 class UT_Fingerprint(unittest.TestCase):
 
-    """
-    The leading TOC decides whether a tape can be used; the fingerprint of the chip, if it carries one, is the one to keep.
-    Tests A:
-        - A: whatever the chip says, a tape with a leading TOC is used: of() is the chip, without one the TOC
-        - B: without a chip format() writes a BLANK TOC with a random fingerprint; a second format() makes another one
-        - C: no cleanly read TOC (blank tape, foreign data, a chip alone): refused, with the reason
-        - D: an empty chip gets the new fingerprint, the next format keeps it
-        - E: nothing is written to an unformatted tape; a formatted one cannot be restored
-        - F: format, write: the TOCs of the write carry the formatted fingerprint
-        - G: an empty chip that does not take it stops nothing
-        - H: a chip that holds something is never written
-        - I: formatted and written without the chip, then with it: the restore says so, the write takes that of the chip
-    Depdencies:
-    - openssl
-    """
+    """Scenarios and reasons: docs/tests/UT_Fingerprint.md."""
 
     PASSPHRASE: str = "passphrase"
 

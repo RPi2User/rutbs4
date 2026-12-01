@@ -40,16 +40,9 @@ class FakeChip:
 
 class UT_Tape(unittest.TestCase):
 
-    """_summary_
-    Tests A to E: the Tape itself.
-    Tests E to J: its CartridgeMemory (the chip), with a fake in place of TD_Ioctl:
-        - E: parsing the hex dump of an answer: ASCII and text attributes, padding, binary ones ignored
-        - F: a chip without our attributes, a cut-off answer
-        - G: reading through the tool; a failing tool leaves the fields empty and sets the error
-        - H: format() writes name, version and a NEW fingerprint, the fields follow when the write succeeded
-        - I: a failed write keeps the old values
-        - J: (real drive) the chip of the loaded tape was read when the drive started, only with TBKD_TEST_TAPE=1; never writes
-        - EB: nothing is read when a tape is made
+    """
+    Tape and CartridgeMemory. JA reads the chip of the real drive (never writes), only with TBKD_TEST_TAPE=1.
+    Scenarios and reasons: docs/tests/UT_Tape.md.
     """
 
     def test_AA_sanity(self)-> None:
