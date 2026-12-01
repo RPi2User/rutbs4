@@ -27,6 +27,9 @@ end.
 - **The last answer is kept** in `response` and shown in the status, except for heartbeat, status, jobs, errors and
   log (polled or big).
 - Nothing is redacted: file names and paths are in the answers (bring your own security).
+- Configuration (thread limit, later paths) is set at run time through the API and held in memory; the frontend
+  provides it. Clients (GUI, CLI) live outside this repository.
+- Long operations will not block a request: a `POST` returns the job, its progress is polled (`GET /host/jobs`).
 
 ## How it works
 

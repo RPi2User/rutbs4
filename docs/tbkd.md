@@ -20,6 +20,7 @@ runs, owns the tape drives while it runs, and answers with the state of host, dr
 - **Every request is one log entry** in the domain `REST`: DEBUG if it only reads, INFO if it changes something, ERROR
   for a 5xx; with method, path, status and duration. An exception in a request is logged there with its traceback.
 - **The stop gives the drives back** (`Host.shutdown()`), also on SIGTERM and Ctrl+C.
+- **The backend is a black box.** Its directories (`/var/lib/tbkd`) are its own; whoever changes them is on their own.
 - **One command line argument**, `--toc-dir`, the TOC library (default `/var/lib/tbkd/tocs`). Everything else is set
   at run time through the API; the port is fixed.
 

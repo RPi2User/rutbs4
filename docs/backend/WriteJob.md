@@ -19,6 +19,10 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
   (state `IDLE`). A write waits only for the checksum of its own file. The checksums go into the trailing TOC.
   An earlier design wrote every checksum into the leading TOC, so the drive idled through the whole checksum phase:
   214 GB in 227 files took 44 min on the LTO-8, of which the tape needs about 16.
+- **Every source byte is read twice, on purpose**: once for the checksum, at full speed, and once into the tape pipe.
+  A source that cannot sustain that fails before the long run on the tape, and a link that fails under the first
+  read cannot put corrupt data on the tape unnoticed. The thread limit (`--threads`) is how the operator fits the
+  checksums to the source (one disk, a RAID, a SAN) and leaves the tape stream its bandwidth.
 - **Each TOC is sealed right before its `dd` starts** (`prepare` hook) and fed as its standard input; no TOC is
   written to disk. The trailing TOC is `COMPLETE`, or `FAILED` if any step of the runlist failed.
 - **After a failure** no further file is written; the trailing TOC and the rewind still run (closing steps), the
@@ -61,7 +65,8 @@ A write of 18 files, 50 GiB, on the LTO-3 with 2 threads and one HDD as source t
 - Invalidate the tape when it is full (see [TapeDrive](TapeDrive.md)).
 - Optional read-back verification after a write.
 - Measure on the LTO-8 how much of the former idle time is gone, and whether
-  `dd | openssl -d | tee | openssl sha256` keeps up with its rate on a restore.
+  `dd | openssl -d | tee | openssl sha256` keeps up with its rate on a restore. A large live VM disk (about 1 TiB)
+  is the planned source; its checksum changes while it is read, so only the speed can be measured with it.
 
 ## Tests
 
