@@ -327,7 +327,7 @@ class UT_Host(unittest.TestCase):
         self.assertLess(time() - began, 10)             # the process was not waited for
         self.assertEqual(events, ["eject done", ("release", "nst0", False, 0), ("release", "nst1", False, 0)])
         self.assertEqual((later, Job.scheduler, stopped), ([], None, [None]))
-        self.assertIn("waiting for", out.getvalue())
+        self.assertIn("<6>TAPE  WAIT ", out.getvalue())
         print(".P_SHUTDOWN")
 
     def test_AQ_shutdownGivesUp(self) -> None:
@@ -353,7 +353,8 @@ class UT_Host(unittest.TestCase):
         with mock.patch.object(Host, "STOP_WAIT", 0.2), mock.patch.object(FakeTapeDrive, "release", autospec=True, side_effect=release):
             host.shutdown()
         self.assertEqual(asked, ["nst0", "nst1"])
-        self.assertIn("not released, OSError: busy", out.getvalue())
+        self.assertIn("<3>TAPE  RELEASE FAILED ", out.getvalue())
+        self.assertIn("<3>TAPE  " + " " * 29 + "OSError: busy\n", out.getvalue())
         print(".Q_SHUTDOWN_GIVES_UP")
 
     def test_AR_releaseABusyDrive(self) -> None:
