@@ -130,6 +130,8 @@ the job; for every file it shows which step failed and why. Its size does not ma
   memory, or, if the chip does not take it, from the first TOC of the tape (`Fingerprint.of()`). A tape without one is refused until it is formatted
   explicitly (`Fingerprint.format()`, `format_tape.py`): into the chip, or, without a usable chip, as a TOC with state `FORMATTED` and no files at the
   begin of the tape, which destroys what was on it. Only a new `format` changes the fingerprint.
+- **A tape without a fingerprint needs the operator** (decided 2026-12-01): the backend never formats on its own, whether the
+  tape is new, blank, of somebody else or just not readable. What a new tape looks like: [NewTape.md](NewTape.md).
 - **Unencrypted request** (`unencrypted=true`, only without a passphrase): the TOC removes all
   encryption (`removeEncryption()`), so `body_cipher` is `NONE`, the body is plain JSON, the files
   have mode `NONE` and no key. The tape then holds the original files and a readable TOC (file names,
