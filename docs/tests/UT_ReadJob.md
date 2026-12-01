@@ -1,0 +1,24 @@
+# UT_ReadJob
+
+`tests/UT_ReadJob.py` tests [ReadJob](../backend/ReadJob.md) and the restore side of `File` and `TableOfContent`.
+`FakeTape` keeps one file per tape file, in queue order since the last rewind. Needs `openssl`.
+
+| Test | Scenario | Why |
+|------|----------|-----|
+| `A_keyFromTheToc` | a key read back from a TOC is the same key | |
+| `AB_keyIsNoCommand` | a key or IV that is no hex is refused before anything is created | a prepared tape must not run commands |
+| `B_restoreFromEntry`, `BB_restorePlainEntry` | a file rebuilt from its TOC entry decrypts and validates; a wrong checksum is `MISMATCH` | |
+| `C_differences` | what the comparison of two TOCs reports | |
+| `D_staysInTheTarget` | a relative path that leaves the target is refused | path traversal from a tape |
+| `DA_wholeWay` | a good tape: files identical, nothing skipped, nothing read behind the trailing TOC, no second read for the checksum, both opened TOCs in the library | |
+| `DB_lastTocDecides` | trailing TOC missing, damaged, disagreeing or `FAILED`: the job fails | the trailing TOC decides |
+| `DC_missingFile` | the reason names the step that failed, not one that only followed | |
+| `DD_firstTocSaysFailed` | a leading TOC that says `FAILED` is refused up front | |
+| `DF_wrongPassphraseAndBlocksize` | a wrong passphrase leaves the job `OPEN` to try again; a block size like `1K; touch ...` is refused; nothing is created | the header is clear text |
+| `DG_emptyPlainFile` | an empty plain file has no tape file and is restored empty | |
+| `DG_noCopyIsNoFailure` | a library that cannot be written costs only the copies | |
+| `DH_checksumsComeFromTheLastToc` | the values come from the trailing TOC; a wrong one is `MISMATCH`, a missing one refuses the tape | |
+| `E_realDriveRoundTrip` | **real drive**: write a folder, read it back, identical files, tape rewound, not ejected | the only end-to-end test on hardware |
+| `F_wrongPassphraseQueuesNothing` | **real drive**: a wrong passphrase queues nothing | |
+
+`E` and `F` run only with `TBKD_TEST_TAPE=1` and **overwrite the tape in the first drive from its begin**.

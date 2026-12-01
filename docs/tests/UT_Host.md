@@ -1,0 +1,24 @@
+# UT_Host
+
+`tests/UT_Host.py` tests [Host](../backend/Host.md). The host gets a pool over a fake sysfs; no test touches a real
+drive. Skipped without Flask and psutil.
+
+| Test | Scenario | Why |
+|------|----------|-----|
+| `AA_version`, `AJ_greeter` | the answer is a `Response`, and it is kept | |
+| `AB_asdict` | `__str__` is the JSON of `_asdict()`, for host and response | |
+| `AC_log` | the entries as JSON, only those after a number; no number is 400 | |
+| `AD_heartbeat_debug` | the heartbeat is 200, empty and not kept; debug is 418 | polled answers must not replace the last one |
+| `AE_threadlimit` | 1 to the CPU count; anything else is refused and changes nothing; a change is logged | |
+| `AF_status` | the host with its load; the status holds the last answer but is not kept itself | it would grow with every call |
+| `AG_no_fingerprint` | without the machine id file the host has no fingerprint and says so | |
+| `AH_drives` | 204 without a drive; a drive plugged later is found at the next heartbeat, reserved, and stays the same object | hot-plugged SAS drives |
+| `AI_mounts` | the mounts without the in-memory file systems | |
+| `AK_driveTrouble` | a failing search, a drive that cannot be set up or described never removes an answer; logged once | the host is online whatever the drives do |
+| `AL_snapshot` | status, drives and mounts answer with the last beat; a beat clears what the previous one asked | requests never ask a drive |
+| `AM_beats` | the heartbeat runs by itself, survives a failing beat, ends with `stop()` | |
+| `AN_jobs_and_errors` | the registry by caller and the error archive; delete one or all | |
+| `AO_library` | the start creates the TOC library; if it cannot, the host runs anyway and says so | |
+| `AP_shutdown` | what cannot be killed is waited for, the rest is stopped, nothing new starts, every drive is released | a stop must not leave a drive reserved or a closing step running |
+| `AQ_shutdownGivesUp` | a call that never returns does not hold the stop; a drive that cannot be released is logged, the others are released | systemd kills after 180 s |
+| `AR_releaseABusyDrive` | a busy drive is asked again until it is free; another refusal ends the waiting | a drive empties its buffer after an aborted `dd` |
