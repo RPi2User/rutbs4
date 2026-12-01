@@ -38,6 +38,27 @@ class UT_Gantt(unittest.TestCase):
         self.assertIn("write file 1 :crit, 00:00:12, 00:00:21", text)     # failed: marked
         print("A_CHART")
 
+    RESTORE = """2026-12-01 10:00:00.000 INFO    JOB   START TAPE                   READ a.bin
+2026-12-01 10:00:10.000 INFO    JOB   END   TAPE COMPLETED   10.0s READ a.bin
+2026-12-01 10:00:10.000 INFO    JOB   START TAPE                   READ b.bin
+2026-12-01 10:00:20.000 INFO    JOB   END   TAPE COMPLETED   10.0s READ b.bin
+2026-12-01 10:00:20.000 INFO    JOB   START TAPE                   READ last TOC
+2026-12-01 10:00:21.000 INFO    JOB   END   TAPE COMPLETED    1.0s READ last TOC
+2026-12-01 10:00:21.000 INFO    JOB   START CPU                    VALIDATING a.bin
+2026-12-01 10:00:21.000 INFO    JOB   START CPU                    VALIDATING b.bin
+2026-12-01 10:00:21.010 INFO    JOB   END   CPU  COMPLETED    0.0s VALIDATING a.bin
+2026-12-01 10:00:21.020 ERROR   JOB   END   CPU  FAILED       0.0s VALIDATING b.bin
+"""
+
+    def test_C_restore(self) -> None:
+        "a read that made the checksum says so; the compares after the trailing TOC are one bar, marked if one failed"
+        text: str = gantt.chart(gantt.parse(self.RESTORE.splitlines()), "t")
+        self.assertIn("read+checksum file 1 :00:00:00, 00:00:10", text)
+        self.assertIn("read+checksum file 2 :00:00:10, 00:00:20", text)
+        self.assertIn("read last toc :", text)
+        self.assertEqual(text.count("compare checksums"), 1)
+        self.assertIn("compare checksums :crit, 00:00:21, 00:00:22", text)
+
     def test_B_journalctl(self) -> None:
         "the output of journalctl -o short-iso-precise is read as well, only the lines of the domain JOB"
         events = gantt.parse(self.JOURNALCTL.splitlines())

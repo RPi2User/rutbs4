@@ -17,6 +17,8 @@ python3 journal_to_gantt.py write.log --title "50 GiB, 2 threads" > chart.md
 - Input: the `JOB START` / `JOB END` lines of a terminal log, or `journalctl -u <unit> -o short-iso-precise`.
   Other lines, and system commands (`SYS`), are ignored.
 - Time starts at 00:00:00. File names are replaced by numbers in order of appearance, so a chart can be published.
+- A restore reads a file and makes its checksum in one pipe: `read+checksum file n`. The compares after the trailing
+  TOC (each takes no time, they only wait for the values) are one bar, `compare checksums`.
 - A step that did not complete is marked `crit`. Every bar lasts at least one second.
 
 ## Tests

@@ -11,18 +11,20 @@ the chart can be published. TAPE is what the drive did, CPU what ran next to it:
 The lines are those of a terminal (`2026-11-29 14:02:31.482 INFO    JOB   START TAPE ...`) or of
 `journalctl -u <unit> -o short-iso-precise`. Other lines are ignored.
 
-The system commands (`SYS`, reading the cartridge memory) are left out.
+The system commands (`SYS`, reading the cartridge memory) are left out. A restore reads a file and makes its checksum in
+one pipe (`read+checksum file n`); the compares after the trailing TOC are drawn as one bar.
 """
 import argparse
 import re
 import sys
 from datetime import datetime
-from typing import Dict, List, Tuple
+from typing import Dict, List, Set, Tuple
 
 STAMP = re.compile(r"^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)(?:\.(\d+))?")
 LINE = re.compile(r"\bJOB\s+(START|END)\s+(TAPE|CPU)\s+(.*)$")
 END = re.compile(r"^(COMPLETED|FAILED|KILLED)\s+[\d.]+s (.*)$")
-PHASES = {"CKSUM_CALC": "checksum", "VALIDATING": "validate", "WRITE": "write", "READ": "read"}
+PHASES = {"CKSUM_CALC": "checksum", "WRITE": "write", "READ": "read"}
+COMPARE = "compare checksums"
 
 
 def parse(lines: List[str]) -> List[Tuple[float, str, str, str, str]]:
@@ -49,13 +51,19 @@ def parse(lines: List[str]) -> List[Tuple[float, str, str, str, str]]:
     return out
 
 
-def label(name: str, numbers: Dict[str, int]) -> str:
-    "`WRITE d01/x.bin` -> `write file 1`, the name of a file never leaves, nor that of a drive or a command"
+def label(name: str, numbers: Dict[str, int], summed: Set[str] = frozenset()) -> str:
+    """
+    `WRITE d01/x.bin` -> `write file 1`, the name of a file never leaves, nor that of a drive or a command. A file in
+    `summed` is compared after the trailing TOC: its read made the checksum.
+    """
     action, _, affects = name.partition(" ")
     if affects in ("first TOC", "last TOC"):
         return name.lower()
+    if action == "VALIDATING":
+        return COMPARE
     if action in PHASES and affects:
-        return PHASES[action] + " file " + str(numbers.setdefault(affects, len(numbers) + 1))
+        phase: str = "read+checksum" if action == "READ" and affects in summed else PHASES[action]
+        return phase + " file " + str(numbers.setdefault(affects, len(numbers) + 1))
     return action.lower()
 
 
@@ -66,15 +74,21 @@ def clock(seconds: float) -> str:
 
 def chart(events: List[Tuple[float, str, str, str, str]], title: str) -> str:
     numbers: Dict[str, int] = {}
+    summed: Set[str] = {name.partition(" ")[2] for _, _, _, name, _ in events if name.startswith("VALIDATING ")}
     running: Dict[str, List[Tuple[float, str]]] = {}
     bars: Dict[str, List[Tuple[float, float, str, str]]] = {"TAPE": [], "CPU": []}
     for at, what, kind, name, result in events:
-        text: str = label(name, numbers)
+        text: str = label(name, numbers, summed)
         if what == "START":
             running.setdefault(name, []).append((at, text))
         elif running.get(name):
             start, text = running[name].pop(0)
             bars[kind].append((start, max(at, start + 1), text, result))
+    compares = [bar for bar in bars["CPU"] if bar[2] == COMPARE]
+    if compares:            # one step for the reader: they all wait for the trailing TOC
+        bars["CPU"] = [bar for bar in bars["CPU"] if bar[2] != COMPARE] + [(
+            min(b[0] for b in compares), max(b[1] for b in compares), COMPARE,
+            "COMPLETED" if all(b[3] == "COMPLETED" for b in compares) else "FAILED")]
 
     out: List[str] = ["```mermaid", "gantt", "    title " + title, "    dateFormat HH:mm:ss", "    axisFormat %H:%M"]
     for kind in ("TAPE", "CPU"):
