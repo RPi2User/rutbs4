@@ -8,21 +8,8 @@ from backend.Command import Command
 class CallCommand(Command):
 
     """
-    #### === CALLCOMMAND ======================================================
-
-    A `Command` that is a function and not a process: `CallCommand(TD_Ioctl.rewind, "/dev/nst0")`. For `Job` it is the same
-    thing (`Job.Add()`, `Job.Run()`): the function runs in a thread, `status()` looks whether it is done.
-
-    | Var                | Description                                                                         |
-    |--------------------|-------------------------------------------------------------------------------------|
-    | `self.cmd`         | The call as text, e.g. `TD_Ioctl.rewind('/dev/nst0')`                               |
-    | `self.result`      | What the function returned                                                          |
-    | `self.exitCode`    | 0 if the function returned, else `exitCode` of the exception it raised, else 1      |
-    | `self.stderr`      | The message of the exception                                                        |
-
-    A function cannot be interrupted. `kill()` only says so: the Command keeps `running` until the function returns,
-    exactly like a process that does not die. `Job` gives it up (state `KILLED`), the thread ends when the function does.
-    It is a `Command`, so it has the progress of one: `expected_ms` makes it a time, there are no bytes to count.
+    A function run as a `Command`, in a thread: `CallCommand(TD_Ioctl.rewind, "/dev/nst0")`. It cannot be interrupted;
+    `Job` gives it up at its deadline. See docs/backend/CallCommand.md.
     """
 
     def __init__(self, function: Callable[..., Any], *args: Any) -> None:

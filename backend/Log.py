@@ -27,33 +27,7 @@ class JobRef:
 @dataclass(frozen=True)
 class LogEntry:
 
-    """
-    #### === LOGENTRY =========================================================
-
-    What happened, as fields: `Log.get("TAPE").info(LogEntry("RESERVE", drive, state="COMPLETED"))`. Nobody has to cut a text
-    apart, the text of a line is made from the fields (`str()`). Domain, level, time and number come from the logger.
-
-    | Var               | Description                                                                            |
-    |-------------------|----------------------------------------------------------------------------------------|
-    | `self.action`     | what is done, one word: `WRITE`, `REWIND`, `RESERVE`, `GET`, `CHANGE`                  |
-    | `self.affects`    | what it concerns: a file, a drive, a path, a runlist                                   |
-    | `self.event`      | `QUEUE`, `START`, `END` or `THEN`, steps of a job only                                 |
-    | `self.state`      | how it is: `RUNNING`, `COMPLETED`, `FAILED`, `KILLED`, `REFUSED`, ...                  |
-    | `self.elapsed_ms` | how long it took, `None` if that is not known                                          |
-    | `self.change`     | `(from, to)` of a change of state, in JSON `{"from": ..., "to": ...}`                  |
-    | `self.job`        | `JobRef` of a step of a job                                                            |
-    | `self.status`     | HTTP status of a request                                                               |
-    | `self.exit_code`  | of what went wrong                                                                     |
-    | `self.details`    | why, one text each                                                                     |
-    | `self.stderr`     | the last line of STDERR of what failed                                                 |
-    | `self.traceback`  | of an exception                                                                        |
-
-    The text is two columns, what happened and what it concerns, and below the second what went wrong:
-
-        END   TAPE FAILED       0.5s WRITE f.bin
-                                     exit code 1
-                                     STDERR: dd: error writing '/dev/nst0': Input/output error
-    """
+    """What happened, as fields; the text of a line is made from them. See docs/backend/Log.md."""
 
     action: str
     affects: str = ""
@@ -151,36 +125,8 @@ class LogEntry:
 class Log:
 
     """
-    #### === LOG ==============================================================
-
-    One logger per domain, all written to stderr. What is logged is a `LogEntry`. Under systemd (`JOURNAL_STREAM` is set) a
-    line is `<priority>DOMAIN text`: journald adds the time, `journalctl -p err` works. In a terminal the line gets the
-    time and the level in front. An entry with several lines becomes several lines, each with its prefix.
-
-        <6>TAPE  NO_TAPE -> ONLINE            /dev/nst0
-        2026-11-29 14:02:31.482 INFO  TAPE  NO_TAPE -> ONLINE            /dev/nst0
-
-    The level of a domain is set in `TBKD_LOG` (or the `spec` of `Log.setup`), the rest stays INFO:
-
-        TBKD_LOG=TAPE=DEBUG,REST=WARNING
-
-    In a terminal (not a file, not the journal, not with `NO_COLOR` set) the level is coloured, `TAPE` and `CPU` of a job have
-    colours of their own and the way something ended is green (COMPLETED), red (FAILED) or yellow (KILLED, REFUSED).
-
-    The newest `Log.KEPT` entries stay in memory as well, `Log.entries()` returns them as dicts (the REST API reads them):
-    `number`, `time`, `domain`, `level` and the fields of the `LogEntry`. The numbers go up by one and start at the time in
-    ms, so they go on growing after a restart.
-
-    With `TBKD_LOGD=http://127.0.0.1:5534/log` (or `remote` of `Log.setup`) every entry is also sent to the log service
-    (`logd.py`). A thread does that, so a slow or missing service never stops the program; what it cannot send is dropped.
-
-    | `Log.`                | Description                                                  |
-    |-----------------------|--------------------------------------------------------------|
-    | `Log.DOMAINS`         | the domains, an entry always belongs to one of them          |
-    | `Log.get(domain)`     | the logger of a domain, `ValueError` if there is none        |
-    | `Log.setup(spec)`     | sets handlers and levels, call once from `main()`            |
-    | `Log.parse(spec)`     | "TAPE=DEBUG,REST=WARNING" -> {"TAPE": 10, "REST": 30}        |
-    | `Log.entries(after)`  | the kept entries with a number above `after`, oldest first   |
+    One logger per domain, written to stderr (journald format under systemd), the newest `KEPT` entries in memory,
+    optionally sent to the log service (`TBKD_LOGD`). See docs/backend/Log.md.
     """
 
     DOMAINS = ("REST", "TAPE", "JOB", "TOC", "SCHED")
@@ -216,10 +162,7 @@ class Log:
     @staticmethod
     def setup(spec: Optional[str] = None, stream: Optional[TextIO] = None, journal: Optional[bool] = None,
               remote: Optional[str] = None, color: Optional[bool] = None) -> None:
-        """
-        `spec` defaults to `TBKD_LOG`, `stream` to stderr, `journal` to whether `JOURNAL_STREAM` is set, `remote` to `TBKD_LOGD`,
-        `color` to whether the stream is a terminal (and `NO_COLOR` is not set); the journal is never coloured
-        """
+        """Defaults from the environment: `TBKD_LOG`, `JOURNAL_STREAM`, `TBKD_LOGD`, a terminal, `NO_COLOR`."""
         levels = Log.parse(os.environ.get("TBKD_LOG", "") if spec is None else spec)
         url: str = os.environ.get("TBKD_LOGD", "") if remote is None else remote
         global _sender, _memory

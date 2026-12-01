@@ -6,14 +6,7 @@ from backend.Job import Job
 
 class Mount:
 
-    """
-    One mounted file system, as reported by `findmnt`.
-
-    | `Mount.`          | Description                                             |
-    |-------------------|---------------------------------------------------------|
-    | `Mount.list()`    | All mounted file systems (like `df`)                    |
-    | `Mount.of(path)`  | The mount that holds `path`                             |
-    """
+    """One mounted file system, as `findmnt` reports it. See docs/backend/Mount.md."""
 
     FIELDS: str = "TARGET,SOURCE,FSTYPE,SIZE,USED,AVAIL"
 

@@ -9,96 +9,8 @@ from typing import List, Tuple
 class Command:
 
     """
-    #### === COMMAND ==========================================================
-
-    Command.__init__(cmd: str, filesize: int = -1, raw: bool = False, env: dict = None, stdin: bytes = None, secret: bool = False):
-    - Requires
-        - The command e.g. "cat foo.txt"
-    - Supports
-        - Filesize
-        - Binary / RAW output (0xa5 6a -> "a56a")
-        - secret: its STDOUT holds secrets (a decrypted TOC): `_asdict()` and str() show none of it
-        - env: extra environment variables, the place for secrets.
-               They never show up in `ps`, _asdict() or str()
-        - stdin: bytes for the standard input, e.g. a TOC that goes through `openssl`.
-               Written by a thread (a big input and a big output cannot block each other), then
-               the input is closed. It may hold secrets: it never shows up in `ps`, _asdict()
-               or str() (only its size), and it is released once handed to the process, so
-               a second run needs a new Command. Without `stdin` the input is /dev/null, so a
-               command that reads it ends at once instead of waiting for a terminal.
-
-    Command.quote(text) wraps a path in single quotes for the command string.
-    
-    A Command only describes and observes a process. It is started by `Job` and nobody else:
-    `Job.Add()` for queued work, `Job.Run()` for a small request that is needed at once.
-
-    | `Command.`             | Description                                                            |
-    |------------------------|------------------------------------------------------------------------|
-    | `Command.start()`      | Starts the command in the background, ONLY `Job` calls this            |
-    | `Command.kill()`       | SIGTERM to the process group, after `KILL_GRACE` SIGKILL, then gives up |
-    | `Command.cleanup()`    | Get called before running ← false, does close STDOUT/STDERR            |
-    | `Command.reset()`      | Calls self.cleanup() and clears all vars EXCEPT cmd, filesize, raw, env (stdin is gone after a run) |
-    | `Command.status()`     | Refreshes all vars, always call this!                                  |
-
-    ### --- VARIABLES ---------------------------------------------------------
-
-    **Core Variables:**
-    | Var            | Type               | Description                                                |
-    |----------------|--------------------|------------------------------------------------------------|
-    | `self.process` | `subprocess.Popen` | MAIN INTERFACE, process instance for OS communication      |
-    | `self.cmd`     | `str`              | Main command string                                        |
-    | `self.running` | `bool`             | Set by `wait()` or `start()`, cleared by `self.refresh()`  |
-    | `self.pid`     | `int`              | Process ID provided by `self.process`                      |
-    | `self.readers` | `List[Thread]`     | STDOUT/STDERR reader and STDIN writer, joined by `cleanup()` |
-    | `self.stdinSize` | `int`            | Size of the given stdin in bytes, `-1` if there was none   |
-
-    **Command Results**
-    | Var              | Type         | Description                  |
-    |------------------|--------------|------------------------------|
-    | `self.stdout`    | `List[str]`  | All lines of STDOUT          |
-    | `self.stderr`    | `List[str]`  | All lines of STDERR          |
-    | `self.exitCode`  | `int`        | Exit code of `self.process`  |
-
-    **Progress** (`Command.progress()`, 0 to 1, `-1` if nothing tells)
-    | Var              | Type         | Description                                                            |
-    |------------------|--------------|------------------------------------------------------------------------|
-    | `self.filesize`  | `int`        | Bytes the command has to read: progress = bytes read (`rchar`, the most of any program of a pipe) / filesize |
-    | `self.expected_ms` | `int`      | For work with no bytes to count (rewind, eject, load): progress = time / expected, never 1 before it is done |
-    | `self.elapsed_ms()` | `int`     | Time since the start, 0 if it was not started                          |
-
-    **Block I/O (Disk or Tape)**
-    | Var              | Type         | Description                          |
-    |------------------|--------------|--------------------------------------|
-    | `self.io_path`   | `str`        | Path to the file: `"/proc/<PID>/io"` |
-    | `self.io`        | `List[str]`  | Content of the `/proc/<PID>/io` file |
-
-    **Object-Related Variables**
-    | Var               | Type        | Description                                         |
-    |-------------------|-------------|-----------------------------------------------------|
-    | `self.quiet`      | `bool`      | If `True`, prints `str(self)` in a pretty format    |
-    | `self.status_msg` | `List[str]` | Message string for error handling                   |
-    | `self.permError`  | `bool`      | Set if the backend lacks permission to read a file  |
-    | `self.didRun`     | `bool`      | Tracks whether the command has already been started |
-    | `self.killed`     | `bool`      | `Job` killed it because its deadline was over       |
-    | `self.signalled`  | `bool`      | `kill()` was called while it ran                    |
-    | `self.closed`     | `bool`      | Monitors whether STDIN or STDOUT streams are closed |
-
-    Are self.didRun and self.closed equal?
-    - No!
-
-    When you run c multiple times you see:
-    1. iteration:
-        - self.running == True:
-            - didRun := False, closed := False
-        - Command complete:
-            - didRun := True, closed := True
-    2. iteration:
-        - self.running == True: 
-            - didRun := True, closed := False
-        - Command complete:
-            - didRun := True, closed := True
-    
-    self.didRun is a "sticky bit" that shows if a cmd got exectuted AT LEAST ONCE
+    One shell command. Its owner builds it, only `Job` starts it; `status()` takes the result over. Secrets go through
+    `env` or `stdin`, never the command line. See docs/backend/Command.md.
     """
 
     KILL_GRACE: float = 0.1     # seconds to wait after SIGTERM, and again after SIGKILL
@@ -106,14 +18,14 @@ class Command:
     def __init__(self, cmd: str, filesize: int = -1, raw: bool = False, env: dict = None, stdin: bytes = None,    # type: ignore
                  secret: bool = False) -> None:
         self.cmd: str = cmd
-        self.stdin: bytes | None = stdin        # released by start(), see the class doc
+        self.stdin: bytes | None = stdin        # released by start()
         self.stdinSize: int = -1 if stdin is None else len(stdin)
         self.filesize: int = filesize
         self.raw: bool = raw
         self.secret: bool = secret
         self.env: dict = env or {}
         self.expected_ms: int = 0
-        self._clear() # This defaults all vars
+        self._clear()
 
     @staticmethod
     def quote(text: str) -> str:
@@ -124,7 +36,6 @@ class Command:
 
     def start(self):
         if self.cmd == "":
-            # Constructor needs a string but a literal "" is valid, but not for me!
             raise ValueError("ERROR: Process cannot be initiated, command string empty")
 
         data: bytes | None = self.stdin
@@ -147,7 +58,6 @@ class Command:
         self.startedAt = time.monotonic()
         self.io_path = f"/proc/{self.pid}/io"
 
-        # Get Status of Process after spawn
         self.readers = [threading.Thread(target=self._read_stdout, daemon=True),
                         threading.Thread(target=self._read_stderr, daemon=True)]
         if data is not None:
@@ -183,9 +93,8 @@ class Command:
 
     def kill(self) -> None:
         """
-        Never blocks longer than 2 * KILL_GRACE, plus what `cleanup()` waits for the readers. The whole process group
-        is killed, so also every program of a pipe. A process in uninterruptible sleep (hung mount,
-        busy drive) survives even SIGKILL: it is given up and `running` stays True until it is gone.
+        SIGTERM to the process group (every program of a pipe), then SIGKILL. Waits 2 * KILL_GRACE at most, plus `cleanup()`.
+        A process in uninterruptible sleep is given up, `running` stays True until it is gone.
         """
         self.status()
         if self.running:    # never signal a finished PID, the kernel may have reused it
@@ -301,9 +210,6 @@ class Command:
 # --- PRIVATE FUNCTIONS ---------------------------------------------------------------------------
 
     def _clear(self) -> None:
-        # This clears ALL VARIABLES to default
-        # ONLY if self.cleanup() was called!
-
         self.pid: int = -1
         self.startedAt: float = 0.0
         self.endedMs: int = 0

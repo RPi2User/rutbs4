@@ -30,52 +30,7 @@ class JobBusy(RuntimeError):
 
 class Entry():
 
-    """
-    #### === ENTRY ============================================================
-
-    Entry.__init__(command: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
-                   prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-                   startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "", action: str = "", affects: str = ""):
-    - Requires
-        - A Command that has not been started yet
-    - Supports
-        - tape:      id of the drive if this Command uses it (scheduling: one at a time, in order)
-        - action, affects: what the step does and to what, e.g. `WRITE` and the file, for the log and the registry.
-                     Without an `action` the Command says both (`Command.describe()`)
-        - drive:     id of the drive (its wwid) whose request the Entry belongs to, also for checksum,
-                     encryption and closing steps. A tape Entry belongs to its own drive. `""` = no drive
-        - dependsOn: id of the parent Entry, which must be COMPLETED first
-        - waitFor:   ids of further Entries that must be COMPLETED first (a barrier: "all checksums are done")
-        - runlist:   id of the request this Entry belongs to (e.g. one tape write)
-        - always:    closing step, runs even if its runlist was aborted
-        - prepare:   called right before the Command starts, e.g. to write the file the Command
-                     reads. If it raises, the Entry FAILED and the Command never ran
-        - then:      called once, after the Command COMPLETED (not otherwise). What follows a step never
-                     fails it: if it raises, that is an ERROR in the log
-        - startAfterCreate: the constructor starts the Command as its last step (urgent Entry,
-                     see `Job.Add(urgent=True)`); the Entry is RUNNING from the first moment
-        - deadlineMs: killed this long after the start, state KILLED (and the runlist is aborted like after a failure). Urgent Entries always
-                     have one; a queued Entry only if it is given, `0` = no limit (a drive that hangs must not hold the queue for ever)
-
-    | Var              | Type         | Description                                     |
-    |------------------|--------------|-------------------------------------------------|
-    | `self.id`        | `str`        | UUID, returned by `Job.Add()`                   |
-    | `self.command`   | `Command`    | The work itself                                 |
-    | `self.action`    | `str`        | What it does, see `action` above                |
-    | `self.affects`   | `str`        | To what, see `affects` above                    |
-    | `self.tape`      | `str`        | Drive id, `""` for CPU/Disk work                |
-    | `self.drive`     | `str`        | Drive id of the request, see `drive` above      |
-    | `self.caller`    | `str`        | Who asked for it, see `Job`, `""` if unknown    |
-    | `self.dependsOn` | `str`        | Parent id, `""` if there is no parent           |
-    | `self.waitFor`   | `List[str]`  | Further ids to wait for, `[]` if none           |
-    | `self.runlist`   | `str`        | Request id, `""` if the Entry stands alone      |
-    | `self.always`    | `bool`       | `True`: is not aborted with its runlist         |
-    | `self.prepare`   | `callable`   | Runs just before the start, `None` if unused    |
-    | `self.error`     | `str`        | Why `prepare` failed, `""` otherwise            |
-    | `self.urgent`    | `bool`       | Started at once, outside the queue and the slots |
-    | `self.deadlineMs`| `int`        | Time until the kill, `0` = none (queued work)   |
-    | `self.state`     | `EntryState` | See `Job` for the state flow                    |
-    """
+    """One Command in the queue and how it is scheduled, see `Job.Add()`."""
 
     def __init__(self, command: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
                  prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
@@ -143,83 +98,8 @@ class JobState(Enum):
 class Job():
 
     """
-    #### === JOB ==============================================================
-
-    Job schedules Commands. There is ONE queue for the whole host, so the
-    thread limit holds no matter how many requests are queued.
-    Each Entry may depend on ONE parent Entry (`dependsOn`) and may in addition wait for a list of
-    others (`waitFor`, e.g. an Entry that starts when all checksums are done). A closing step (`always`)
-    waits for its `waitFor` to end, however they ended.
-    Parents must be added before their children, so the queue is always in
-    dependency order and a single pass over it resolves the whole tree.
-
-    Example (write a file to tape):
-        c = Job.Add(Command("sha256sum a"))
-        e = Job.Add(Command("encrypt a"),         dependsOn=c)
-        w = Job.Add(Command("dd ... of=/dev/nst0"), tape="/dev/nst0", dependsOn=e)
-        ...
-        Job.Work()
-
-    State flow of an Entry:
-        WAITING_FOR_PARENT --all parents COMPLETED--> READY4EXEC --> RUNNING --> COMPLETED
-                           --a parent FAILED-------> FAILED                 --> FAILED (exitCode != 0)
-
-    Runlist:
-        All Entries of one request (e.g. "write this folder to that tape") share a runlist id.
-        If one of them fails, the request is aborted: every Entry of the runlist that has
-        not been started yet fails as well, running ones finish. Entries added with
-        always=True are closing steps (final TOC, rewind) and still run.
-        Other runlists are not affected.
-
-    Urgent (system commands):
-        Small requests (a few random bytes, `stat`, `findmnt`, a SCSI query) must not wait for a slot.
-        `Job.Add(cmd, urgent=True)` starts the Command at once, in the caller's thread, outside the queue
-        and outside `Job.limit`; the Entry lives in its own list (`Job.urgent`, the last
-        `URGENT_KEEP` finished ones are kept). Whoever looks at it (`Job.Get()`, `Job.Refresh()`)
-        enforces the deadline: SIGTERM, SIGKILL, then the Entry is KILLED, a process that
-        does not die is given up. `Job.Run(cmd)` is Add + wait for the result.
-        An urgent Entry takes no part in dependencies, runlists, drives or `prepare`, so it can be
-        used from constructors and from `prepare` hooks (they run under the Job lock).
-        Not for the regular case: whatever is needed often belongs in a small list that is
-        refreshed periodically. Never rewind, eject, dd, checksum or encryption.
-
-    Scheduling (every tick, in this order):
-        1. Tape Entries          -> one Entry per drive, strictly in the order they were added,
-                                    so the order on tape is known before anything is written
-        2. Entries feeding tape  -> e.g. checksum/encryption before a tape write
-        3. Everything else       -> e.g. decrypt/verify after the tape
-        Same priority: first come, first serve. CPU work is limited by `Job.limit`.
-        A drive that waits for its data (no data stream runs on it, and an Entry of it waits for a parent) is fed alone: only what that
-        Entry needs, directly or not, is started, nothing else, so the checksums of later files do not take the disk from the one it
-        waits for. Once the stream runs, everything goes on in parallel again.
-
-    Callers, and how long results live:
-        Every job list belongs to a caller: the work on a tape to the fingerprint of that tape (there is no tape job without
-        one), a batch job of the host (e.g. format) to `Job.host`, and what the host asks on its own (the heartbeat, every
-        Entry without a runlist, every urgent one) to `Job.PollCaller()`. The results of a caller are kept until it asks for
-        something new: `NewList()` removes the finished Entries of that caller, and refuses (`JobBusy`) while one of its
-        Entries is not finished. The heartbeat does the same for the poll caller with `Recycle()`.
-        A list that ends with a failed or killed Entry goes into the error archive (`Job.errors`, see ErrorArchive), where
-        it stays until it is deleted (`Forget()`) or tbkd restarts. An urgent Entry is a list of its own.
-
-    | `Job.`             | Description                                              |
-    |--------------------|----------------------------------------------------------|
-    | `Job.Add()`        | Adds a Command, returns the Entry id (`urgent=True`: starts it now) |
-    | `Job.NewList()`    | A new job list of a caller: removes its old results, returns the runlist id |
-    | `Job.Recycle()`    | Removes the finished Entries of a caller                 |
-    | `Job.Lists()`      | The registry by caller; `Summary()` without the Entries  |
-    | `Job.Errors()`     | The error archive; `Forget()` deletes one error or all   |
-    | `Job.Run()`        | Urgent Command, blocks, returns the finished Command     |
-    | `Job.Occupied()`   | True if an Entry of a drive is waiting or running               |
-    | `Job.Failed()`     | True if an Entry of a runlist failed (closing steps excluded) |
-    | `Job.Get()`        | Returns the Entry of an id, raises LookupError           |
-    | `Job.Registry()`   | Returns all Entries as dict                              |
-    | `Job.Flush()`      | Kills & removes all, or (killRunning=False) removes done; `drive=` limits it to one drive |
-    | `Job.Refresh()`    | One scheduler tick: update states, start Entries         |
-    | `Job.Wait()`       | Blocks until the given Entries are COMPLETED or FAILED   |
-    | `Job.Work()`       | Starts the JobScheduler thread (calls Refresh)           |
-    | `Job.Stop()`       | Stops the JobScheduler thread                            |
-    | `Job.KillAtExit()` | For command line programs: nothing keeps running when they end |
+    The batch system of the host, the only place that starts a Command: one queue for the thread limit, one entry at a
+    time per drive in the order of `Add()`, runlists, callers, urgent entries with deadlines. See docs/backend/Job.md.
     """
 
     DEFAULT_THREADLIMIT: int = os.cpu_count() or 1
@@ -283,11 +163,7 @@ class Job():
 
     @staticmethod
     def Run(cmd: Command, deadlineMs: int = DEFAULT_DEADLINE_MS) -> Command:
-        """
-        An urgent Entry and the wait for it. Returns the finished Command: check its `exitCode`
-        (a killed Command has the exit code of the signal, or -1 if it could not be killed;
-        `status_msg` says why). Does not drive the queue, so it is safe inside `prepare` hooks.
-        """
+        """An urgent Entry and the wait for it; returns the finished Command. Safe inside `prepare` hooks."""
         with Job.lock:          # the Entry itself is kept: the heartbeat may remove it from the registry once it is finished
             entry: Entry = Job.Get(Job.Add(cmd, urgent=True, deadlineMs=deadlineMs))
         while entry.state not in Job.FINISHED:
@@ -304,9 +180,8 @@ class Job():
     @staticmethod
     def NewList(caller: str, runlist: str = "") -> str:
         """
-        The next job list of `caller` (a tape fingerprint, or `Job.host`): the results of its last one are removed. Returns the
-        runlist id (the given one, else a new one) for the Entries. JobBusy while an Entry of the caller is not finished.
-        Whoever shares the caller with others holds `Job.lock` from here until its Entries are added.
+        The next job list of `caller`: removes the finished Entries of its last one and returns the runlist id.
+        JobBusy while an Entry of the caller is unfinished. Hold `Job.lock` from here until the Entries are added.
         """
         if not caller:
             raise ValueError("A job list needs a caller, a tape job the fingerprint of its tape")
@@ -395,11 +270,7 @@ class Job():
 
     @staticmethod
     def Flush(killRunning: bool = True, drive: str = "") -> None:
-        """
-        Removes Entries of both lists: all of them, or with `drive` only those of that drive (the
-        request of another drive keeps running). killRunning=True kills the running ones first,
-        False removes the finished ones only.
-        """
+        """Kills and removes the Entries (of one drive), or with killRunning=False removes the finished ones."""
         with Job.lock:
             mine = lambda e: not drive or e.drive == drive
             if killRunning:
@@ -429,11 +300,7 @@ class Job():
 
     @staticmethod
     def Wait(entryIds: List[str], timeoutSec: float = 0) -> bool:
-        """
-        Blocks until all given Entries are COMPLETED or FAILED, and drives the scheduler
-        itself, so it works with or without Job.Work(). timeoutSec 0 = wait forever.
-        Returns False on timeout.
-        """
+        """Blocks until the Entries are finished, ticking by itself; timeoutSec 0 waits for ever. False on timeout."""
         end: float = time.time() + timeoutSec
         with Job.lock:          # kept: a finished Entry may leave the registry meanwhile
             entries: List[Entry] = [Job.Get(i) for i in entryIds]
@@ -459,10 +326,7 @@ class Job():
 
     @staticmethod
     def KillAtExit() -> None:
-        """
-        For command line programs, main thread only. Every Command has its own process group, so Ctrl+C or a closed
-        terminal reaches only the program itself: it takes what is running with it. An ignored SIGHUP (nohup) stays ignored.
-        """
+        """For command line programs: exit, SIGTERM and SIGHUP end the Commands they started."""
         atexit.register(Job.Flush)
         for number in (signal.SIGHUP, signal.SIGTERM):
             if signal.getsignal(number) is signal.SIG_DFL:
@@ -586,12 +450,7 @@ class Job():
 
     @staticmethod
     def journal(e: Entry, event: str, error: str = "") -> None:
-        """
-        One log entry of the domain JOB when an Entry starts (`START`) and ends (`END`), see `LogEntry`. Read side by side the
-        entries show what ran at the same time. Urgent system commands are DEBUG, they would only be noise. `error` is what went
-        wrong outside the Command: it could not be started (`END`), or what follows it failed (`THEN`). `exit_code`, `details`
-        and `stderr` (its last line) are filled only if something went wrong.
-        """
+        """The START / END entry of the domain JOB; `error` is what went wrong outside the Command."""
         ran: bool = e.command.didRun
         failed: bool = e.state in {EntryState.FAILED, EntryState.KILLED}
         level: int = logging.DEBUG if e.urgent else logging.INFO
@@ -684,9 +543,7 @@ class Job():
     @staticmethod
     def _neededByIdleDrives() -> set | None:
         """
-        What the drives wait for. A drive is busy while a data stream runs on it (an Entry with a known size, a `dd`); a rewind or a
-        TOC does not count, they take seconds. An idle drive with an Entry that waits for its parents needs those parents, directly or
-        not: the ids of all of them. None if no drive is idle in this sense.
+        The ids of everything the drives without a running data stream wait for, directly or not; None if there is none.
         """
         busy: set = set()
         first: dict = {}        # drive -> its first Entry that waits for its parents
@@ -749,8 +606,7 @@ class JobScheduler(threading.Thread):
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)
 
-    # This method calls Job.Refresh() every n ms. A bug in Refresh() must not end the thread: nobody would notice that nothing
-    # runs any more. The error is printed (once per kind) and kept in `error`, then it goes on.
+    # A bug in Refresh() must not end the thread, nobody would notice: logged once per kind, kept in `error`.
     def run(self) -> None:
         while self.running:
             try:

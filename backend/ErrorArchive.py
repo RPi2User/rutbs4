@@ -7,20 +7,8 @@ from typing import Any, Dict, List
 class ErrorArchive:
 
     """
-    #### === ERRORARCHIVE =====================================================
-
-    Job lists that failed, kept in memory until somebody deletes them or tbkd restarts (see `Job`). A list that fails again for
-    the same caller in the same way is the same error: it counts up, and the Entries are those of the last time. So a drive
-    that fails at every heartbeat is one error, not thousands.
-
-    | `ErrorArchive.`               | Description                                                                  |
-    |-------------------------------|------------------------------------------------------------------------------|
-    | `add(caller, entries, failed)`| a finished list with failed Entries, returns the id of its error             |
-    | `list()`                      | all errors, the one that happened last at the end                            |
-    | `delete(errorId)`, `clear()`  | removes one (False: there is none) or all (how many there were)              |
-
-    An error: `id`, `caller`, `count`, `first`, `last`, `errors` (`action`, `affects`, `exit_code`, `message` of what failed) and `entries`.
-    At most `KEEP` different errors are kept, the one that did not happen for the longest time goes first.
+    The failed job lists, in memory. The same failure of the same caller counts up; at most `KEEP` different ones.
+    See docs/backend/ErrorArchive.md.
     """
 
     KEEP: int = 200

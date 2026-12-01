@@ -1,24 +1,8 @@
 class Version:
 
     """
-    #### === VERSION ==========================================================
-
-    The backend version, kept in one place. It fits into 16 bit:
-
-        0bMMMM mmmm bbbb bbbb
-          |    |    └ bugfix (0-255)
-          |    └ minor (0-15)
-          └ major (0-15)
-
-        4.0.0 -> 0x4000
-
-    | `Version.`           | Description                                  |
-    |----------------------|----------------------------------------------|
-    | `Version.NAME`       | "tbkd", the TOC `format` and the application name in the chip |
-    | `Version.text()`     | "4.0.0"                                      |
-    | `Version.word()`     | 16 bit value, stored on tape / in the chip   |
-    | `Version.fromWord()` | 16 bit value -> "4.0.0"                      |
-    | `Version._asdict()`  | name, text and word as a dict                |
+    The one version of backend, TOC format and cartridge memory, 16 bit: 4 bit major, 4 bit minor, 8 bit bugfix.
+    See docs/backend/Version.md.
     """
 
     NAME: str = "tbkd"
