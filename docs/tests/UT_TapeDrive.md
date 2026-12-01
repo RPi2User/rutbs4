@@ -10,7 +10,7 @@ asked: `FakeTapeDrive` and faked ioctls.
 | `B_stateIsDerived` | `IDLE`, `QUEUED`, `IDLE`; after a write not at begin of tape, after a rewind at its begin and `ONLINE` | |
 | `C_overrideIsATemplate` | a replaced command is a template, every step gets its own | one command per run |
 | `D_errorUntilNextGoodStep` | a failed step is `ERROR` until the next good one | |
-| `E_asdictIsJson` | JSON with indent | |
+| `E_asdictIsJson` | JSON with indent; `id` is the wwid, else the path | the REST paths of a drive use it |
 | `F_blocksizes` | what is a block size and what is refused (`1K; reboot`, `$(x)`, ...); a TOC is always 64K | the block size comes from a clear text header into a command |
 | `G_rewindAnswers` | no tape, busy, anything else: the state of the drive; the next good rewind says `ONLINE`; a `dd` with the same exit code is a plain error | a rewind is the question to the drive |
 | `GB_rewindIsACall` | rewind and eject are calls of `TD_Ioctl` in the queue; what the driver refuses is the state | |
