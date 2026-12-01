@@ -50,8 +50,8 @@ checksum differs.
 
 ## Research results
 
-50 GiB in 18 files, read without a gap: 15:55 on the LTO-3 with one HDD as target (43 to 78 MB/s, the disk is the
-limit), 5:02 and 6:46 on the LTO-8 with a RAID 0 as target. [research/concurrency.md](../research/concurrency.md).
+28 GiB in 5 files are read without a gap, the checksum in the same pipe; 2 and 4 threads give the same duration.
+[research/concurrency.md](../research/concurrency.md).
 
 ## TODO
 
@@ -59,8 +59,6 @@ limit), 5:02 and 6:46 on the LTO-8 with a RAID 0 as target. [research/concurrenc
 - `queue()` creates every target file empty. A cancel has to delete these as well, not only the file being written.
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
 - A REST path for open and restore.
-- On the LTO-8 a restore (178 MB/s at best) is slower than a write (197 MB/s): find out whether the pipe or the
-  target is the limit.
 
 ## Tests
 

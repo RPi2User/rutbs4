@@ -19,9 +19,8 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
   (state `IDLE`). A write waits only for the checksum of its own file. The checksums go into the trailing TOC.
 - **Every source byte is read twice, on purpose**: once for the checksum, at full speed, and once into the tape pipe.
   A source that cannot sustain that fails before the long run on the tape, and a link that fails under the first
-  read cannot put corrupt data on the tape unnoticed. So the source must deliver about twice the tape rate. The
-  thread limit (`--threads`) is how the operator fits the checksums to the source (one disk, a RAID, a SAN); more
-  threads than the source can serve take bandwidth from the tape stream.
+  read cannot put corrupt data on the tape unnoticed. The thread limit (`--threads`) is how the operator fits the
+  checksums to the source (one disk, a RAID, a SAN), so they leave the tape stream the bandwidth it needs.
 - **Each TOC is sealed right before its `dd` starts** (`prepare` hook) and fed as its standard input; no TOC is
   written to disk. The trailing TOC is `COMPLETE`, or `FAILED` if any step of the runlist failed.
 - **After a failure** no further file is written; the trailing TOC and the rewind still run (closing steps), the
@@ -54,13 +53,9 @@ print(job)         # state, fingerprint, messages, per file id, path and state
 
 ## Research results
 
-50 GiB in 18 files, page cache emptied before each run ([research/concurrency.md](../research/concurrency.md)):
-
-| Drive and source | Threads | Write | Drive waits for file 1 | Gaps |
-|------------------|---------|-------|------------------------|------|
-| LTO-8, RAID 0 of 4 HDDs | 2 | 7:09 | 47 s | none |
-| LTO-8, RAID 0 of 4 HDDs | 4 | 8:18 | 47 s | none, but the tape slows from 245 to 146 MB/s |
-| LTO-3, one HDD | 2 | 19:01 | 176 s | three, 142 s in total |
+28 GiB in 5 files ([research/concurrency.md](../research/concurrency.md)): the drive starts once the checksum of the
+largest file is done (55 s on the LTO-3, 34 s on the LTO-8) and then writes without a gap. 2 and 4 threads give the
+same duration; only the other checksums finish at a different time, long before the drive needs them.
 
 ## TODO
 
