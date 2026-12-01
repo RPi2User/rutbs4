@@ -45,8 +45,12 @@ class UT_Host(unittest.TestCase):
     def _host(self, **args) -> "Host":
         return Host(pool=lambda: TD_Pool(self.sysfs, self.tmp, FakeTapeDrive), tocDir=os.path.join(self.tmp, "lib", "tocs"), **args)
 
-    def _plug(self, nst: str) -> None:
-        os.makedirs(os.path.join(self.sysfs, "scsi_tape", nst, "device"))
+    def _plug(self, nst: str, wwid: str = "") -> None:
+        device: str = os.path.join(self.sysfs, "scsi_tape", nst, "device")
+        os.makedirs(device)
+        if wwid:
+            with open(os.path.join(device, "wwid"), "w") as f:
+                f.write(wwid + "\n")
 
     def test_AA_version(self) -> None:
         "the answer is a Response with the version as JSON, and the host keeps it"
@@ -383,6 +387,28 @@ class UT_Host(unittest.TestCase):
             else:
                 self.assertGreater(len(tries), 1)
         print(".R_RELEASE_BUSY")
+
+    def test_AS_oneDrive(self) -> None:
+        "a drive is found by its wwid or by any of its nst devices and described as it is now; another name is 404"
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        self._plug("nst1", "naa.5005")
+        self._plug("nst2")
+        for name, path in (("naa.5005", "nst0"), ("nst1", "nst0"), ("nst2", "nst2")):
+            response = host.drive(name)         # the first request is the first heartbeat
+            self.assertEqual(response.status_code, 200, name)
+            data = json.loads(response.get_data(as_text=True))
+            self.assertEqual(sorted(data), ["tape_drive", "timestamp"])
+            self.assertEqual(data["tape_drive"]["environment"]["path"], os.path.join(self.tmp, path), name)
+        self.assertEqual(data["tape_drive"]["id"], os.path.join(self.tmp, "nst2"))       # no wwid: the path, which is no URL
+        host.pool.drives[0].Rewind()
+        self.assertEqual(json.loads(host.drive("nst0").get_data(as_text=True))["tape_drive"]["state"], "QUEUED")
+        self.assertEqual(json.loads(host.drives().get_data(as_text=True))["tape_drives"][0]["state"], "IDLE")   # the heartbeat saw it before
+        for name in ("nst9", "naa.9999", "sg0", ""):
+            response = host.drive(name)
+            self.assertEqual((response.status_code, response.get_data(as_text=True)), (404, "No such drive: " + name))
+        print(".S_ONE_DRIVE")
 
 if __name__ == '__main__':
     unittest.main()

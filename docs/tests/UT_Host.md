@@ -22,3 +22,4 @@ drive. Skipped without Flask and psutil.
 | `AP_shutdown` | what cannot be killed is waited for, the rest is stopped, nothing new starts, every drive is released | a stop must not leave a drive reserved or a closing step running |
 | `AQ_shutdownGivesUp` | a call that never returns does not hold the stop; a drive that cannot be released is logged, the others are released | systemd kills after 180 s |
 | `AR_releaseABusyDrive` | a busy drive is asked again until it is free; another refusal ends the waiting | a drive empties its buffer after an aborted `dd` |
+| `AS_oneDrive` | a drive is found by its wwid or by any of its `nst` devices, before the first heartbeat too; it is described as it is now (a queued step shows), unlike the snapshot; any other name is 404 | a drive without wwid has a path as its id, which cannot be part of a URL |

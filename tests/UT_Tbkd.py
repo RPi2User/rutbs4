@@ -44,7 +44,7 @@ class UT_Tbkd(unittest.TestCase):
     def test_AB_swagger(self) -> None:
         "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
-        self.assertEqual(sorted(spec["paths"]), ["/", "/host", "/host/debug", "/host/drives", "/host/errors", "/host/errors/{error_id}", "/host/jobs",
+        self.assertEqual(sorted(spec["paths"]), ["/", "/host", "/host/debug", "/host/drives", "/host/drives/{drive}", "/host/errors", "/host/errors/{error_id}", "/host/jobs",
                                                  "/host/log", "/host/mounts", "/host/status",
                                                  "/host/threadlimit/{count}", "/host/version"])
         self.assertEqual(spec["info"]["version"], Version.text())
@@ -91,6 +91,7 @@ class UT_Tbkd(unittest.TestCase):
             self.assertEqual(self.client.post("/host/threadlimit/0").status_code, 400)
             self.assertEqual(self.client.post("/host/threadlimit/-1").status_code, 404)
         self.assertEqual(self.client.get("/host/drives").status_code, 204)
+        self.assertEqual(self.client.get("/host/drives/nst0").status_code, 404)
         self.assertEqual(self.client.get("/host/status").get_json()["tape_drives"], [])
         self.assertIn("mounts", self.client.get("/host/mounts").get_json())
         self.assertIsInstance(self.client.get("/host/jobs").get_json(), list)

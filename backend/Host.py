@@ -129,6 +129,14 @@ class Host:
         seen: dict = self._seen()
         return self._answer(self._json({key: seen[key] for key in ("timestamp", "mounts")}))
 
+    def drive(self, name: str) -> Response:
+        "One drive as it is now, from its steps and the last heartbeat: the drive is not asked."
+        drive: TapeDrive | None = self._drive(name)
+        if drive is None:
+            return self._noDrive(name)
+        with Job.lock:
+            return self._json({"timestamp": self._now(), "tape_drive": self._describe(drive)})
+
     def jobs(self) -> Response:
         return self._json(Job.Lists())
 
@@ -241,6 +249,17 @@ class Host:
                 self._poll(drive)
                 seen.append(self._describe(drive))
         return seen
+
+    def _drive(self, name: str) -> TapeDrive | None:
+        "The drive with this id (its wwid) or with an nst device of this name (`nst0`) on one of its paths."
+        self._seen()        # the drives are known once a heartbeat has looked
+        for drive in list(self.pool.drives) if self.pool else []:
+            if name == drive.id or name in (os.path.basename(nst) for nst, _ in drive.paths):
+                return drive
+        return None
+
+    def _noDrive(self, name: str) -> Response:
+        return self._answer(self._text(404, "No such drive: " + name))
 
     def _poll(self, drive: TapeDrive) -> None:
         try:

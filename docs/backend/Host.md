@@ -24,8 +24,14 @@ end.
   the drives stay reserved until tbkd is started and stopped again.
 - **The fingerprint of the host** is `/etc/machine-id`. It is `Job.host`, the caller of the host's batch jobs, and
   `host_uuid` in the status, so a frontend can recognise the host.
-- **The last answer is kept** in `response` and shown in the status, except for heartbeat, status, jobs, errors and
-  log (polled or big).
+- **A drive is named by its id or by one of its `nst` devices** (`/host/drives/naa.50050763121a839e`,
+  `/host/drives/nst0`). The id is the wwid; a drive without one has its device path as its id, which cannot be part of
+  a URL, so the name of the device is taken as well. A wwid that two drives share (see [TD_Pool](TD_Pool.md)) names
+  the first; the device names each.
+- **One drive is described as it is now**, not from the snapshot: the state of its steps changes between two beats,
+  and describing a drive asks it nothing.
+- **The last answer is kept** in `response` and shown in the status, except for heartbeat, status, a single drive,
+  jobs, errors and log (polled or big).
 - Nothing is redacted: file names and paths are in the answers (bring your own security).
 - Configuration (thread limit, later paths) is set at run time through the API and held in memory; the frontend
   provides it. Clients (GUI, CLI) live outside this repository.
@@ -40,6 +46,7 @@ end.
 | `version()` | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
 | `status()` | `GET /host/status` | `timestamp`, `hostname`, `host_uuid`, `ip_addr`, `uptime`, `cpu_by_core`, `thread_count`, `thread_limit`, `mem`, `load`, `tape_drives`, `mounts`, `jobs`, `errors`, `last_response` |
 | `drives()` | `GET /host/drives` | `timestamp`, `tape_drives`, `messages`; 204 without drives and without errors |
+| `drive(name)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown drive |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |

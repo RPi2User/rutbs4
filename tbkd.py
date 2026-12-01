@@ -27,7 +27,10 @@ PORT = 5533
 host = Host()       # the only global state: every request is answered by it
 app = Flask(__name__)
 app.logger = Log.get("REST")        # an exception of a request is logged like everything else
-swagger = Swagger(app, template={"info": {"title": Version.NAME, "version": Version.text(), "description": "REST API of the tape backend"}})
+swagger = Swagger(app, template={
+    "info": {"title": Version.NAME, "version": Version.text(), "description": "REST API of the tape backend"},
+    "parameters": {"drive": {"name": "drive", "in": "path", "type": "string", "required": True,      # every path of one drive
+                             "description": "the id of the drive (its wwid, `id` in /host/drives) or the name of one of its nst devices, e.g. nst0"}}})
 
 
 @app.before_request
@@ -142,6 +145,24 @@ def get_host_drives() -> Response:
         description: no tape drive found
     """
     return host.drives()
+
+
+@app.get("/host/drives/<drive>")
+def get_host_drive(drive: str) -> Response:
+    """
+    One tape drive as it is now, from its steps and the last heartbeat; the drive is not asked
+    ---
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      200:
+        description: timestamp and tape_drive, as one item of /host/drives
+      404:
+        description: no such drive
+    """
+    return host.drive(drive)
 
 
 @app.get("/host/mounts")
