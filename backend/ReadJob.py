@@ -7,7 +7,7 @@ from backend.Command import Command
 from backend.Checksum import ChecksumType
 from backend.File import File, FileState
 from backend.Job import EntryState, Job
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.TableOfContent import TableOfContent, TOC_State
 from backend.TapeDrive import TapeDrive
@@ -97,7 +97,7 @@ class ReadJob:
             r: str = Job.NewList(Job.host)
             ids: List[str] = [
                 d.Rewind(runlist=r),
-                d.Read(runlist=r, count=self.TOC_BLOCKS),
+                d.Read(runlist=r, count=self.TOC_BLOCKS, affects="first TOC"),
                 d.Rewind(runlist=r, always=True),
             ]
         Job.Wait(ids)
@@ -156,7 +156,7 @@ class ReadJob:
             except (OSError, ValueError) as ex:      # the tape is good, only the copy is missing
                 message: str = "The TOCs are not in the library: " + str(ex)
                 self.messages.append(message)
-                Log.get("TOC").error("%s", message)
+                Log.get("TOC").error(LogEntry("KEEP", "TOCs", state="FAILED", details=(message,)))
 
     def queue(self, passphrase: str = "") -> List[str]:
         if self.entries:
@@ -184,17 +184,19 @@ class ReadJob:
             self.files = files
 
             d.Rewind(runlist=r)
-            d.Read("/dev/null", runlist=r, count=self.TOC_BLOCKS)      # the first TOC is known already, read past it
+            d.Read("/dev/null", runlist=r, count=self.TOC_BLOCKS, affects="first TOC")      # known already, read past it
             decrypted: List[str] = []
             for f in self.files:
                 decrypted.append(f.Read(d, f.path.path, runlist=r, blocksize=blocksize, checksum=True))   # decrypted and summed on the way, "" for an empty plain file
-            step = d.Read(runlist=r, count=self.TOC_BLOCKS)
+            step = d.Read(runlist=r, count=self.TOC_BLOCKS, affects="last TOC")
             self._lastRead: str = step
-            self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id)
+            self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id,
+                                        action="CHECK", affects="last TOC")
             for f, ready in zip(self.files, decrypted):     # the checksums are in the last TOC: they are compared when it is read
                 f.Validate(runlist=r, dependsOn=self.lastToc, drive=d.id, waitFor=[ready] if ready else None, targetLater=True)
             rewound: str = d.Rewind(runlist=r, always=True)
-            Job.Add(Command("true"), runlist=r, waitFor=[rewound, self.lastToc], always=True, prepare=self._closing, drive=d.id)
+            Job.Add(Command("true"), runlist=r, waitFor=[rewound, self.lastToc], always=True, prepare=self._closing, drive=d.id,
+                    action="CLOSE", affects="restore")
 
             self.entries = [e.id for e in Job.queue if e.runlist == r]
         return self.entries

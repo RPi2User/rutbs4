@@ -19,7 +19,7 @@ import time
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
 from backend.Fingerprint import Fingerprint
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 from backend.Job import EntryState, Job
 from backend.TD_Pool import TD_Pool
 from backend.WriteJob import WriteJob
@@ -101,7 +101,7 @@ def main() -> int:
         showRunning(job)
     job.wait()
     print(job)
-    Log.get("JOB").log(logging.INFO if job.state == "COMPLETED" else logging.ERROR, "job %s", job.state, extra={"result": job.state})
+    Log.get("JOB").log(logging.INFO if job.state == "COMPLETED" else logging.ERROR, LogEntry("FINISHED", args.dir, state=job.state))
     return 0 if job.state == "COMPLETED" else 1
 
 

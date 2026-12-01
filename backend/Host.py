@@ -10,7 +10,7 @@ import psutil  # type: ignore
 
 from backend.CallCommand import CallCommand
 from backend.Job import EntryState, Job
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.Response import Response
 from backend.TapeDrive import TapeDrive
@@ -109,7 +109,8 @@ class Host:
             try:
                 self._release(drive, end)
             except Exception as ex:
-                Log.get("TAPE").error("%s: not released, %s: %s", drive.path, type(ex).__name__, ex, exc_info=True)
+                Log.get("TAPE").error(LogEntry("RELEASE", drive.path, state="FAILED", details=(f"{type(ex).__name__}: {ex}",)),
+                                      exc_info=True)
 
     def _release(self, drive: TapeDrive, end: float) -> None:
         """
@@ -126,7 +127,7 @@ class Host:
         for call in calls:
             call.status()
             if call.running:
-                Log.get("TAPE").info("waiting for %s", call.cmd)
+                Log.get("TAPE").info(LogEntry("WAIT", call.cmd))
             while call.running and time.monotonic() < end:
                 time.sleep(0.05)
                 call.status()
@@ -174,19 +175,19 @@ class Host:
     def deleteError(self, errorId: str) -> Response:
         if not Job.Forget(errorId):
             return self._answer(self._text(404, "No such error"))
-        Log.get("REST").info("error %s deleted", errorId)
+        Log.get("REST").info(LogEntry("DELETE_ERROR", errorId))
         return self._answer(self._text(200, "Error deleted"))
 
     def deleteErrors(self) -> Response:
         count: int = Job.Forget()
-        Log.get("REST").info("all errors deleted, %d", count)
+        Log.get("REST").info(LogEntry("DELETE_ERRORS", details=(f"{count} errors",)))
         return self._answer(self._text(200, f"{count} errors deleted"))
 
     def setThreadlimit(self, count: int) -> Response:
         threads: int = Job.DEFAULT_THREADLIMIT
         if not 1 <= count <= threads:
             return self._answer(self._text(400, f"ThreadLimit out of range, 1 to {threads}! Currently: {Job.limit}"))
-        Log.get("REST").info("thread limit %d -> %d", Job.limit, count)
+        Log.get("REST").info(LogEntry("CHANGE", "thread limit", change=(str(Job.limit), str(count))))
         Job.limit = count
         return self._answer(self._text(200, f"ThreadLimit set: {count} of {threads}"))
 
@@ -205,16 +206,16 @@ class Host:
     def _openLibrary(self) -> None:
         try:
             os.makedirs(self.tocDir, mode=0o700, exist_ok=True)
-            Log.get("TOC").info("TOC library: %s", self.tocDir)
+            Log.get("TOC").info(LogEntry("OPEN", self.tocDir, details=("TOC library",)))
         except OSError as ex:       # the host is online anyway
-            Log.get("TOC").error("The TOC library cannot be made: %s", ex)
+            Log.get("TOC").error(LogEntry("OPEN", self.tocDir, state="FAILED", details=("the TOC library cannot be made", str(ex))))
 
     def _heartbeats(self, interval: float) -> None:
         while not self._stopped.is_set():
             try:
                 self.beat()
             except Exception:       # the next one tries again, the thread never ends by itself
-                Log.get("REST").exception("the heartbeat failed")
+                Log.get("REST").exception(LogEntry("HEARTBEAT", state="FAILED"))
             self._stopped.wait(interval)
 
     def _seen(self) -> dict:
@@ -251,7 +252,7 @@ class Host:
         try:
             return [m._asdict() for m in Mount.list() if m.fstype not in Host.HIDDEN_FILESYSTEMS]
         except Exception as ex:
-            Log.get("REST").error("the mounts are unknown, %s: %s", type(ex).__name__, ex)
+            Log.get("REST").error(LogEntry("LIST", "mounts", state="FAILED", details=(f"{type(ex).__name__}: {ex}",)))
             return []
 
     def _gather(self) -> None:
@@ -265,7 +266,7 @@ class Host:
         except Exception as ex:
             problem: str = "[ERROR] the search for drives failed, " + type(ex).__name__ + ": " + str(ex)
             if problem != self.problem:         # once, not with every request
-                Log.get("TAPE").error("%s", problem, exc_info=True)
+                Log.get("TAPE").error(LogEntry("SEARCH", "drives", state="FAILED", details=(problem,)), exc_info=True)
             self.problem = problem
 
     def _tapeDrives(self) -> List[dict]:
@@ -285,7 +286,8 @@ class Host:
         except Exception as ex:
             if drive.path not in self._silent:      # once, not with every beat
                 self._silent.add(drive.path)
-                Log.get("TAPE").error("%s: could not be asked, %s: %s", drive.path, type(ex).__name__, ex, exc_info=True)
+                Log.get("TAPE").error(LogEntry("ASK", drive.path, state="FAILED", details=(f"{type(ex).__name__}: {ex}",)),
+                                      exc_info=True)
 
     @staticmethod
     def _describe(drive: TapeDrive) -> dict:
@@ -300,7 +302,7 @@ class Host:
             with open(path) as f:
                 return f.read().strip()
         except OSError as ex:
-            Log.get("REST").warning("the host has no fingerprint: %s", ex)
+            Log.get("REST").warning(LogEntry("READ", path, state="FAILED", details=("the host has no fingerprint", str(ex))))
             return ""
 
     @staticmethod

@@ -11,7 +11,7 @@ from unittest import mock
 from backend.CallCommand import CallCommand
 from backend.Command import Command
 from backend.Job import EntryState, Job
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
@@ -74,13 +74,13 @@ class UT_Host(unittest.TestCase):
     def test_AC_log(self) -> None:
         "the entries as JSON, only those after a number if asked; what is no number is 400"
         Log.setup("", io.StringIO())
-        Log.get("JOB").info("one")
-        Log.get("TAPE").error("two")
+        Log.get("JOB").info(LogEntry("one"))
+        Log.get("TAPE").error(LogEntry("two"))
         host = Host()
         response = host.log()
         self.assertEqual((response.status_code, response.mimetype), (200, "application/json"))
         entries = json.loads(response.get_data(as_text=True))
-        self.assertEqual([(e["domain"], e["level"], e["message"]) for e in entries], [("JOB", "INFO", "one"), ("TAPE", "ERROR", "two")])
+        self.assertEqual([(e["domain"], e["level"], e["action"]) for e in entries], [("JOB", "INFO", "one"), ("TAPE", "ERROR", "two")])
         later = json.loads(host.log(str(entries[0]["number"])).get_data(as_text=True))
         self.assertEqual(later, entries[1:])
         self.assertEqual(host.log("yesterday").status_code, 400)
@@ -123,7 +123,8 @@ class UT_Host(unittest.TestCase):
             self.assertEqual(Job.limit, 1)
             self.assertEqual(host.setThreadlimit(threads).status_code, 200)     # up again
             self.assertEqual(Job.limit, threads)
-        self.assertEqual(out.getvalue(), f"<6>REST  thread limit {threads} -> 1\n<6>REST  thread limit 1 -> {threads}\n")
+        self.assertEqual(out.getvalue(), "".join("<6>REST  " + change.ljust(29) + "thread limit\n"
+                                                 for change in (f"{threads} -> 1", f"1 -> {threads}")))
         print(".E_THREADLIMIT")
 
     def test_AF_status(self) -> None:
@@ -153,7 +154,7 @@ class UT_Host(unittest.TestCase):
         out = io.StringIO()
         Log.setup("", out, journal=True)
         self.assertEqual(self._host(machine_id=os.path.join(self.tmp, "missing")).uuid, "")
-        self.assertIn("<4>REST  the host has no fingerprint", out.getvalue())
+        self.assertIn("<4>REST  READ FAILED", out.getvalue())
         print(".G_NO_FINGERPRINT")
 
     def test_AH_drives(self) -> None:
@@ -202,7 +203,7 @@ class UT_Host(unittest.TestCase):
         data = json.loads(host.drives().get_data(as_text=True))
         self.assertEqual((data["tape_drives"], data["messages"]), ([], ["[ERROR] the search for drives failed, OSError: no sysfs today"]))
         self.assertEqual(host.status().status_code, 200)
-        self.assertEqual(out.getvalue().count("TAPE  [ERROR] the search for drives failed"), 1)
+        self.assertEqual(out.getvalue().count("TAPE  SEARCH FAILED"), 1)
 
         self._plug("nst0")
         host = self._host()
@@ -250,7 +251,7 @@ class UT_Host(unittest.TestCase):
             sleep(0.1)
         self.assertGreaterEqual(count, 3)
         self.assertEqual(len(beats), count)
-        self.assertIn("<3>REST  the heartbeat failed", out.getvalue())
+        self.assertIn("<3>REST  HEARTBEAT FAILED", out.getvalue())
         print(".M_BEATS")
 
     def test_AN_jobs_and_errors(self) -> None:
@@ -258,7 +259,7 @@ class UT_Host(unittest.TestCase):
         Log.setup("", io.StringIO())
         host = self._host()
         for caller, command in (("tape-A", "false"), ("tape-B", "sh -c 'exit 3'"), ("tape-C", "true")):
-            Job.Wait([Job.Add(Command(command), runlist=Job.NewList(caller), name="step")], 10)
+            Job.Wait([Job.Add(Command(command), runlist=Job.NewList(caller), action="step")], 10)
         Job.Refresh()
         jobs = {j["caller"]: j for j in json.loads(host.jobs().get_data(as_text=True))}
         self.assertEqual([jobs[c]["state"] for c in ("tape-A", "tape-B", "tape-C")], ["FAILED", "FAILED", "COMPLETED"])
@@ -286,7 +287,7 @@ class UT_Host(unittest.TestCase):
             open(host.tocDir, "w").close()
             host.start()
             host.stop()
-        self.assertIn("<3>TOC   The TOC library cannot be made", out.getvalue())
+        self.assertIn("<3>TOC   OPEN FAILED", out.getvalue())
         print(".O_LIBRARY")
 
     def test_AP_shutdown(self) -> None:
@@ -303,8 +304,8 @@ class UT_Host(unittest.TestCase):
             sleep(0.4)
             events.append("eject done")
 
-        call = Job.Add(CallCommand(eject), tape="a", name="EJECT")
-        process = Job.Add(Command("sleep 30"), tape="b", name="WRITE")
+        call = Job.Add(CallCommand(eject), tape="a", action="EJECT")
+        process = Job.Add(Command("sleep 30"), tape="b", action="WRITE")
         later: list = []
         Job.Add(Command("true"), dependsOn=call, then=lambda: later.append("started"))
         Job.Work(20)
@@ -338,7 +339,7 @@ class UT_Host(unittest.TestCase):
         self._plug("nst1")
         host.beat()
         stuck = threading.Event()
-        call = Job.Add(CallCommand(stuck.wait), tape="a", name="REWIND")
+        call = Job.Add(CallCommand(stuck.wait), tape="a", action="REWIND")
         Job.Refresh()
         self.addCleanup(stuck.set)
         asked: list = []

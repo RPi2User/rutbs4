@@ -591,11 +591,11 @@ class UT_Job(unittest.TestCase):
         Log.setup("", out, journal=True)
         try:
             Job.Run(Command("true"))                                            # urgent: DEBUG, not shown
-            ok: str = Job.Add(Command("sleep 0.2"), name="sleeps")
-            bad: str = Job.Add(Command("sh -c 'echo broken >&2; exit 3'"), tape="drive", name="fails")
+            ok: str = Job.Add(Command("sleep 0.2"), action="sleeps")
+            bad: str = Job.Add(Command("sh -c 'echo broken >&2; exit 3'"), tape="drive", action="fails")
             unnamed: str = Job.Add(Command("true"))
-            slow: str = Job.Add(Command("sleep 5"), name="too slow", deadlineMs=200)
-            prep: str = Job.Add(Command("true"), prepare=lambda: 1 / 0, name="needs a file")
+            slow: str = Job.Add(Command("sleep 5"), action="too slow", deadlineMs=200)
+            prep: str = Job.Add(Command("true"), prepare=lambda: 1 / 0, action="needs a file")
             self.assertTrue(Job.Wait([ok, bad, unnamed, slow, prep], 10))
         finally:
             lines: list = out.getvalue().splitlines()
@@ -613,11 +613,11 @@ class UT_Job(unittest.TestCase):
         self.assertTrue(failed.startswith("<3>") and "FAILED" in failed and "TAPE" in failed, failed)
         at: int = lines.index(failed)                                            # why: under the name, indented
         self.assertEqual(lines[at + 1:at + 3], ["<3>JOB   " + " " * 29 + "exit code 3", "<3>JOB   " + " " * 29 + "STDERR: broken"])
-        entry: dict = [e for e in kept if e["message"] == "fails" and e["job"]["event"] == "END"][0]
-        job: dict = entry["job"]
-        self.assertEqual((job["kind"], job["state"], job["exit_code"], job["errors"], job["stderr"], job["id"], job["drive"]),
-                         ("TAPE", "FAILED", 3, [], "broken", bad, "drive"))
-        self.assertGreaterEqual(job["elapsed_ms"], 0)
+        entry: dict = [e for e in kept if e["action"] == "fails" and e["event"] == "END"][0]
+        self.assertEqual((entry["state"], entry["exit_code"], entry["stderr"]), ("FAILED", 3, "broken"))
+        self.assertEqual(entry["job"], {"id": bad, "drive": "drive", "kind": "TAPE"})
+        self.assertNotIn("details", entry)
+        self.assertGreaterEqual(entry["elapsed_ms"], 0)
         killed: str = [l for l in entries if " END " in l and l.endswith("too slow")][0]
         self.assertTrue(killed.startswith("<4>") and "KILLED" in killed, killed)
         self.assertTrue(any(l.endswith("true") for l in entries))                # no name: the command
@@ -717,9 +717,9 @@ class UT_Job(unittest.TestCase):
 
         def write(caller: str, command: str = "sh -c 'echo broken >&2; exit 3'") -> str:
             r: str = Job.NewList(caller)
-            bad: str = Job.Add(Command(command), runlist=r, name="WRITE x")
-            follows: str = Job.Add(Command("true"), runlist=r, dependsOn=bad, name="never")
-            closing: str = Job.Add(Command("sleep 0.3"), runlist=r, always=True, name="REWIND")
+            bad: str = Job.Add(Command(command), runlist=r, action="WRITE", affects="x")
+            follows: str = Job.Add(Command("true"), runlist=r, dependsOn=bad, action="never")
+            closing: str = Job.Add(Command("sleep 0.3"), runlist=r, always=True, action="REWIND")
             Job.Wait([bad, follows], 10)
             self.assertEqual(Job.Errors(), self.before)         # the closing step still runs: not yet
             self._run(closing)
@@ -729,8 +729,8 @@ class UT_Job(unittest.TestCase):
         write("tape-A")
         [error] = Job.Errors()
         self.assertEqual((error["caller"], error["count"]), ("tape-A", 1))
-        self.assertEqual(error["errors"], [{"step": "WRITE x", "exit_code": 3, "message": "broken"}])
-        self.assertEqual([e["name"] for e in error["entries"]], ["WRITE x", "never", "REWIND"])     # the whole list
+        self.assertEqual(error["errors"], [{"action": "WRITE", "affects": "x", "exit_code": 3, "message": "broken"}])
+        self.assertEqual([e["action"] for e in error["entries"]], ["WRITE", "never", "REWIND"])     # the whole list
         Job.Refresh()
         self.assertEqual(Job.Errors()[0]["count"], 1)           # once
 
@@ -777,7 +777,7 @@ class UT_Job(unittest.TestCase):
         done: list = []
         good: str = Job.Add(Command("true"), then=lambda: done.append("good"))
         bad: str = Job.Add(Command("false"), then=lambda: done.append("bad"))
-        broken: str = Job.Add(Command("true"), then=lambda: 1 / 0, name="followed")
+        broken: str = Job.Add(Command("true"), then=lambda: 1 / 0, action="followed")
         child: str = Job.Add(Command("true"), dependsOn=broken)
         self.assertTrue(Job.Wait([good, bad, child], 10))
         Job.Refresh()
@@ -793,7 +793,7 @@ class UT_Job(unittest.TestCase):
         out: io.StringIO = io.StringIO()
         Log.setup("", out, journal=True)
         self.addCleanup(Log.setup, "", io.StringIO())
-        Job.Add(Command("true"), name="ended, nobody looked")
+        Job.Add(Command("true"), action="ended, nobody looked")
         Job.Refresh()
         sleep(0.3)
         Job.Flush()
@@ -801,7 +801,7 @@ class UT_Job(unittest.TestCase):
         Job.Add(Command("sleep 5"))
         Job.Refresh()
         Job.Flush()
-        self.assertIn("flush: 1 running Entries killed", out.getvalue())
+        self.assertIn("1 running entries killed", out.getvalue())
         print(".BG_FLUSH_COUNTS")
 
 if __name__ == '__main__':

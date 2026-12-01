@@ -3,7 +3,7 @@ import os
 import re
 from typing import Dict, List
 
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 from backend.TapeDrive import TapeDrive
 
 class TD_Pool:
@@ -128,7 +128,7 @@ class TD_Pool:
                     self.messages.append(problem)
                     if problem not in self._reported:
                         self._reported.add(problem)
-                        Log.get("TAPE").error("%s", problem, exc_info=True)
+                        Log.get("TAPE").error(LogEntry("SETUP", first[0], state="FAILED", details=(problem,)), exc_info=True)
                     continue
                 drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
                 drive.model = drive.model or info["model"]

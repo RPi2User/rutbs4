@@ -4,7 +4,7 @@ import subprocess
 import json
 import threading
 import time
-from typing import List
+from typing import List, Tuple
 
 class Command:
 
@@ -157,6 +157,10 @@ class Command:
         self.status()
         if not self.quiet:
             print("[EXEC] " + json.dumps(self._asdict(), indent=2))
+
+    def describe(self) -> Tuple[str, str]:
+        "`(action, affects)` of a `Job` Entry that was not given any"
+        return "RUN", self.cmd[:100]
 
     def feed(self, data: bytes) -> None:
         """The standard input, for a command made with `stdin=b""` that gets its content later (a TOC that is sealed right before it is written)."""
