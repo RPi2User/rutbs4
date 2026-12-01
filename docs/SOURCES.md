@@ -398,10 +398,11 @@ BlockSizeBenchmark.pick(results, ideal)  # the rule alone
 
 ### Fingerprint.py
 
-The identity of a tape, see DESIGN.md: `Fingerprint.of(drive)` is the known one (chip, else first TOC, `""` if none),
-`Fingerprint.format(drive)` makes a new one for good (chip, else a `FORMATTED` TOC at the begin of the tape: destroys the data).
-`format_tape.py [--yes]` does it from the command line and asks first. `WriteJob` needs the fingerprint and refuses without it;
-`ReadJob` refuses a `FORMATTED` tape ("formatted and holds no files"). `UT_Fingerprint.py` tests it on a fake tape.
+The identity of a tape, see DESIGN.md: `Fingerprint.of(drive)` reads the leading TOC and returns its fingerprint, `ValueError`
+with the reason if there is none to read. `Fingerprint.format(drive)` makes a new one for good: a `BLANK` TOC at the begin of the
+tape (destroys the data), and a copy in the chip. `format_tape.py [--yes]` does it from the command line and asks first.
+`WriteJob.queue()` and `ReadJob.open()` read the TOC before anything else; `ReadJob` refuses a `BLANK` tape ("blank, it holds no
+files"). `UT_Fingerprint.py` tests it on a fake tape.
 
 ### WriteJob.py
 
@@ -416,8 +417,8 @@ print(job)       # state and the state of every file
 ```
 
 - `WriteJob(inputDir, tapeDrive, passphrase, tocDir="", checksum=SHA256,
-  encryption=AES256CBC, eject=False, unencrypted=False, fingerprint="")`. `fingerprint` is the one in the
-  cartridge memory of the tape; without one a new one is made.
+  encryption=AES256CBC, eject=False, unencrypted=False)`. `queue()` takes the fingerprint from the leading TOC of the tape and
+  raises `ValueError` if there is none to read.
 - No passphrase is refused ("Passphrase for encryption required") unless `unencrypted=True`; then
   the TOC removes all encryption and a passphrase is refused as well (they exclude each other).
   `encryption=NONE` without `unencrypted` is refused too.

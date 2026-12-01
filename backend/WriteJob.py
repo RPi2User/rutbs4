@@ -5,6 +5,7 @@ from typing import List
 
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
+from backend.Fingerprint import Fingerprint
 from backend.Folder import Folder
 from backend.Job import EntryState, Job
 from backend.Log import Log, LogEntry
@@ -31,20 +32,23 @@ class WriteJob:
 
     | `WriteJob.`        | Description                                                          |
     |--------------------|----------------------------------------------------------------------|
-    | `queue()`          | Checks the request, queues everything, returns the ids               |
+    | `queue()`          | Checks the request, reads the leading TOC, queues everything, returns the ids |
     | `wait(timeout)`    | Blocks until everything is finished, False on timeout                |
     | `state`            | `NEW`, `RUNNING`, `COMPLETED` or `FAILED`                            |
     | `folder`, `toc`    | what is written; `folder.files[n].state` is the result per file      |
     | `messages`         | what did not go as asked although the tape may be good (no TOC copy) |
 
     `queue()` refuses the request up front if the folder is empty, the tape is missing or write
-    protected or the files do not fit the native capacity of the tape. There is no encrypted copy of a file: the
+    protected, the files do not fit the native capacity of the tape or there is no leading TOC. There is no encrypted copy of a file: the
     encryption is part of the tape write (`openssl ... < file | dd of=/dev/nstX`), the disk holds the originals only.
     The two TOCs are the standard input of their `dd`, nothing is written to disk but their copies in the library `tocDir`
     (`TableOfContent.keep()`, no library if it is `""`). A TOC gets there when it is on the tape: after its step completed,
     exactly the bytes that were written. A copy that cannot be kept changes nothing for the tape or the job, it is in
-    `messages` and an ERROR in the log. `fingerprint` is the identity of the tape and required: it comes
-    from `Fingerprint.of()` (its cartridge memory, or its first TOC); a write never makes one, only `Fingerprint.format()` does.
+    `messages` and an ERROR in the log.
+
+    A tape is only written if its leading TOC was read cleanly: `queue()` reads it (`Fingerprint.of()`, the tape is rewound
+    before and after) and takes the fingerprint from it. Otherwise it raises `ValueError` and nothing is written: the
+    operator changes the tape or formats it. A write never makes a fingerprint, only `Fingerprint.format()` does.
 
     Without a passphrase the request is refused ("Passphrase for encryption required"), unless
     `unencrypted=True`: then the TOC removes all encryption (see `TableOfContent.removeEncryption()`),
@@ -54,9 +58,7 @@ class WriteJob:
 
     def __init__(self, inputDir: str, tapeDrive: TapeDrive, passphrase: str, tocDir: str = "",
                  checksum: ChecksumType = ChecksumType.SHA256, encryption: E_Mode = E_Mode.AES256CBC,
-                 eject: bool = False, unencrypted: bool = False, fingerprint: str = ""):
-        if not fingerprint:
-            raise ValueError("The tape has no fingerprint: format it first (Fingerprint.format), a write never makes one")
+                 eject: bool = False, unencrypted: bool = False):
         if unencrypted and passphrase:
             raise ValueError("A passphrase and unencrypted exclude each other")
         if not unencrypted and not passphrase:
@@ -76,7 +78,8 @@ class WriteJob:
         self._written: dict = {}        # "leading" / "trailing" -> the TOC as it goes to the tape
 
         self.folder: Folder = Folder(inputDir, checksum, encryption)
-        self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit, fingerprint))
+        self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit))
+        self.toc.header.fingerprint = ""        # that of the tape, `queue()` reads it
         if unencrypted:
             self.toc.removeEncryption()
 
@@ -119,6 +122,7 @@ class WriteJob:
         if self.entries:
             raise RuntimeError("This job is queued already")
         self._check()
+        self.toc.header.fingerprint = Fingerprint.of(self.drive)
 
         with Job.lock:      # a job of the tape: it replaces the results of the last one, JobBusy while that one runs
             r: str = Job.NewList(self.toc.header.fingerprint, self.runlist)

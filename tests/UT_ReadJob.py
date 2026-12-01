@@ -7,6 +7,7 @@ import unittest
 # Module imports
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode, Key
+from backend.Fingerprint import Fingerprint
 from backend.File import File, FileState
 from backend.Folder import Folder
 from backend.Job import Job
@@ -17,7 +18,7 @@ from backend.Command import Command
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive, TD_State
-from tests.fixtures import FakeTapeDrive
+from tests.fixtures import FakeTapeDrive, blankToc
 from backend.WriteJob import WriteJob
 
 
@@ -254,7 +255,9 @@ class UT_ReadJob(unittest.TestCase):
     def _written(self, tmp: str, unencrypted: bool = False) -> tuple:
         os.makedirs(os.path.join(tmp, "tape"))
         td: FakeTape = FakeTape(os.path.join(tmp, "tape"))
-        write: WriteJob = WriteJob(self._input(tmp), td, "" if unencrypted else self.PASSPHRASE, fingerprint="ut-tape", unencrypted=unencrypted)
+        with open(os.path.join(td.directory, "0"), "w") as f:       # a formatted tape
+            f.write(blankToc(td))
+        write: WriteJob = WriteJob(self._input(tmp), td, "" if unencrypted else self.PASSPHRASE, unencrypted=unencrypted)
         write.queue()
         self.assertTrue(write.wait(120))
         self.assertEqual(write.state, "COMPLETED", str(write))
@@ -388,7 +391,8 @@ class UT_ReadJob(unittest.TestCase):
             tocs: str = os.path.join(tmp, "tocs"); os.makedirs(tocs)
             target: str = os.path.join(tmp, "restored")
 
-            write: WriteJob = WriteJob(src, td, self.PASSPHRASE, fingerprint="ut-tape", tocDir=tocs)    # never ejects
+            Fingerprint.format(td)
+            write: WriteJob = WriteJob(src, td, self.PASSPHRASE, tocDir=tocs)    # never ejects
             write.queue()
             self.assertTrue(write.wait(600))
             self.assertEqual(write.state, "COMPLETED", str(write))

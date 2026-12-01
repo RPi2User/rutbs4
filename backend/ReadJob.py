@@ -101,7 +101,7 @@ class ReadJob:
                 d.Rewind(runlist=r, always=True),
             ]
         Job.Wait(ids)
-        self._first = self._text(ids[1])
+        self._first = "" if Job.Failed(r) else self._text(ids[1])     # only a cleanly read one counts
 
         if not self._first:
             why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a tbkd TOC"
@@ -167,8 +167,8 @@ class ReadJob:
         plan: dict = TableOfContent.open(self._first, passphrase)       # TOC_WrongPassphrase: nothing is queued
         if plan["header"]["state"] == TOC_State.FAILED.name:
             raise ValueError("The job that wrote this tape failed, the tape is not valid")
-        if plan["header"]["state"] == TOC_State.FORMATTED.name:
-            raise ValueError("The tape is formatted and holds no files")
+        if plan["header"]["state"] == TOC_State.BLANK.name:
+            raise ValueError("The tape is blank, it holds no files")
         blocksize: str = plan["header"]["blocksize"]
         TapeDrive.blockBytes(blocksize)                                 # ValueError, it goes into a command
 

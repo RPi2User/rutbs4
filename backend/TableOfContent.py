@@ -24,7 +24,7 @@ class TOC_State(Enum):
     IDLE = 0        # first TOC: the plan, nothing finished (no write is running while it is sealed)
     COMPLETE = 1    # trailing TOC: everything is on the tape
     FAILED = 2      # trailing TOC of an aborted job
-    FORMATTED = 3   # the only TOC of a tape that was formatted: it has an identity and no files (see Fingerprint)
+    BLANK = 3       # the only TOC of a freshly formatted tape: it has an identity and no files (see Fingerprint)
 
 class TOC_WrongPassphrase(Exception):
     pass

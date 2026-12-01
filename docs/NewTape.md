@@ -2,7 +2,7 @@
 
 Measured on 2026-12-01 with a factory new LTO-8 cartridge in an IBM ULT3580-HH8, Linux 7.0, `st` driver. A used LTO-3
 cartridge (IBM ULTRIUM-TD3, Linux 6.12) answers the same way after a short erase: `Input/output error`, `BLANK CHECK`, end of
-data, and `write_folder_to_tape.py` refuses it for the missing fingerprint. A factory new one was seen on the LTO-8 only.
+data, and a write is refused. A factory new one was seen on the LTO-8 only.
 
 - `dd` cannot read a tape that has no recorded data: `Input/output error`. That is no defect.
 - Any write ends this, it does not have to be `dd`: one filemark is enough.
@@ -50,17 +50,17 @@ known.
 
 ## What the operator has to do
 
-A blank tape has no fingerprint, and a write never makes one. `write_folder_to_tape.py` refuses with "The tape has no
-fingerprint. Format it first", `WriteJob` refuses as well, nothing is written. The log shows the failed `READ first TOC`.
-**tbkd does not format on its own**, the operator decides:
+A tape is only used if its leading TOC was read cleanly. A blank tape has none: a write job and a restore are refused with the
+reason, for example `Cannot read the first TOC: dd: error reading '/dev/nst0': Input/output error. Change the tape, or format it`.
+Nothing is written. **tbkd does not format on its own**, the operator decides:
 
-1. Check which tape is in the drive. The same message comes for a tape of somebody else, and for a tape without a fingerprint
-   in the chip whose first TOC cannot be read (drive or media error, a rewind that fails). Such a tape may hold data.
-2. Format it: `python3 format_tape.py`. With a usable chip only the chip is written and **the tape stays blank**, `dd` still
-   fails until the first write. Without one a TOC goes to the begin of the tape, which destroys what was on it.
+1. Check which tape is in the drive. The same refusal comes for a tape of somebody else and for a tape whose leading TOC cannot
+   be read (drive or media error, a rewind that fails). Such a tape may hold data; the reason says what happened.
+2. Change the tape, or format it: `python3 format_tape.py`. That writes a TOC with state `BLANK` to the begin of the tape, which
+   destroys what was on it, and copies the fingerprint into the chip if that takes it.
 
 The chip is unusable behind a controller whose Linux driver allows 12 byte commands only (seen with `aic79xx`): READ and WRITE
-ATTRIBUTE need 16, the kernel refuses them (host status `0x05`).
+ATTRIBUTE need 16, the kernel refuses them (host status `0x05`). Nothing depends on it.
 
 ## Making a tape blank again
 
@@ -72,4 +72,4 @@ sg_raw /dev/nst0 19 00 00 00 00 00      # ERASE(6), LONG = 0
 mt -f /dev/nst0 rewind
 ```
 
-The chip is not touched: a fingerprint in it stays, tbkd still takes the tape as formatted.
+The chip is not touched and keeps its fingerprint, but without the TOC the tape counts as unformatted.

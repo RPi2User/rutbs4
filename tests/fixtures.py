@@ -7,7 +7,11 @@ import tempfile
 import unittest
 from typing import List, Tuple
 
+from backend.Checksum import ChecksumType
 from backend.Command import Command
+from backend.Encryption import E_Mode
+from backend.Folder import Folder
+from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
 from backend.Tape import Tape
 from backend.TapeDrive import TapeDrive
 
@@ -30,6 +34,16 @@ def raw(path: str, size: int, seed: int = 1) -> str:
 def digest(path: str, algorithm: str) -> str:
     with open(path, "rb") as f:
         return hashlib.file_digest(f, algorithm).hexdigest()
+
+
+def blankToc(drive: TapeDrive, fingerprint: str = "ut-tape") -> str:
+    "what a formatted tape begins with"
+    header: TOC_Header = TOC_Header(drive, 1, fingerprint)
+    header.state = TOC_State.BLANK
+    with tempfile.TemporaryDirectory() as empty:
+        toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)
+    toc.removeEncryption()
+    return toc.seal()
 
 
 class FakeTapeDrive(TapeDrive):
