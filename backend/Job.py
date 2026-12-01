@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Optional
 
 from backend.Command import Command
 from backend.ErrorArchive import ErrorArchive
-from backend.Log import Log
+from backend.Log import JobRef, Log, LogEntry
 
 log = Log.get("JOB")
 
@@ -35,11 +35,13 @@ class Entry():
 
     Entry.__init__(command: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
                    prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-                   startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = ""):
+                   startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "", action: str = "", affects: str = ""):
     - Requires
         - A Command that has not been started yet
     - Supports
         - tape:      id of the drive if this Command uses it (scheduling: one at a time, in order)
+        - action, affects: what the step does and to what, e.g. `WRITE` and the file, for the log and the registry.
+                     Without an `action` the Command says both (`Command.describe()`)
         - drive:     id of the drive (its wwid) whose request the Entry belongs to, also for checksum,
                      encryption and closing steps. A tape Entry belongs to its own drive. `""` = no drive
         - dependsOn: id of the parent Entry, which must be COMPLETED first
@@ -59,6 +61,8 @@ class Entry():
     |------------------|--------------|-------------------------------------------------|
     | `self.id`        | `str`        | UUID, returned by `Job.Add()`                   |
     | `self.command`   | `Command`    | The work itself                                 |
+    | `self.action`    | `str`        | What it does, see `action` above                |
+    | `self.affects`   | `str`        | To what, see `affects` above                    |
     | `self.tape`      | `str`        | Drive id, `""` for CPU/Disk work                |
     | `self.drive`     | `str`        | Drive id of the request, see `drive` above      |
     | `self.caller`    | `str`        | Who asked for it, see `Job`, `""` if unknown    |
@@ -75,11 +79,15 @@ class Entry():
 
     def __init__(self, command: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
                  prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-                 startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "", name: str = "",
+                 startAfterCreate: bool = False, deadlineMs: int = 0, drive: str = "", action: str = "", affects: str = "",
                  then: Callable[[], None] | None = None) -> None:
         self.then: Callable[[], None] | None = then
         self.id: str = str(uuid.uuid4())
-        self.name: str = name or command.cmd[:100]      # what the journal says, see `Job.journal`
+        if not action:
+            action, described = command.describe()
+            affects = affects or described
+        self.action: str = action                       # what the journal says, see `Job.journal`
+        self.affects: str = affects
         self.prepare: Callable[[], None] | None = prepare
         self.error: str = ""
         self.command: Command = command
@@ -107,7 +115,8 @@ class Entry():
     def _asdict(self) -> dict:
         _out: dict = {
             "id": self.id,
-            "name": self.name,
+            "action": self.action,
+            "affects": self.affects,
             "state": self.state.name,
             "tape": self.tape,
             "drive": self.drive,
@@ -237,7 +246,7 @@ class Job():
     @staticmethod
     def Add(cmd: Command, tape: str = "", dependsOn: str = "", runlist: str = "", always: bool = False,
             prepare: Callable[[], None] | None = None, waitFor: List[str] | None = None,
-            urgent: bool = False, deadlineMs: int | None = None, drive: str = "", name: str = "",
+            urgent: bool = False, deadlineMs: int | None = None, drive: str = "", action: str = "", affects: str = "",
             then: Callable[[], None] | None = None) -> str:
         with Job.lock:
             if id(cmd) in Job.commands:
@@ -246,7 +255,8 @@ class Job():
             if urgent:
                 if tape or dependsOn or runlist or always or prepare or waitFor or then:
                     raise ValueError("ERROR: An urgent Entry stands alone: no tape, parent, runlist, prepare or then")
-                _u: Entry = Entry(cmd, startAfterCreate=True, deadlineMs=Job.DEFAULT_DEADLINE_MS if deadlineMs is None else deadlineMs, drive=drive)    # starts the Command
+                _u: Entry = Entry(cmd, startAfterCreate=True, deadlineMs=Job.DEFAULT_DEADLINE_MS if deadlineMs is None else deadlineMs,
+                                  drive=drive, action=action, affects=affects)     # starts the Command
                 _u.caller = Job.PollCaller()
                 Job.urgent.append(_u)
                 Job._register(_u)
@@ -257,12 +267,13 @@ class Job():
             for parent in ([dependsOn] if dependsOn else []) + list(waitFor or []):
                 Job.Get(parent)         # raises LookupError if the parent is unknown
 
-            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive, name=name,
-                              then=then)
+            _e: Entry = Entry(cmd, tape, dependsOn, runlist, always, prepare, waitFor, deadlineMs=deadlineMs or 0, drive=drive, action=action,
+                              affects=affects, then=then)
             _e.caller = Job.lists.get(runlist, "") if runlist else Job.PollCaller()
             Job.queue.append(_e)
             Job._register(_e)
-            log.debug("queued %s: %s, drive %s, runlist %s, after %s", _e.id, _e.name, tape or "-", runlist or "-", ", ".join(_e.parents) or "-")
+            log.debug(LogEntry(_e.action, _e.affects, event="QUEUE", job=Job._ref(_e),
+                               details=(f"runlist {runlist or '-'}, after {', '.join(_e.parents) or '-'}",)))
             Job._updateState(_e)        # parent might already be COMPLETED
             if _e.runlist in Job.aborted and not _e.always:
                 _e.state = EntryState.FAILED
@@ -400,7 +411,7 @@ class Job():
                             entry.command.kill()
                             killed += 1
                 if killed:
-                    log.warning("flush: %d running Entries killed%s", killed, " of drive " + drive if drive else "")
+                    log.warning(LogEntry("FLUSH", drive, details=(f"{killed} running entries killed",)))
                 Job._remove({e.id for e in Job.queue + Job.urgent if mine(e)})
             else:
                 Job._updateStates()
@@ -534,7 +545,7 @@ class Job():
     def _updateAborted() -> None:
         aborted: set = {e.runlist for e in Job.queue if e.runlist and e.state in {EntryState.FAILED, EntryState.KILLED}}
         for runlist in sorted(aborted - Job.aborted):
-            log.warning("runlist %s is aborted, what is left of it does not run (the closing steps do)", runlist)
+            log.warning(LogEntry("ABORT", runlist, details=("what is left of this runlist does not run, the closing steps do",)))
         Job.aborted = aborted
 
     @staticmethod
@@ -564,7 +575,7 @@ class Job():
                 try:
                     e.then()
                 except Exception as ex:     # the step itself is done, whatever follows it
-                    log.error("%s: done, but what follows failed, %s: %s", e.name, type(ex).__name__, ex)
+                    Job.journal(e, "THEN", f"what follows failed, {type(ex).__name__}: {ex}")
         elif e.deadlineMs > 0 and time.monotonic() > e.deadline:
             e.command.kill()
             e.command.killed = True
@@ -574,29 +585,30 @@ class Job():
             Job.journal(e, "END")
 
     @staticmethod
-    def journal(e: Entry, what: str) -> None:
+    def journal(e: Entry, event: str, error: str = "") -> None:
         """
-        One line for the domain JOB when an Entry starts and ends: `START` or `END`, `TAPE` or `CPU` (a drive, or CPU and disk
-        work; `SYS` for an urgent system command), how it ended and how long it ran, and its name. The time comes from `Log`. Read
-        side by side the lines show what ran at the same time. Urgent system commands are DEBUG, they would only be noise.
-        A failed Entry gets a second line with its exit code and the last line it wrote to STDERR.
+        One log entry of the domain JOB when an Entry starts (`START`) and ends (`END`), see `LogEntry`. Read side by side the
+        entries show what ran at the same time. Urgent system commands are DEBUG, they would only be noise. `error` is what went
+        wrong outside the Command: it could not be started (`END`), or what follows it failed (`THEN`). `exit_code`, `details`
+        and `stderr` (its last line) are filled only if something went wrong.
         """
-        kind: str = "SYS" if e.urgent else "TAPE" if e.tape else "CPU"
+        ran: bool = e.command.didRun
+        failed: bool = e.state in {EntryState.FAILED, EntryState.KILLED}
         level: int = logging.DEBUG if e.urgent else logging.INFO
-        line: str = what.ljust(5) + " " + kind.ljust(4) + " "
-        if what == "END":
-            line += e.state.name.ljust(9) + ("%.1fs" % (e.command.elapsed_ms() / 1000)).rjust(8) + " "
-            if not e.urgent and e.state is EntryState.KILLED:
-                level = logging.WARNING
-            elif not e.urgent and e.state is EntryState.FAILED:
-                level = logging.ERROR
-        else:
-            line += " " * 18
-        log.log(level, "%s", line + e.name, extra={"kind": kind, "result": e.state.name if what == "END" else ""})
-        if what == "END" and e.state in {EntryState.FAILED, EntryState.KILLED}:
-            last: str = e.command.stderr[-1].strip() if e.command.stderr else ""
-            log.log(level, "%s: exit code %s%s%s", e.name, e.command.exitCode, ", " if e.command.status_msg else "",
-                    "; ".join(e.command.status_msg) + (", STDERR: " + last if last else ""))
+        if error:
+            level = logging.ERROR
+        elif failed and not e.urgent:
+            level = logging.WARNING if e.state is EntryState.KILLED else logging.ERROR
+        log.log(level, LogEntry(
+            e.action, e.affects, event=event, state=e.state.name, job=Job._ref(e),
+            elapsed_ms=e.command.elapsed_ms() if event == "END" and ran else None,
+            exit_code=e.command.exitCode if failed and ran else None,
+            details=(error,) if error else tuple(e.command.status_msg) if failed else (),
+            stderr=e.command.stderr[-1].strip() if failed and e.command.stderr else ""))
+
+    @staticmethod
+    def _ref(e: Entry) -> JobRef:
+        return JobRef(e.id, e.drive, "SYS" if e.urgent else "TAPE" if e.tape else "CPU")
 
     @staticmethod
     def _trimUrgent() -> None:
@@ -646,7 +658,7 @@ class Job():
                 except Exception as ex:     # whatever the Command needed could not be made: it must not run
                     e.error = type(ex).__name__ + ": " + str(ex)
                     e.state = EntryState.FAILED
-                    log.error("%s: prepare failed, %s", e.name, e.error)
+                    Job.journal(e, "END", "prepare failed, " + e.error)
                     continue
 
             try:
@@ -654,7 +666,7 @@ class Job():
             except Exception as ex:         # no process (out of memory, no file descriptor left): this Entry fails, the scheduler goes on
                 e.error = type(ex).__name__ + ": " + str(ex)
                 e.state = EntryState.FAILED
-                log.error("%s: the process did not start, %s", e.name, e.error)
+                Job.journal(e, "END", "the process did not start, " + e.error)
                 continue
             e.state = EntryState.RUNNING
             if e.deadlineMs > 0:
@@ -720,7 +732,7 @@ class Job():
     @staticmethod
     def _setState(new: JobState) -> None:
         if new is not Job.state:
-            log.info("job %s -> %s", Job.state.name, new.name)
+            log.info(LogEntry("CHANGE", change=(Job.state.name, new.name)))
             Job.state = new
 
 class JobScheduler(threading.Thread):
@@ -746,6 +758,6 @@ class JobScheduler(threading.Thread):
             except Exception:
                 error: str = traceback.format_exc()
                 if error != self.error:
-                    log.error("Job.Refresh() failed, the scheduler goes on:\n%s", error)
+                    log.error(LogEntry("REFRESH", state="FAILED", details=("Job.Refresh() failed, the scheduler goes on", error)))
                 self.error = error
             time.sleep(self.delay / 1000)

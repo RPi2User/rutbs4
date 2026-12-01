@@ -38,7 +38,7 @@ class UT_Tbkd(unittest.TestCase):
         response = self.client.get("/host/version")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), Version._asdict())
-        self.assertRegex(self.out.getvalue(), r"^<7>REST  GET /host/version -> 200 \(\d+ ms\)\n$")
+        self.assertRegex(self.out.getvalue(), r"^<7>REST  GET -> 200 \(\d+ ms\) +/host/version\n$")
         print(".A_VERSION")
 
     def test_AB_swagger(self) -> None:
@@ -55,8 +55,8 @@ class UT_Tbkd(unittest.TestCase):
         "an unknown path is 404, a wrong method 405 and, as it wants to change something, an INFO entry"
         self.assertEqual(self.client.get("/host/nothing").status_code, 404)
         self.assertEqual(self.client.post("/host/version").status_code, 405)
-        self.assertIn("<7>REST  GET /host/nothing -> 404", self.out.getvalue())
-        self.assertIn("<6>REST  POST /host/version -> 405", self.out.getvalue())
+        self.assertRegex(self.out.getvalue(), r"<7>REST  GET -> 404 \(\d+ ms\) +/host/nothing\n")
+        self.assertRegex(self.out.getvalue(), r"<6>REST  POST -> 405 \(\d+ ms\) +/host/version\n")
         print(".C_REFUSED")
 
     def test_AD_error(self) -> None:
@@ -65,8 +65,8 @@ class UT_Tbkd(unittest.TestCase):
             self.assertEqual(self.client.get("/host/version").status_code, 500)
         lines = self.out.getvalue().splitlines()
         self.assertTrue(all(line.startswith("<3>REST  ") for line in lines), lines)
-        self.assertIn("<3>REST  RuntimeError: broken", lines)
-        self.assertIn("GET /host/version -> 500", lines[-1])
+        self.assertIn("<3>REST  " + " " * 29 + "RuntimeError: broken", lines)
+        self.assertRegex(lines[-1], r"GET -> 500 \(\d+ ms\) +/host/version$")
         print(".D_ERROR")
 
     def test_AE_log(self) -> None:
@@ -74,9 +74,9 @@ class UT_Tbkd(unittest.TestCase):
         self.client.post("/host/version")
         entries = self.client.get("/host/log").get_json()
         self.assertEqual(entries[-1]["domain"], "REST")
-        self.assertIn("POST /host/version -> 405", entries[-1]["message"])
+        self.assertEqual([entries[-1][key] for key in ("action", "affects", "status")], ["POST", "/host/version", 405])
         newer = self.client.get(f"/host/log?after={entries[-1]['number']}").get_json()
-        self.assertEqual([e["message"].split(" (")[0] for e in newer], ["GET /host/log -> 200"])      # the first read, REST=DEBUG
+        self.assertEqual([(e["action"], e["affects"], e["status"]) for e in newer], [("GET", "/host/log", 200)])      # the first read, REST=DEBUG
         self.assertEqual(self.client.get("/host/log?after=x").status_code, 400)
         print(".E_LOG")
 

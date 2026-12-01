@@ -27,7 +27,7 @@ from werkzeug.serving import make_server
 
 from backend.Host import Host
 from backend.Job import Job
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 from backend.Response import Response
 from backend.Version import Version
 
@@ -54,7 +54,7 @@ def log_request(response: FlaskResponse) -> FlaskResponse:     # also the 404 an
     else:
         level = logging.INFO
     ms: float = (time.monotonic() - g.start) * 1000
-    Log.get("REST").log(level, "%s %s -> %d (%.0f ms)", request.method, request.path, response.status_code, ms)
+    Log.get("REST").log(level, LogEntry(request.method, request.path, status=response.status_code, elapsed_ms=round(ms)))
     return response
 
 
@@ -191,7 +191,7 @@ def get_host_errors() -> Response:
       - Jobs
     responses:
       200:
-        description: list of id, caller, count, first, last, errors (step, exit_code, message) and entries; the latest at the end
+        description: list of id, caller, count, first, last, errors (action, affects, exit_code, message) and entries; the latest at the end
     """
     return host.errors()
 
@@ -286,13 +286,65 @@ def get_host_log() -> Response:
                 example: "2026-11-30T11:24:01.482+01:00"
               domain:
                 type: string
-                example: REST
+                example: JOB
               level:
                 type: string
-                example: INFO
-              message:
+                example: ERROR
+              action:
                 type: string
-                example: tbkd 4.0.0 listens on 0.0.0.0:5533
+                description: what is done; this and all of the above are in every entry, the rest only where it says something
+                example: WRITE
+              affects:
+                type: string
+                description: the file, drive, path or runlist it concerns
+                example: d01/file_0001.bin
+              event:
+                type: string
+                enum: [QUEUE, START, END, THEN]
+                description: steps of a job only
+              state:
+                type: string
+                example: FAILED
+              elapsed_ms:
+                type: integer
+                example: 500
+              change:
+                type: object
+                description: a change of state
+                properties:
+                  from:
+                    type: string
+                    example: NO_TAPE
+                  to:
+                    type: string
+                    example: ONLINE
+              job:
+                type: object
+                description: only for a step of a job
+                properties:
+                  id:
+                    type: string
+                    description: id of the entry in /host/jobs, the same for START and END
+                  drive:
+                    type: string
+                    description: id of the drive of the request, empty if none
+                  kind:
+                    type: string
+                    enum: [TAPE, CPU, SYS]
+              status:
+                type: integer
+                description: HTTP status of a request
+              exit_code:
+                type: integer
+              details:
+                type: array
+                items:
+                  type: string
+              stderr:
+                type: string
+                description: last line of STDERR of what failed
+              traceback:
+                type: string
       400:
         description: after is no number
     """
@@ -308,7 +360,7 @@ def main() -> None:
     logging.getLogger("werkzeug").setLevel(logging.ERROR)       # the requests are logged by log_request()
     server = make_server(ADDRESS, PORT, app, threaded=True)     # first: a second tbkd ends here and takes no drive
     Job.Work()              # the steps of the drives run in the queue
-    Log.get("REST").info("%s %s listens on %s:%d", Version.NAME, Version.text(), ADDRESS, PORT)
+    Log.get("REST").info(LogEntry("LISTEN", f"{ADDRESS}:{PORT}", details=(f"{Version.NAME} {Version.text()}",)))
     host.start()            # the heartbeat finds and reserves the drives, in its own thread: a hung one does not delay the server
     try:
         server.serve_forever()

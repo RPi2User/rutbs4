@@ -255,12 +255,17 @@ class UT_TapeDrive(unittest.TestCase):
         finally:
             TD_Ioctl.rewind, TD_Ioctl.eject = real                                          # type: ignore
             Log.setup("", io.StringIO(), journal=True)
-        self.assertIn("<6>TAPE  /dev/null: the operator says the tape is ONLINE", lines)
-        self.assertIn("<6>TAPE  /dev/null: rewind requested", lines)
-        self.assertIn("<6>TAPE  /dev/null: eject requested", lines)
-        self.assertEqual(len([l for l in lines if l.startswith("<3>TAPE  /dev/null: eject failed, NO_TAPE (exit code ")]), 1, lines)   # once, however often the state is asked
+        def line(level: int, what: str) -> str:
+            return f"<{level}>TAPE  " + what.ljust(29) + "/dev/null"
+
+        for what in ("OVERRIDE ONLINE", "REWIND QUEUED", "EJECT QUEUED"):
+            self.assertIn(line(6, what), lines)
+        at: int = lines.index(line(3, "EJECT FAILED"))
+        self.assertEqual(lines.count(line(3, "EJECT FAILED")), 1, lines)            # once, however often the state is asked
+        self.assertIn("exit code ", lines[at + 1])
+        self.assertTrue(lines[at + 2].endswith("NO_TAPE"), lines)
         self.assertTrue(lines[-1].endswith("ENOMEDIUM"), lines)
-        self.assertFalse(any("tape ejected" in l for l in lines))
+        self.assertNotIn(line(6, "EJECT COMPLETED"), lines)
         print("GC2_LOG")
 
     def test_GD_unloadedAndLoad(self) -> None:

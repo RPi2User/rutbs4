@@ -7,7 +7,7 @@ from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
 from backend.Folder import Folder
 from backend.Job import EntryState, Job
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
 from backend.TapeDrive import TapeDrive
 
@@ -113,7 +113,7 @@ class WriteJob:
         except (OSError, ValueError) as ex:
             message: str = "The " + kind + " TOC is on the tape, but not in the library: " + str(ex)
             self.messages.append(message)
-            Log.get("TOC").error("%s", message)
+            Log.get("TOC").error(LogEntry("KEEP", kind + " TOC", state="FAILED", details=(message,)))
 
     def queue(self) -> List[str]:
         if self.entries:
@@ -124,10 +124,10 @@ class WriteJob:
             r: str = Job.NewList(self.toc.header.fingerprint, self.runlist)
 
             self.drive.Rewind(runlist=r)                    # the first TOC does not wait for any checksum: the tape starts with the first file
-            self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE first TOC",
+            self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK, affects="first TOC",
                                               then=lambda: self._keep("leading"))
             self.folder.queueWrite(self.drive, r)                   # file by file: checksum, then encrypt and write in one pipe
-            self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK, name="WRITE last TOC",
+            self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK, affects="last TOC",
                                              then=lambda: self._keep("trailing"))
             self.drive.Rewind(runlist=r, always=True)
             if self.eject:

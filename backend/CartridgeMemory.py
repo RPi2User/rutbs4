@@ -90,7 +90,7 @@ class CartridgeMemory:
         if not self.device:
             raise ValueError("ERROR: No device for the cartridge memory")
         self.cmd = call
-        self.entry = Job.Add(self.cmd, tape=self.drive, runlist=runlist)
+        self.entry = Job.Add(self.cmd, tape=self.drive, runlist=runlist, action=pending + "_ATTRIBUTES", affects=self.drive)
         self._pending = pending
         return self.entry
 

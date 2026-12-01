@@ -19,7 +19,7 @@ class ErrorArchive:
     | `list()`                      | all errors, the one that happened last at the end                            |
     | `delete(errorId)`, `clear()`  | removes one (False: there is none) or all (how many there were)              |
 
-    An error: `id`, `caller`, `count`, `first`, `last`, `errors` (`step`, `exit_code`, `message` of what failed) and `entries`.
+    An error: `id`, `caller`, `count`, `first`, `last`, `errors` (`action`, `affects`, `exit_code`, `message` of what failed) and `entries`.
     At most `KEEP` different errors are kept, the one that did not happen for the longest time goes first.
     """
 
@@ -31,8 +31,9 @@ class ErrorArchive:
 
     def add(self, caller: str, entries: List[Any], failed: List[Any]) -> str:
         ran: List[Any] = [e for e in failed if e.command.didRun or e.error] or failed      # the others only followed
-        reasons: List[dict] = [{"step": e.name, "exit_code": e.command.exitCode, "message": self._message(e)} for e in ran]
-        key: tuple = (caller, tuple((r["step"], r["exit_code"], r["message"]) for r in reasons))
+        reasons: List[dict] = [{"action": e.action, "affects": e.affects, "exit_code": e.command.exitCode,
+                                "message": self._message(e)} for e in ran]
+        key: tuple = (caller, tuple(tuple(r.values()) for r in reasons))
         now: str = datetime.now().astimezone().isoformat(timespec="milliseconds")
 
         errorId: str = self._known.get(key, "") or str(uuid.uuid4())

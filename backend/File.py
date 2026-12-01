@@ -242,7 +242,7 @@ class File:
         if not self.onTape:
             return dependsOn
         return self._record(FileState.WRITE, tapeDrive.Write(self.path.path, self.size, through=self.encryption_scheme,
-                                                             runlist=runlist, dependsOn=dependsOn, name=self._name(FileState.WRITE)))
+                                                             runlist=runlist, dependsOn=dependsOn, affects=self.path.relPath))
 
     def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "",
              checksum: bool = False) -> str:
@@ -257,7 +257,7 @@ class File:
             return dependsOn            # it exists already, and it is empty
         stream: bool = checksum and self.cksum.type is not ChecksumType.NONE
         entry: str = self._record(FileState.READ, tapeDrive.Read(target, self.size, runlist=runlist, dependsOn=dependsOn,
-                                                                 blocksize=blocksize, through=self.encryption_scheme, name=self._name(FileState.READ),
+                                                                 blocksize=blocksize, through=self.encryption_scheme, affects=self.path.relPath,
                                                                  checksum=Checksum.program(self.cksum.type) if stream else ""))
         if stream:
             self._cksum.inStream(Job.Get(entry).command)
@@ -319,11 +319,8 @@ class File:
 
     def _queue(self, phase: FileState, cmd: Command, runlist: str, dependsOn: str, drive: str = "",
                waitFor: List[str] | None = None) -> str:
-        return self._record(phase, Job.Add(cmd, dependsOn=dependsOn, runlist=runlist, drive=drive, waitFor=waitFor, name=self._name(phase)))
-
-    def _name(self, phase: FileState) -> str:
-        "What the journal of the Job says about a phase of this file"
-        return phase.name + " " + self.path.relPath
+        return self._record(phase, Job.Add(cmd, dependsOn=dependsOn, runlist=runlist, drive=drive, waitFor=waitFor,
+                                           action=phase.name, affects=self.path.relPath))
 
     def _record(self, phase: FileState, entry: str) -> str:
         self.entries.append((phase, entry))

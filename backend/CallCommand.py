@@ -1,6 +1,7 @@
+import re
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Tuple
 
 from backend.Command import Command
 
@@ -28,6 +29,12 @@ class CallCommand(Command):
         super().__init__(function.__qualname__ + "(" + ", ".join(repr(a) for a in args) + ")")
         self.function: Callable[..., Any] = function
         self.args: tuple = args
+
+    def describe(self) -> Tuple[str, str]:
+        "`readAttributes('/dev/nst0')` -> `(\"READ_ATTRIBUTES\", \"/dev/nst0\")`"
+        name: str = getattr(self.function, "__name__", "call")
+        first: Any = self.args[0] if self.args else ""
+        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).upper(), first if isinstance(first, str) else ""
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._call, daemon=True)

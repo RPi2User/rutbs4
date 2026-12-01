@@ -25,7 +25,7 @@ An entry whose runlist nobody claimed has the caller `""` and stays until `Flush
 none that another entry still waits for. `Job.Run()` and `Job.Wait()` hold their entries, so a removal does not disturb them.
 
 When all entries of a list are finished and one is `FAILED` or `KILLED`, the list goes into `Job.errors` (`ErrorArchive`),
-once. The same failure (caller, step, exit code, message) counts up. `Job.Errors()` lists, `Job.Forget(id="")` deletes.
+once. The same failure (caller, action, affects, exit code, message) counts up. `Job.Errors()` lists, `Job.Forget(id="")` deletes.
 `Job.Lists()` is the registry by caller, `Job.Summary()` the same without the entries.
 
 ## Entry
@@ -91,17 +91,35 @@ works with or without the thread. `Job.Stop()` stops the thread.
 ## Journal
 
 The journal is written with `Log` in the domain `JOB` (not the urgent system commands, they are DEBUG: `TBKD_LOG=JOB=DEBUG`). The
-command line programs write it to STDERR, under systemd it lands in the journal. Every `Entry` has a `name` (`Job.Add(name=)`,
-default: the first 100 characters of the command), for a file `<PHASE> <relPath>`, for the drive `WRITE`, `REWIND`, ...:
+command line programs write it to STDERR, under systemd it lands in the journal. Every `Entry` has an `action` and what it
+`affects` (`Job.Add(action=, affects=)`): for a file the phase and its `relPath`, for the drive `WRITE`, `REWIND`, ... and the file,
+TOC or drive. Without them the `Command` says both (`RUN` and the first 100 characters of the command, or the name of a call).
 
     2026-11-29 18:02:11.345 INFO    JOB   START TAPE                   WRITE first TOC
     2026-11-29 18:02:11.402 INFO    JOB   END   TAPE COMPLETED    0.1s WRITE first TOC
     2026-11-29 18:02:11.410 INFO    JOB   START CPU                    CKSUM_CALC d03/f00003_5368709120.bin
     2026-11-29 18:07:44.980 INFO    JOB   END   CPU  COMPLETED  333.6s CKSUM_CALC d03/f00003_5368709120.bin
 
-An Entry that failed ends with level ERROR and gets a second line with its exit code and the last line of its STDERR, a killed one
-is a WARNING. Also written: a `prepare` or a start that fails (ERROR), a runlist that is aborted, `Flush` that kills what runs,
-every change of the state of the Job (INFO), and with DEBUG every `Add`.
+An Entry that failed ends with level ERROR, a killed one is a WARNING. Its exit code, messages and the last line of its STDERR
+follow on lines of their own, in the second column:
+
+    2026-11-29 18:07:45.120 ERROR   JOB   END   TAPE FAILED       0.1s WRITE d03/f00003_5368709120.bin
+    2026-11-29 18:07:45.120 ERROR   JOB                                exit code 1
+    2026-11-29 18:07:45.120 ERROR   JOB                                STDERR: dd: error writing '/dev/nst0': Input/output error
+
+In `GET /host/log` this is one entry, its fields apart (nothing has to be cut out of a text, see `LogEntry` in
+[Log.py](../backend/Log.py)):
+
+```json
+{"number": 1796088787034, "time": "2026-11-29T18:07:45.120+01:00", "domain": "JOB", "level": "ERROR",
+ "action": "WRITE", "affects": "d03/f00003_5368709120.bin", "event": "END", "state": "FAILED", "elapsed_ms": 100,
+ "job": {"id": "dc1fc19a-...", "drive": "naa.5000000000000000", "kind": "TAPE"}, "exit_code": 1,
+ "stderr": "dd: error writing '/dev/nst0': Input/output error"}
+```
+
+A `prepare` or a start that fails is an `END` without time and exit code, a failure of what follows a step is a `THEN` (both
+ERROR). Also written: a runlist that is aborted, `Flush` that kills what runs, every change of the state of the Job (INFO), and
+with DEBUG every `Add` (`QUEUE`).
 
 The time is to the millisecond. Lines of a start and an end that overlap in time are what ran at the same time: the checksums of
 the next files, next to the write of the current one.

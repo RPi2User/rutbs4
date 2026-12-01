@@ -4,9 +4,9 @@ A small service that receives log entries and writes them with `Log` (stderr, so
 
     python3 logd.py --port 5534
 
-One entry per request, `domain` and `message` are needed, `level` is INFO if left out:
+One entry per request, the fields of a `LogEntry`: `domain` and `action` are needed, `level` is INFO if left out:
 
-    curl -X POST http://127.0.0.1:5534/log -d '{"domain": "TAPE", "level": "ERROR", "message": "nst0: write failed"}'
+    curl -X POST http://127.0.0.1:5534/log -d '{"domain": "TAPE", "level": "ERROR", "action": "WRITE", "affects": "nst0", "state": "FAILED"}'
 
 The answer is 204, or 400 with the reason. An entry below the level of its domain (`TBKD_LOG`) is accepted and dropped.
 It listens on 127.0.0.1 only, there is no login: `--host 0.0.0.0` makes it open to the network.
@@ -16,7 +16,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional, Tuple
 
-from backend.Log import Log
+from backend.Log import Log, LogEntry
 
 MAX_BODY = 65536
 
@@ -29,14 +29,16 @@ def accept(body: bytes) -> Optional[str]:
         return "the body is no JSON"
     if not isinstance(entry, dict):
         return "the body is no JSON object"
-    domain, level, message = entry.get("domain"), str(entry.get("level", "INFO")).upper(), entry.get("message")
+    domain, level = entry.get("domain"), str(entry.get("level", "INFO")).upper()
     if domain not in Log.DOMAINS:
         return f"unknown domain, known: {', '.join(Log.DOMAINS)}"
     if level not in Log.LEVELS:
         return f"unknown level, known: {', '.join(Log.LEVELS)}"
-    if not isinstance(message, str):
-        return "message is missing or no text"
-    Log.get(domain).log(Log.LEVELS[level], "%s", message)
+    try:
+        made: LogEntry = LogEntry.of(entry)
+    except ValueError as ex:
+        return str(ex)
+    Log.get(domain).log(Log.LEVELS[level], made)
     return None
 
 
@@ -69,7 +71,7 @@ def main() -> None:
     args = parser.parse_args()
     Log.setup()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    Log.get("REST").info("logd listens on %s:%d", *server.server_address[:2])
+    Log.get("REST").info(LogEntry("LISTEN", "%s:%d" % server.server_address[:2], details=("logd",)))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -50,11 +50,13 @@ def parse(lines: List[str]) -> List[Tuple[float, str, str, str, str]]:
 
 
 def label(name: str, numbers: Dict[str, int]) -> str:
-    "`WRITE d01/x.bin` -> `write file 1`, the name of a file never leaves"
-    phase, _, path = name.partition(" ")
-    if phase in PHASES and path and path not in ("first TOC", "last TOC"):
-        return PHASES[phase] + " file " + str(numbers.setdefault(path, len(numbers) + 1))
-    return name.replace(":", " ").lower()
+    "`WRITE d01/x.bin` -> `write file 1`, the name of a file never leaves, nor that of a drive or a command"
+    action, _, affects = name.partition(" ")
+    if affects in ("first TOC", "last TOC"):
+        return name.lower()
+    if action in PHASES and affects:
+        return PHASES[action] + " file " + str(numbers.setdefault(affects, len(numbers) + 1))
+    return action.lower()
 
 
 def clock(seconds: float) -> str:

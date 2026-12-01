@@ -67,7 +67,7 @@ class Fingerprint:
         with Job.lock:      # a list of its own: the chip that said no would abort it
             r: str = Job.NewList(Job.host)
             rewind: str = drive.Rewind(runlist=r)
-            written: str = drive.Write(runlist=r, blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind, then=keep)
+            written: str = drive.Write(runlist=r, blocksize=TapeDrive.TOC_BLOCK, dependsOn=rewind, then=keep, affects="first TOC")
             Job.Get(written).command.feed(sealed.encode())
             closing: str = drive.Rewind(runlist=r, dependsOn=written, always=True)
             steps = [Job.Get(e) for e in (rewind, written, closing)]

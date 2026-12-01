@@ -164,7 +164,7 @@ Global scheduler for `Command` objects. `Job` is used as a singleton: all method
 static, the queue is shared process-wide. One queue for the whole host is what keeps the
 thread limit.
 
-- `Job.Add(cmd, tape="", dependsOn="", runlist="", always=False, prepare=None, waitFor=None, drive="")` → entry id.
+- `Job.Add(cmd, tape="", dependsOn="", runlist="", always=False, prepare=None, waitFor=None, drive="", action="", affects="")` → entry id.
   `drive` is the wwid of the drive whose request this is (a tape entry gets it from `tape`);
   `Job.Registry(drive=)` and `Job.Flush(drive=)` filter by it.
   An entry may depend on one parent and wait for more entries (`waitFor`, a list of ids, for example
@@ -203,15 +203,19 @@ The failed job lists, in memory. `add(caller, entries, failed)`: the same failur
 
 ### Log.py
 
-One logger per domain (`REST`, `TAPE`, `JOB`, `TOC`, `SCHED`), all to stderr. Under systemd a line is `<priority>DOMAIN message`
-(journald adds the time, `journalctl -p err` works), in a terminal it gets time and level in front. `TBKD_LOG=TAPE=DEBUG,REST=WARNING`
-sets the level per domain, the rest stays INFO. `Log.setup()` is called once from `main()`, the backend only calls `Log.get("TAPE")`.
-In a terminal (not a file, not the journal, not with `NO_COLOR`) the level is coloured; in the journal of a Job `TAPE` (cyan) and `CPU` (magenta) have
-colours of their own and the result of an Entry is green (COMPLETED), red (FAILED) or yellow (KILLED), the closing line `job COMPLETED` of the scripts as well.
+One logger per domain (`REST`, `TAPE`, `JOB`, `TOC`, `SCHED`), all to stderr. What is logged is a `LogEntry`: `action`,
+`affects`, and where they say something `event`, `state`, `elapsed_ms`, `change`, `job`, `status`, `exit_code`, `details`,
+`stderr`, `traceback`. The text is made from them, in two columns: what happened (28 characters), what it concerns, and below
+that what went wrong. Under systemd a line is `<priority>DOMAIN text` (journald adds the time, `journalctl -p err` works), in a
+terminal it gets time and level in front. `TBKD_LOG=TAPE=DEBUG,REST=WARNING` sets the level per domain, the rest stays INFO.
+`Log.setup()` is called once from `main()`, the backend only calls `Log.get("TAPE").info(LogEntry(...))`; a plain text, as a
+library writes it, becomes the action `MESSAGE`.
+In a terminal (not a file, not the journal, not with `NO_COLOR`) the level is coloured, `TAPE` (cyan) and `CPU` (magenta) of a job
+have colours of their own and a state is green (COMPLETED), red (FAILED) or yellow (KILLED, REFUSED).
 `TBKD_LOGD=http://127.0.0.1:5534/log` sends every entry to the log service as well (a thread does it, a missing service stops nothing).
 The service itself must not have it set.
 The newest 10000 entries (`Log.KEPT`) stay in memory, `Log.entries(after)` returns them as dicts with `number`, `time`, `domain`,
-`level` and `message`; a number is higher than every earlier one, also after a restart.
+`level` and the fields of the entry; a number is higher than every earlier one, also after a restart.
 
 ### TapeType.py
 
@@ -238,9 +242,10 @@ id (pass it as `dependsOn`): `Rewind()`, `Eject()` and `Load()` (through the `st
 next tape file); `WriteRandom(size, blocksize)` writes test data for the block size benchmark. There is no `mt` and no sg3_utils.
 The comment of the class explains the SCSI commands and is worth reading.
 
-It logs in the domain `TAPE`, with the id of the drive in front: what the operator asked (`eject requested`, INFO), what came out of it
-(`tape ejected`, `tape loaded`; a step that failed is an ERROR with its state and the last line the call wrote, for a SCSI error that is
-the sense), a reservation, a change of the tape and a refused job. The detail (`rewound`, state changes, `Write` and `Read` queued) is DEBUG.
+It logs in the domain `TAPE`, the drive is what the entry affects: what the operator asked (`EJECT QUEUED`, INFO), what came out of
+it (`EJECT COMPLETED`, `LOAD COMPLETED`; a step that failed is an ERROR with its state and the last line the call wrote, for a SCSI
+error that is the sense), a reservation, a change of the tape and a refused job. The detail (`REWIND COMPLETED`, changes of the
+state of the drive, `Write` and `Read` queued) is DEBUG.
 
 - `TapeDrive(path, generic_path, blocksize="128K", paths=None, wwid="", reserve=False)` (`TD_Pool` sets `reserve`: the drive is
   reserved before its tape is asked) —
@@ -483,13 +488,13 @@ python3 read_tape_to_folder.py --target /data/restore --toc-dir /data/tocs
 ### logd.py and tbkd-logd.service
 
 A small service that receives log entries and writes them with `Log`, so under systemd they land in the journal in the order they come.
-It uses the standard library only. `POST /log` with `{"domain": "TAPE", "level": "ERROR", "message": "..."}` (level is INFO if left out)
-answers 204, or 400 with the reason. An entry below the level of its domain (`TBKD_LOG`) is accepted and dropped. It listens on
+It uses the standard library only. `POST /log` with the fields of a `LogEntry`, `{"domain": "TAPE", "level": "ERROR", "action": "WRITE", ...}` (`domain` and
+`action` are needed, level is INFO if left out) answers 204, or 400 with the reason. An entry below the level of its domain (`TBKD_LOG`) is accepted and dropped. It listens on
 127.0.0.1 port 5534 and has no login: `--host 0.0.0.0` opens it to the network. The unit starts it from `/opt/rutbs4`.
 
 ```
 sudo ln -s /opt/rutbs4/tbkd-logd.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now tbkd-logd
-curl -X POST http://127.0.0.1:5534/log -d '{"domain": "TAPE", "message": "hello"}'
+curl -X POST http://127.0.0.1:5534/log -d '{"domain": "TAPE", "action": "HELLO"}'
 journalctl -u tbkd-logd -o short-iso-precise
 ```
 
@@ -552,8 +557,8 @@ Plain `unittest` in `tests/`, one file per class. Run one with `python3 -m unitt
 | File | Covers | Needs |
 |------|--------|-------|
 | `UT_Version.py` | 16 bit version value | — |
-| `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal, the kept entries | — |
-| `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a message cannot fake a line | — |
+| `UT_Log.py` | `TBKD_LOG` parsed, journal and terminal line, level per domain, a second `setup`, entries sent to a service (and none listening), colours only in a terminal, the kept entries, `LogEntry` as text and as dict | — |
+| `UT_Logd.py` | the service on a free port: entry, level of a domain, refused entries, a field cannot fake a line | — |
 | `UT_Host.py` | every method of `Host`: its answer, what is kept, status, drives over a fake sysfs, mounts, thread limit; skipped without `flask` and `psutil` | `flask`, `psutil` |
 | `UT_Tbkd.py` | the paths, Swagger, the request log, 404 / 405 / 500; skipped without `flask`, `flasgger` and `psutil` | `flask`, `flasgger`, `psutil` |
 | `UT_Command.py` | start, wait, timeout, kill, stdout/stderr, hex output, `/proc` io, env, quoting | `ping`, `dd`, `cat` |
