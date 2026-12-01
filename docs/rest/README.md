@@ -7,4 +7,4 @@ They import the package `tbk`, which no longer exists, so nothing here can be im
 does not look into this directory. The current server is [tbkd](../tbkd.md) with [Host](../backend/Host.md).
 
 Ported: the greeting and every path below `/host`. Not ported: `/drive/` and the paths below `/drive/<alias>`
-(status, eject, rewind, abort, read, write, `toc/read`, `toc/create`, `toc/write`). `rest/README.md` says the same; this directory goes away once everything is ported.
+(status, eject, rewind, abort, read, write, `toc/read`, `toc/create`, `toc/write`). The directory goes away once everything is ported.

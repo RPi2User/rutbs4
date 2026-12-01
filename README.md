@@ -1,5 +1,7 @@
 # tbkd
 
+Documentation: [docs/README.md](docs/README.md).
+
 ## Dependencies
 
 - openssl (encryption, checksumming)
