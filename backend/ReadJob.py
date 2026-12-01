@@ -107,21 +107,20 @@ class ReadJob:
             why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a tbkd TOC"
             raise RuntimeError("Cannot read the first TOC: " + why)
         header: dict = TableOfContent.readHeader(self._first)
-        self._compare(header.get("fingerprint", ""))
+        if not header.get("fingerprint"):
+            raise RuntimeError("The first TOC has no fingerprint")
+        self._compare(header["fingerprint"])
         self._opened = True
         return header
 
     def _compare(self, fingerprint: str) -> None:
-        """
-        The TOC and the chip must hold the same fingerprint, else the TOC was not made properly. A chip that cannot be read
-        cannot be compared (no chip, or a controller that does not reach it): then the TOC is all there is.
-        """
-        if not fingerprint:
-            raise RuntimeError("The first TOC has no fingerprint")
-        memory = self.drive.tape.cartridgeMemory        # read before the TOC: it was queued first
-        if memory.known and memory.fingerprint != fingerprint:
-            raise RuntimeError("The first TOC was not made properly: its fingerprint is " + fingerprint + ", that of the cartridge memory " +
-                               (memory.fingerprint or "empty"))
+        "The TOC counts. A chip that holds another fingerprint is said, in `messages` and the log, it stops nothing."
+        chip: str = TableOfContent.fingerprintOf(self.drive.tape.cartridgeMemory)       # read before the TOC: it was queued first
+        if chip and chip != fingerprint:
+            message: str = ("The fingerprint of the first TOC is " + fingerprint + ", that of the cartridge memory " + chip +
+                            ": a write takes that of the cartridge memory")
+            self.messages.append(message)
+            Log.get("TAPE").warning(LogEntry("COMPARE", self.drive.id, state="DIFFERENT", details=(message,)))
 
     # === STEP 2: THE FILES ===================================================
 

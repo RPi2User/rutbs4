@@ -8,6 +8,7 @@ from typing import List
 from datetime import datetime
 from enum import Enum
 
+from backend.CartridgeMemory import CartridgeMemory
 from backend.Command import Command
 from backend.Encryption import Encryption, E_Mode
 from backend.Job import Job
@@ -177,6 +178,11 @@ class TableOfContent:
 
         self.sealed = json.dumps({"header": self.header._asdict(), "body": encrypted.decode()}, indent=2)
         return self.sealed
+
+    @staticmethod
+    def fingerprintOf(memory: CartridgeMemory) -> str:
+        "the fingerprint a cartridge carries in its chip, `\"\"` if it cannot be read, is empty or holds what cannot be one"
+        return memory.fingerprint if memory.known and TableOfContent.DIRECTORY_NAME.fullmatch(memory.fingerprint) else ""
 
     # THE LIBRARY
     @staticmethod

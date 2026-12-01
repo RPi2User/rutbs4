@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Format a tape: it gets a NEW fingerprint, for good, in a TOC with state BLANK at the begin of the tape, which DESTROYS
-what is on the tape. The cartridge memory gets the same one, a tape is only used if both match. Only a formatted tape can be written.
+Format a tape: a TOC with state BLANK at the begin of the tape, which DESTROYS what is on the tape. Its fingerprint is that
+of the cartridge memory if there is one, else a new one (an empty chip gets it too). Only a formatted tape can be written.
 Asks before it does that, unless --yes is given. The tape is rewound and NOT ejected.
 
 Example (real LTO drive, the first drive found):
@@ -35,9 +35,9 @@ def main() -> int:
             print(f"Tape in {td.id}: fingerprint {Fingerprint.of(td)}")
         except ValueError as e:         # that is what a format is for; the operator sees why before the question
             print(f"Tape in {td.id}: {e}")
-        if not args.yes and input("Format it, with a NEW fingerprint (EVERYTHING on the tape is lost)? [yes/N] ") != "yes":
+        if not args.yes and input("Format it (EVERYTHING on the tape is lost)? [yes/N] ") != "yes":
             return 1
-        print(f"New fingerprint: {Fingerprint.format(td)}")
+        print(f"Formatted, fingerprint: {Fingerprint.format(td)}")
     except (ValueError, RuntimeError) as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 1

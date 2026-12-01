@@ -9,11 +9,11 @@ prepares the cartridge for tbkd: it gives the tape its identity and finds out ho
 
 ## What a format does
 
-Today (`Fingerprint.format()`): a new fingerprint in the cartridge memory and in a TOC with state `BLANK` at the begin of
-the tape. Without that TOC a tape is not used (DESIGN.md). What follows is the plan around it.
+Today (`Fingerprint.format()`): a TOC with state `BLANK` at the begin of the tape, with the fingerprint of the cartridge
+memory, or a new one that an empty chip gets too. Without that TOC a tape is not used (DESIGN.md). What follows is the plan around it.
 
-1. **Identity.** A new fingerprint (random UUID) and the version of the backend go into the cartridge
-   memory (CM). A format always makes a new fingerprint, even if the chip holds one already.
+1. **Identity.** The fingerprint of the cartridge memory (CM) is kept. A chip without one gets a new fingerprint
+   (random UUID) and the version of the backend.
 2. **Block size benchmark.** The bandwidth of the tape is measured for several block sizes and the best one
    is chosen. It goes into the CM too, and later writes use it.
 
