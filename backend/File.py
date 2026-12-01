@@ -14,19 +14,7 @@ if TYPE_CHECKING:       # TapeDrive imports File
 
 class FilePath():
 
-    """#### === FILEPATH =========================================================
-    This Class has those different variables for dynamic path management.  
-    Example File: `/opt/project/to_tape/backup.img`  
-    Context: `/opt/project` (current "./" directory)
-
-    | Variable         | Description                        | Example                           |
-    |------------------|------------------------------------|-----------------------------------|
-    | FilePath.path    | Complete Path                      | `/opt/project/to_tape/backup.img` |
-    | FilePath.name    | File name with extension           | `backup.img`                      |
-    | FilePath.parent  | Parent directory of current file   | `/opt/project/to_tape`            |
-    | FilePath.context | current context in file system     | `/opt/project`                    |
-    | FilePath.relPath | path in relation to context        | `./to_tape/backup.img`            |
-    """
+    """A path split into `path`, `context` (the input directory), `relPath`, `name` and `parent`."""
 
     def __init__(self, path: str, context: str) -> None:
         self.path: str = path
@@ -79,44 +67,8 @@ class FileState(Enum):
 class File:
 
     """
-    ### === FILE =============================================================
-
-    One file on disk, which goes through all phases itself. A phase does not run anything:
-    it builds a `Command`, hands it to `Job` and returns the Job entry id. The next phase
-    passes that id as `dependsOn`, so a chain is queued in one go. A phase that has nothing
-    to do (checksum type NONE, encryption NONE, an empty plain file for Write and Read) returns `dependsOn`
-    unchanged.
-
-    | `File.`                                  | Phase                                          |
-    |------------------------------------------|------------------------------------------------|
-    | `Validate()`                             | no checksum yet: create it, else compare to it |
-    | `Write(tapeDrive)`                       | file -> tape, encrypted on the way (`openssl ... < file` into `dd of=/dev/nstX`) |
-    | `Read(tapeDrive, target)`                | next tape file -> `target`, decrypted on the way (`dd if=/dev/nstX` into `openssl -d > target`) |
-
-    All take `runlist=""` and `dependsOn=""`; Validate also `drive=""` (the drive id of the request, see `Job`;
-    Write and Read take it from the TapeDrive). There is no encrypted copy of a file anywhere: the encryption is
-    part of the tape step, so the disk holds the original and nothing else. The original is never touched.
-    `Read()` reads at the current tape position, positioning is the job of the TapeDrive.
-
-    `File.state` is derived from the Job entries of the phases, it never has to be set:
-
-        IDLE -> QUEUED -> CKSUM_CALC | VALIDATING | WRITE | READ -> IDLE
-                                                   \\-> MISMATCH | ERROR (final)
-
-    The results are taken over whenever `state`, `cksum` or `encryption_scheme` is read, so
-    `file.cksum.value` is current as soon as the phase has finished.
-    One checksum can be pending at a time; a second `Validate()` before the first one has run raises `RuntimeError`.
-
-    `File.path` always stays the original file. `File.where` is the plain file `Validate()` looks at (the
-    original, or what `Read()` restored).
-
-    Plain file system operations are instant and need no Job: `touch()`, `remove()`,
-    `append(text)`, `readSize()`.
-
-    `File.Restore(entry, targetDir)` builds a File from its entry in a TOC (see `_asdict()`) for a
-    restore: `size`, checksum (type and value) and the key of the encryption come from the TOC, the
-    file is `<targetDir>/<relPath>` and is created empty. Restore a file with
-    `Read()` -> `Validate()`, the last one compares to the checksum of the TOC.
+    One file on disk. Each phase (`Validate`, `Write`, `Read`) queues one Job entry and returns its id; the state and
+    the results are derived from those entries. See docs/backend/File.md.
     """
 
     SIZE_DEADLINE_MS: int = 60000   # the first look at the inode: a slow disk is not a reason to refuse the file
@@ -247,9 +199,8 @@ class File:
     def Read(self, tapeDrive: "TapeDrive", target: str, runlist: str = "", dependsOn: str = "", blocksize: str = "",
              checksum: bool = False) -> str:
         """
-        The next tape file into `target`, decrypted on the way if it has a key: `dd if=/dev/nstX | openssl ... -d > target`.
-        With `checksum` the checksum is made in the same pipe (`... | tee target | openssl sha256 -r`) and `Validate(targetLater=True)`
-        only compares it, the file is not read a second time. That does not check what the disk made of the bytes.
+        The next tape file into `target`, decrypted on the way. With `checksum` the checksum is made in the same pipe and
+        `Validate(targetLater=True)` only compares it.
         """
         self._accept()
         self.where = target

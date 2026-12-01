@@ -19,24 +19,8 @@ class ChecksumType(Enum):
 class Checksum:
 
     """
-    #### === CHECKSUM =========================================================
-
-    Checksum.__init__(file_path: str, type: ChecksumType = ChecksumType.SHA256, value: str = "", target_value: str = ""):
-    - Requires
-        - file_path like "./foo/bar/baz/mreow.txt" OR "/opt/env/secret.txt"
-    - Accepts:
-        - Custom Checksum Type: 
-            - ChecksumType.SHA256
-            - ChecksumType.SHA512
-            - ChecksumType.MD5
-            - ChecksumType.NONE
-        - value: UNSAFE predefine value (useful to restore a known checksum)
-        - target_value: Target value (needed for file validation)
-
-    #### --- EXCEPTIONS -------------------------------------------------------
-
-    **SystemError**:  
-    Checksum validation. Raises a SystemError when target checksum value is empty.
+    The checksum of one file, `openssl <md5|sha256|sha512> -r`; every operation builds a new Command.
+    See docs/backend/Checksum.md.
     """
 
     def __init__(self, file_path: str, type: ChecksumType = ChecksumType.SHA256, value: str = "", target_value: str = ""):
@@ -67,10 +51,7 @@ class Checksum:
         return "openssl " + type.name.lower() + " -r"
 
     def inStream(self, cmd: Command) -> None:
-        """
-        The checksum is made by `cmd`, which has the bytes of the file in its standard input (the tape is read into the file and the
-        checksum in one pipe). The target comes later (`validation_target`), the compare is the `_status()` after `cmd` has ended.
-        """
+        """The checksum is the output of `cmd`, a read pipe; it is compared once `validation_target` is set."""
         if self.state not in {ChecksumState.IDLE, ChecksumState.MISMATCH} or self.type is ChecksumType.NONE:
             return
         self.cmd = cmd
@@ -97,21 +78,21 @@ class Checksum:
         self.state = ChecksumState.VALIDATE
 
     def _status(self) -> None:
-        self.cmd.status()   # refresh current state
+        self.cmd.status()
 
         if self.cmd.running:
-            return      # abort if running
+            return
 
         if not self.cmd.didRun:
-            return      # abort if we never started
+            return
 
-        if self.cmd.exitCode != 0 or len(self.cmd.stdout) == 0:  # Annoy user if error occured, be eff. write-protect
+        if self.cmd.exitCode != 0 or len(self.cmd.stdout) == 0:  # ERROR is final
             self.state = ChecksumState.ERROR
             return
 
         match self.state:
             case ChecksumState.IDLE:
-                    return # we don't care, cmd exited fine ($? != 0)
+                    return
             case ChecksumState.CREATE:
                 self._fin_create()
             case ChecksumState.VALIDATE:
@@ -139,7 +120,7 @@ class Checksum:
             "value" : self.value,
         }
 
-        if len(self.validation_target) != 0: # add target value if necessary
+        if len(self.validation_target) != 0:
             data.update({"target_value": self.validation_target}) 
 
         data.update({"command": self.cmd._asdict()}) # type: ignore

@@ -16,11 +16,6 @@ from backend.TapeDrive import TapeDrive
 from backend.Folder import Folder
 from backend.Version import Version
 
-"""_summary_
-    Host must create a suitable TOC, with a valid TapeDrive object.
-    After that, the TOC must be passed to the Read/Write-Scheduler
-"""
-
 class TOC_State(Enum):
     IDLE = 0        # first TOC: the plan, nothing finished (no write is running while it is sealed)
     COMPLETE = 1    # trailing TOC: everything is on the tape
@@ -32,11 +27,7 @@ class TOC_WrongPassphrase(Exception):
 
 class TOC_Header:
 
-    """
-    Clear text part of the TOC. Anybody holding the tape can read it, so it must never
-    contain key material: the drive is reduced to vendor / model / serial on purpose
-    (TapeDrive._asdict() would carry the file the drive is working on).
-    """
+    """The clear text part of a TOC. It never holds key material: the drive is reduced to vendor, model, serial."""
 
     FORMAT: str = Version.NAME
 
@@ -82,38 +73,12 @@ class TOC_Header:
 
 class TableOfContent:
 
-    CIPHER_DEADLINE_MS: int = 60000     # the whole TOC goes through openssl, it can be big
-
-    """_summary_
-        A TableOfContent is stored as one JSON document:
-
-            {"header": {...clear text...}, "body": "<base64 of the encrypted body>"}
-
-        The header names the tape (fingerprint), the state and the cipher of the body.
-        The body holds the folders with all their files, including the key and IV of every
-        file, and is encrypted with the passphrase of the tape. A wrong passphrase shows as
-        a body that is not valid JSON.
-
-        After `removeEncryption()` the TOC is plain: `body_cipher` is NONE, the body is the JSON
-        object itself, the files have no key, and no passphrase is needed to seal or open it.
-        Anybody holding the tape can then read the file names, paths and checksums.
-
-        | `TableOfContent.`           | Description                                          |
-        |-----------------------------|------------------------------------------------------|
-        | `removeEncryption()`        | Makes the TOC and all its files plain, before the first `seal()` |
-        | `seal(passphrase, checksums=True)` | Returns the JSON document, remembers it in `sealed`; without `checksums` the values are empty |
-        | `store(directory)`          | Writes `sealed` to YYYYMMDD_hhmmss_<fingerprint>.json |
-        | `TableOfContent.readHeader(text)` | Header only, no passphrase needed              |
-        | `TableOfContent.open(text, passphrase="")` | Header and body as dicts              |
-        | `TableOfContent.differences(first, last)` | What the plan of the first and the last TOC disagrees on |
-
-        The first TOC is sealed with state IDLE before the first file is written, the trailing one with state COMPLETE or FAILED
-        after everything ran. The first one has the plan and the keys but no checksum values (the checksum type says what it will be):
-        the tape starts as soon as the first file is ready, the values are in the trailing TOC. Apart from the state, the
-        checksum values and the command log they are equivalent.
+    """
+    The TOC: `{"header": {...}, "body": ...}`, the body encrypted with the passphrase of the tape (or plain after
+    `removeEncryption()`). Leading TOC without checksum values, trailing TOC with them. See docs/backend/TableOfContent.md.
     """
 
-
+    CIPHER_DEADLINE_MS: int = 60000     # the whole TOC goes through openssl, it can be big
     DIRECTORY_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")      # a fingerprint that may name a directory of the library
 
     def __init__(self, folder: Folder, header: TOC_Header) -> None:
@@ -128,7 +93,7 @@ class TableOfContent:
         a file needs) and before the first seal().
         """
         if self.sealed:
-            raise RuntimeError("The TOC is sealed already") # NOTE Only API will call this function, only if context is right
+            raise RuntimeError("The TOC is sealed already")
         self.header.bodyCipher = E_Mode.NONE
         self.folder.removeEncryption()
 
@@ -188,10 +153,8 @@ class TableOfContent:
     @staticmethod
     def keep(directory: str, text: str, kind: str) -> str:
         """
-        Keeps a TOC in the library, `<directory>/<fingerprint>/<YYYYMMDD_hhmmss>.<kind>.json`, and returns the path. `text`
-        is the TOC as it is, `kind` is "leading" or "trailing" (with ".plain" for an opened one). The stamp is when it was
-        made. Only the owner can read it. ValueError: no TOC, or a fingerprint that cannot name a directory (it may come
-        from a tape or its chip); OSError: it cannot be written.
+        Stores a TOC in the library as `<directory>/<fingerprint>/<YYYYMMDD_hhmmss>.<kind>.json`, mode 0600; returns the path.
+        ValueError: no TOC, or a fingerprint that cannot name a directory; OSError: not written.
         """
         header: dict = TableOfContent.readHeader(text)
         fingerprint: str = str(header.get("fingerprint", ""))
@@ -217,10 +180,7 @@ class TableOfContent:
 
     @staticmethod
     def open(text: str, passphrase: str = "") -> dict:
-        """
-        Returns {"header": {...}, "body": {...}}. Raises TOC_WrongPassphrase if the body cannot be read.
-        A plain TOC (body_cipher NONE) needs no passphrase, a given one is ignored.
-        """
+        """Header and body as dicts; TOC_WrongPassphrase if the body cannot be read. A plain TOC needs no passphrase."""
         header: dict = TableOfContent.readHeader(text)
         mode: E_Mode = E_Mode[header["body_cipher"]]
         if mode is E_Mode.NONE:
@@ -234,12 +194,8 @@ class TableOfContent:
     @staticmethod
     def differences(first: dict, last: dict) -> List[str]:
         """
-        Compares two opened TOCs (the first and the last one of a tape). Both must describe the same
-        plan: the same tape, the same folder and, for every file, the same id, paths, size, cipher,
-        key, IV and checksum type. The checksum values are compared only if the first TOC has them (it has none since 2026-11-29,
-        they are in the trailing one). What may differ is the result: the state of the header, the state and the
-        commands of the files.
-        Returns what differs, an empty list means "the same tape, the same files".
+        What two opened TOCs (leading, trailing) disagree on, apart from state, results and command log. Checksum values
+        are compared only if the first has them. Empty: the same tape, the same files.
         """
         out: List[str] = []
 

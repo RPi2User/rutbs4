@@ -12,15 +12,8 @@ from backend.TapeDrive import TapeDrive
 class Folder:
 
     """
-    All files below one directory, sub directories included, sharing one checksum type and
-    one encryption mode. The files are sorted by size, the largest first, equal sizes by relative path; that order is the tape
-    order, and `File.id` is the tape file number (tape file 0 is the TOC, so ids start at 1). The order is fixed when the
-    Folder is made and does not depend on timing. Why the largest first: it keeps the tape busy for the longest time, while
-    checksum and encryption prepare the smaller ones, which take less time each, so the drive does not run dry.
-    The checksum defaults to SHA256 (pass `ChecksumType.NONE` to switch it off).
-    **What is below the directory is all in the list, or there is no list** (`SystemError`): if anything cannot be read, or is
-    neither a regular file nor a directory (a symlink, a pipe, a socket, a device), it would be missing on the tape. A name that
-    is no line of UTF-8 text raises `FileNotFoundError`. Directories without a file are not in the list.
+    Every file below one directory, largest first (the tape order), ids from 1. All or nothing: what cannot be read or
+    is no regular file refuses the Folder. See docs/backend/Folder.md.
     """
 
     SCAN_DEADLINE_MS: int = 60000   # a big tree on a slow disk; not a system command in the 2 s sense
@@ -72,17 +65,7 @@ class Folder:
             file.encryption_scheme = Encryption(Key(empty=True), E_Mode.NONE)
 
     def queueWrite(self, tapeDrive: TapeDrive, runlist: str = "") -> List[str]:
-        """
-        Queues the phases Validate -> Write of every File in this Folder (see File), the encryption is part of the write.
-        File by file, so the first File is on its way to the tape while the checksums of the others still run: a checksum
-        reads a file completely before the tape needs it, and it puts the source under full load while the tape is still waiting.
-        Nothing is started here, Job.Work()/Job.Refresh() drives the actual execution.
-
-        All Entries get the given runlist id: if one File fails, the Files after it are
-        not written anymore (see Job).
-
-        Returns the id of the tape write of every File, so the caller can wait for them to reach EntryState.COMPLETED/FAILED.
-        """
+        """Queues Validate -> Write of every File (no start); returns the ids of the writes."""
         done: List[str] = []
 
         for file in self.files:

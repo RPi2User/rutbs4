@@ -52,7 +52,7 @@ class Key:
         return json.dumps(self._asdict(), indent=2)
 
 class E_Mode(Enum):
-    NONE = 0        # nothing is encrypted, encrypt() and decrypt() do nothing
+    NONE = 0        # nothing is encrypted, no key
     AES128CBC = 1
     AES256CBC = 2
     AES128CTR = 3
@@ -61,14 +61,8 @@ class E_Mode(Enum):
 class Encryption:
 
     """
-    How a file is encrypted: a mode and a key. It makes no commands of its own: it gives the program that sits in a pipe,
-    `tape write: openssl ... < file | dd of=/dev/nst0`, `tape read: dd if=/dev/nst0 | openssl ... -d > file`.
-    No encrypted copy of a file exists anywhere, so no disk space is needed for it.
-
-    | `Encryption.`      | Description                                                                   |
-    |--------------------|-------------------------------------------------------------------------------|
-    | `filter(decrypt)`  | The program: standard input to standard output. `""` for `E_Mode.NONE`       |
-    | `env`              | The key for it, in the environment so it is not visible in `ps`              |
+    How a file is encrypted: mode and key, and the `openssl` filter that sits in the pipe to or from the tape. No
+    encrypted copy is ever made. See docs/backend/Encryption.md.
     """
 
     KEY_ENV: str = "TBKD_KEY"  # openssl reads the key from the environment, so it is not visible in `ps`
