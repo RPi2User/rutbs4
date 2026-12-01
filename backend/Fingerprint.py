@@ -16,18 +16,20 @@ class Fingerprint:
     #### === Fingerprint ======================================================
 
     The identity of a tape. **A tape is only used, to read or to write, if its leading TOC was read cleanly** (decided
-    2026-12-01). The cartridge memory is the memory of that fingerprint: **both must hold the same one**, else the TOC was not
-    made properly. Otherwise the operator changes the tape or formats it. A chip that cannot be read cannot be compared.
-    **The fingerprint is never made by a write**: only an explicit `format()` creates or changes it (decided 2026-11-29).
+    2026-12-01): that, and nothing about the chip, decides whether it can be used. Otherwise the operator changes the tape or
+    formats it. The cartridge memory is optional: **if it carries a fingerprint, that is the one the cartridge keeps**, every
+    TOC written from then on gets it. A random one is made only by a `format()` that finds none there.
 
-    | `Fingerprint.`  | Description                                                                              |
-    |-----------------|------------------------------------------------------------------------------------------|
-    | `of(drive)`     | The fingerprint of the leading TOC, `ValueError` with the reason if the tape cannot be used |
-    | `format(drive)` | A NEW fingerprint, for good: into the chip and into a `BLANK` TOC at the begin of the tape |
+    | `Fingerprint.`  | Description                                                                                   |
+    |-----------------|-----------------------------------------------------------------------------------------------|
+    | `of(drive)`     | The fingerprint a write puts on the tape, `ValueError` with the reason if the tape cannot be used |
+    | `format(drive)` | A `BLANK` TOC at the begin of the tape, with the fingerprint of the chip or a new one             |
 
-    `format()` writes a TOC with state `BLANK` and no files at the begin of the tape: **that destroys what was on it** (a write
-    does the same). A chip that can be read has to take the new fingerprint first, else nothing is written to the tape. The block
-    size benchmark destroys the leading TOC: such a tape has to be formatted again afterwards.
+    `of()` is that of the chip, without one that of the leading TOC; they differ if the tape was formatted where the chip could
+    not be read, the next write corrects it. `format()` writes a TOC with state `BLANK` and no files at the begin of the tape:
+    **that destroys what was on it** (a write does the same). An empty chip gets the new fingerprint; a chip that holds something
+    is never overwritten, and one that does not take it stops nothing. The block size benchmark destroys the leading TOC: such a
+    tape has to be formatted again afterwards.
     """
 
     @staticmethod
@@ -35,10 +37,11 @@ class Fingerprint:
         "Reads the leading TOC from the tape. `JobBusy` while another job of the host runs: that says nothing about the tape."
         with tempfile.TemporaryDirectory() as target:
             try:
-                return ReadJob(drive, os.path.join(target, "none")).open()["fingerprint"]
+                header: dict = ReadJob(drive, os.path.join(target, "none")).open()
+                return TableOfContent.fingerprintOf(drive.tape.cartridgeMemory) or header["fingerprint"]
             except JobBusy:
                 raise
-            except RuntimeError as ex:      # not read, what was read is no TOC, or not the one of this cartridge
+            except RuntimeError as ex:      # not read, or what was read is no TOC
                 why: str = str(ex)
         Log.get("TAPE").warning(LogEntry("JOB", drive.id, state="REFUSED", details=(why,)))
         raise ValueError(why + ". Change the tape, or format it (this destroys what is on it)")
@@ -50,16 +53,18 @@ class Fingerprint:
             raise ValueError("The tape is write protected")
         memory = drive.tape.cartridgeMemory
         Fingerprint._chipRead(memory)
-        readable: bool = memory.known
-        before: str = memory.fingerprint
-        with Job.lock:      # a format is a job of the host: the tape has no fingerprint yet, or loses it
-            chip: str = memory.format(runlist=Job.NewList(Job.host))
-        Job.Wait([chip], 60)
-        taken: bool = not memory.error and memory.fingerprint not in ("", before)
-        if readable and not taken:      # TOC and chip would differ
-            raise RuntimeError("The cartridge memory did not take the new fingerprint, nothing was written to the tape. " + memory.error)
+        fingerprint: str = TableOfContent.fingerprintOf(memory)
+        if memory.known and not memory.fingerprint:     # an empty chip gets one, to keep
+            with Job.lock:      # a job of the host: the tape has no fingerprint yet
+                chip: str = memory.format(runlist=Job.NewList(Job.host))
+            Job.Wait([chip], 60)
+            fingerprint = "" if memory.error else TableOfContent.fingerprintOf(memory)
+        if memory.known and not fingerprint:
+            Log.get("TAPE").warning(LogEntry("FORMAT", drive.id, details=(
+                "the cartridge memory gives no fingerprint, only the TOC gets one",
+                memory.error or "it holds: " + repr(memory.fingerprint))))
 
-        header: TOC_Header = TOC_Header(drive, Job.limit, memory.fingerprint if taken else "")
+        header: TOC_Header = TOC_Header(drive, Job.limit, fingerprint)     # random if there is none
         header.state = TOC_State.BLANK
         with tempfile.TemporaryDirectory() as empty:
             toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)

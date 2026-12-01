@@ -47,8 +47,8 @@ class WriteJob:
     `messages` and an ERROR in the log.
 
     A tape is only written if its leading TOC was read cleanly: `queue()` reads it (`Fingerprint.of()`, the tape is rewound
-    before and after) and takes the fingerprint from it. Otherwise it raises `ValueError` and nothing is written: the
-    operator changes the tape or formats it. A write never makes a fingerprint, only `Fingerprint.format()` does.
+    before and after). Otherwise it raises `ValueError` and nothing is written: the operator changes the tape or formats it.
+    The TOCs get the fingerprint of the chip if it carries one, else that of the leading TOC. A write never makes one.
 
     Without a passphrase the request is refused ("Passphrase for encryption required"), unless
     `unencrypted=True`: then the TOC removes all encryption (see `TableOfContent.removeEncryption()`),
@@ -79,7 +79,7 @@ class WriteJob:
 
         self.folder: Folder = Folder(inputDir, checksum, encryption)
         self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit))
-        self.toc.header.fingerprint = ""        # that of the tape, `queue()` reads it
+        self.toc.header.fingerprint = ""        # that of the tape, `queue()` asks for it
         if unencrypted:
             self.toc.removeEncryption()
 

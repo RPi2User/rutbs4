@@ -398,11 +398,12 @@ BlockSizeBenchmark.pick(results, ideal)  # the rule alone
 
 ### Fingerprint.py
 
-The identity of a tape, see DESIGN.md: `Fingerprint.of(drive)` reads the leading TOC and returns its fingerprint, `ValueError`
-with the reason if there is none to read or the chip holds another one. `Fingerprint.format(drive)` makes a new one for good:
-into the chip and into a `BLANK` TOC at the begin of the tape (destroys the data). `format_tape.py [--yes]` does it from the command line and asks first.
+The identity of a tape, see DESIGN.md: `Fingerprint.of(drive)` reads the leading TOC and returns the fingerprint a write puts
+on the tape (that of the chip, without one that of the TOC), `ValueError` with the reason if there is no TOC to read.
+`Fingerprint.format(drive)` writes a `BLANK` TOC to the begin of the tape (destroys the data) with the fingerprint of the chip or
+a new one, which an empty chip gets too. `format_tape.py [--yes]` does it from the command line and asks first.
 `WriteJob.queue()` and `ReadJob.open()` read the TOC before anything else; `ReadJob` refuses a `BLANK` tape ("blank, it holds no
-files"). `UT_Fingerprint.py` tests it on a fake tape.
+files") and only says if TOC and chip differ. `UT_Fingerprint.py` tests it on a fake tape.
 
 ### WriteJob.py
 
@@ -460,8 +461,8 @@ job.wait()                    # then job.state: COMPLETED only if every file is 
 ### write_folder_to_tape.py
 
 Command line wrapper around one `WriteJob`, from a sprint. It goes away once the REST API can do
-the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for. The fingerprint of the tape is read from
-its cartridge memory (a tape without one gets a new fingerprint in the TOC only, the chip stays as it is).
+the same. The passphrase comes from `TBKD_PASSPHRASE` or is asked for. The tape has to be formatted
+(`format_tape.py`), the fingerprint is that of its cartridge memory, without one that of its leading TOC.
 
 ```
 TBKD_PASSPHRASE=... python3 write_folder_to_tape.py --dir /data/in
