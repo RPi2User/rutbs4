@@ -41,6 +41,8 @@ end.
 - Configuration (thread limit, later paths) is set at run time through the API and held in memory; the frontend
   provides it. Clients (GUI, CLI) live outside this repository.
 - Long operations will not block a request: a `POST` returns the job, its progress is polled (`GET /host/jobs`).
+- **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
+  `toc`, `write`, `restore`, `format`, `benchmark`, `job`, `cancel` and `abort`; until each is built it answers 501.
 
 ## How it works
 
@@ -54,6 +56,7 @@ end.
 | `drive(name)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown drive |
 | `step(name, step)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 while the drive has orders |
 | `reservation(name, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
+| `planned(name, request)` | `POST /host/drives/<drive>/toc`, `write`, `restore`, `format`, `benchmark`, `cancel`, `abort`; `GET .../job` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
@@ -66,8 +69,9 @@ the TOC library, which `start()` creates. `beat()` is one heartbeat; `start()` /
 
 ## TODO
 
-- The paths below `/drive` of the old API (see [rest/](../rest/README.md)), and new ones: write, restore, format,
-  benchmark, cancel and abort, decrypting and importing a TOC.
+- Build the planned paths of a drive, one at a time; each request of a drive (`toc`, `write`, `restore`, `format`,
+  `benchmark`) is kept per drive for `GET .../job`. Cancel and abort need `Job` first ([Job](Job.md)).
+- Decrypting and importing a TOC through the API.
 - A released drive is still asked by the heartbeat; leave it alone, so a `dd` by hand works while tbkd runs.
 - The machine id file as a command line argument; the heartbeat interval through the API.
 - A tape swapped between two beats that looks the same keeps the old chip data until a job asks.

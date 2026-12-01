@@ -265,6 +265,236 @@ def post_host_drive_reserve(drive: str) -> Response:
     return host.reservation(drive, reserve=True)
 
 
+# Not built yet: the paths below describe what is planned and answer 501 until then.
+
+@app.post("/host/drives/<drive>/toc")
+def post_host_drive_toc(drive: str) -> Response:
+    """
+    Read the leading TOC, to see which tape it is before a restore asks for the passphrase. Not built yet
+    ---
+    description: >-
+      Planned: 202, a job of the host (rewind, read the leading TOC, rewind); then job holds the header: fingerprint,
+      created, hostname, body_cipher. A tape without a cleanly read leading TOC needs a format.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "toc")
+
+
+@app.post("/host/drives/<drive>/write")
+def post_host_drive_write(drive: str) -> Response:
+    """
+    Write a directory to the tape, from its begin. Not built yet
+    ---
+    description: >-
+      Planned: 202, the job of the tape: rewind, leading TOC, per file checksum and write, trailing TOC, rewind, eject if
+      asked. The block size comes from the drive, the capacity from the tape. 400 without a passphrase or with passphrase
+      and unencrypted; 409 while a job of the tape runs, or without a usable tape (none, write protected, no leading TOC,
+      the files do not fit).
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required: [source]
+          properties:
+            source:
+              type: string
+              description: the directory to write, sub directories included
+            passphrase:
+              type: string
+              description: the passphrase of the tape, required unless unencrypted
+            unencrypted:
+              type: boolean
+              default: false
+            eject:
+              type: boolean
+              default: false
+              description: eject the tape after a good write
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "write")
+
+
+@app.post("/host/drives/<drive>/restore")
+def post_host_drive_restore(drive: str) -> Response:
+    """
+    Restore the whole tape into a directory, after toc. Not built yet
+    ---
+    description: >-
+      Planned: 202, the job of the tape: every file is read, decrypted and checked; the trailing TOC decides whether the
+      result can be trusted. 400 for a wrong passphrase (nothing is queued, ask again); 409 while a job of the tape runs,
+      if a file exists in the target or the target is too small.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required: [target]
+          properties:
+            target:
+              type: string
+              description: the directory to restore into, it must not hold the files yet
+            passphrase:
+              type: string
+              description: the passphrase of the tape, not needed for an unencrypted one
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "restore")
+
+
+@app.post("/host/drives/<drive>/format")
+def post_host_drive_format(drive: str) -> Response:
+    """
+    Format the tape: a BLANK TOC at its begin and a fingerprint. Destroys everything on the tape. Not built yet
+    ---
+    description: >-
+      Planned: 202, a job of the host; then job holds the fingerprint. 400 without confirm; 409 without a tape, if it is
+      write protected, or while another job of the host runs.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+      - name: body
+        in: body
+        required: true
+        schema:
+          type: object
+          required: [confirm]
+          properties:
+            confirm:
+              type: boolean
+              description: must be true, what is on the tape is lost
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "format")
+
+
+@app.post("/host/drives/<drive>/benchmark")
+def post_host_drive_benchmark(drive: str) -> Response:
+    """
+    Measure the write rate for several block sizes. Overwrites the tape from its begin, it needs a format after. Not built yet
+    ---
+    description: >-
+      Planned: 202, a job of the host; then job holds the rate per block size and the pick.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+      - name: body
+        in: body
+        required: false
+        schema:
+          type: object
+          properties:
+            seconds:
+              type: integer
+              default: 120
+              description: duration of one candidate at the ideal rate
+            blocksizes:
+              type: array
+              items:
+                type: integer
+              description: candidates in KiB, default all
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "benchmark")
+
+
+@app.get("/host/drives/<drive>/job")
+def get_host_drive_job(drive: str) -> Response:
+    """
+    The last request of the drive (toc, write, restore, format, benchmark) with its state and result. Not built yet
+    ---
+    description: >-
+      Planned: 200 with state (NEW, OPEN, RUNNING, COMPLETED, FAILED), messages and per file id, path and state; 204 if
+      the drive had no request since tbkd started. The entries are in /host/jobs.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "job")
+
+
+@app.post("/host/drives/<drive>/cancel")
+def post_host_drive_cancel(drive: str) -> Response:
+    """
+    End the job of the drive cleanly. Not built yet
+    ---
+    description: >-
+      Planned: a restore keeps the files read so far and reports them as unchecked; a write stops, rewinds and writes a
+      FAILED TOC to the begin of the tape, which hides every file behind it.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "cancel")
+
+
+@app.post("/host/drives/<drive>/abort")
+def post_host_drive_abort(drive: str) -> Response:
+    """
+    Emergency stop of the job of the drive. Not built yet
+    ---
+    description: >-
+      Planned: every writing command and every checksum is ended at once (asked first, killed if it does not react); a
+      running rewind or eject is waited for; the tape is left invalid.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      404:
+        description: no such drive
+      501:
+        description: not built yet
+    """
+    return host.planned(drive, "abort")
+
+
 @app.get("/host/mounts")
 def get_host_mounts() -> Response:
     """

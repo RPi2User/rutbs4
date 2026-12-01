@@ -455,5 +455,17 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(host.reservation("nst9", reserve=False).status_code, 404)
         print(".U_RESERVATION")
 
+    def test_AV_planned(self) -> None:
+        "a path of a drive that is described but not built is 501 and does nothing; 404 for an unknown drive"
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0")
+        response = host.planned("nst0", "write")
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: write"))
+        self.assertIs(host.response, response)
+        self.assertEqual(host.planned("nst9", "write").status_code, 404)
+        self.assertEqual(Job.queue, [])
+        print(".V_PLANNED")
+
 if __name__ == '__main__':
     unittest.main()

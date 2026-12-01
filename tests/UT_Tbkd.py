@@ -27,6 +27,7 @@ class UT_Tbkd(unittest.TestCase):
         self.client = tbkd.app.test_client()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.tmp: str = tmp.name
         # never the real drives of the host the tests run on
         fake = tbkd.Host(pool=lambda: TD_Pool(os.path.join(tmp.name, "class"), tmp.name, FakeTapeDrive))
         patch = mock.patch.object(tbkd, "host", fake)
@@ -44,9 +45,9 @@ class UT_Tbkd(unittest.TestCase):
     def test_AB_swagger(self) -> None:
         "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
-        self.assertEqual(sorted(spec["paths"]), ["/", "/host", "/host/debug", "/host/drives", "/host/drives/{drive}", "/host/drives/{drive}/eject",
-                                                 "/host/drives/{drive}/load", "/host/drives/{drive}/release", "/host/drives/{drive}/reserve",
-                                                 "/host/drives/{drive}/rewind", "/host/errors", "/host/errors/{error_id}", "/host/jobs",
+        drive: list = ["/host/drives/{drive}" + p for p in ("", "/abort", "/benchmark", "/cancel", "/eject", "/format", "/job", "/load",
+                                                            "/release", "/reserve", "/restore", "/rewind", "/toc", "/write")]
+        self.assertEqual(sorted(spec["paths"]), ["/", "/host", "/host/debug", "/host/drives", *drive, "/host/errors", "/host/errors/{error_id}", "/host/jobs",
                                                  "/host/log", "/host/mounts", "/host/status",
                                                  "/host/threadlimit/{count}", "/host/version"])
         self.assertEqual(spec["info"]["version"], Version.text())
@@ -94,8 +95,9 @@ class UT_Tbkd(unittest.TestCase):
             self.assertEqual(self.client.post("/host/threadlimit/-1").status_code, 404)
         self.assertEqual(self.client.get("/host/drives").status_code, 204)
         self.assertEqual(self.client.get("/host/drives/nst0").status_code, 404)
-        for step in ("rewind", "eject", "load", "release", "reserve"):
+        for step in ("rewind", "eject", "load", "release", "reserve", "toc", "write", "restore", "format", "benchmark", "cancel", "abort"):
             self.assertEqual(self.client.post(f"/host/drives/nst0/{step}").status_code, 404)
+        self.assertEqual(self.client.get("/host/drives/nst0/job").status_code, 404)
         self.assertEqual(self.client.get("/host/status").get_json()["tape_drives"], [])
         self.assertIn("mounts", self.client.get("/host/mounts").get_json())
         self.assertIsInstance(self.client.get("/host/jobs").get_json(), list)
@@ -103,6 +105,25 @@ class UT_Tbkd(unittest.TestCase):
         self.assertEqual(self.client.delete("/host/errors/nothing").status_code, 404)
         self.assertEqual(self.client.delete("/host/errors").status_code, 200)
         print(".F_PATHS")
+
+    def test_AI_drive(self) -> None:
+        "the paths of a drive reach the Host with the name of the drive; what is not built yet is 501"
+        os.makedirs(os.path.join(self.tmp, "class", "scsi_tape", "nst0", "device"))
+        self.addCleanup(Job.Flush)
+        self.assertEqual(self.client.get("/host/drives/nst0").get_json()["tape_drive"]["id"], os.path.join(self.tmp, "nst0"))
+        self.assertEqual(self.client.post("/host/drives/nst0/rewind").status_code, 202)
+        self.assertEqual(self.client.post("/host/drives/nst0/eject").status_code, 409)       # the rewind waits
+        Job.Flush()
+        self.assertEqual(self.client.post("/host/drives/nst0/load").status_code, 202)
+        Job.Flush()
+        self.assertEqual(self.client.post("/host/drives/nst0/release").get_data(as_text=True), "Drive released")
+        self.assertEqual(self.client.post("/host/drives/nst0/reserve").get_data(as_text=True), "Drive reserved")
+        for method, path in (("post", "toc"), ("post", "write"), ("post", "restore"), ("post", "format"), ("post", "benchmark"),
+                             ("get", "job"), ("post", "cancel"), ("post", "abort")):
+            response = getattr(self.client, method)("/host/drives/nst0/" + path, json={})
+            self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: " + path))
+        self.assertEqual(Job.queue, [])
+        print(".I_DRIVE")
 
     def test_AG_arguments(self) -> None:
         "--toc-dir is the only argument, the library is /var/lib/tbkd/tocs without it"

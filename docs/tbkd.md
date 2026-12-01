@@ -55,7 +55,8 @@ that moment fails with EBUSY.
 
 ## TODO
 
-- The paths for write, restore, format, benchmark, release, cancel and abort (see [Host](backend/Host.md)).
+- The planned paths of a drive, which answer 501 today: toc, write, restore, format, benchmark, job, cancel and abort
+  (see [Host](backend/Host.md)).
 - Move the log receiver into tbkd and drop `logd.py` (see [Log](backend/Log.md)).
 
 ## Tests

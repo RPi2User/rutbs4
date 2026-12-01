@@ -162,6 +162,12 @@ class Host:
             return self._answer(self._text(409, what.capitalize() + " refused: " + drive.error))
         return self._answer(self._text(200, "Drive " + what + "d"))
 
+    def planned(self, name: str, request: str) -> Response:
+        "A path of a drive that the API describes but that is not built yet."
+        if self._drive(name) is None:
+            return self._noDrive(name)
+        return self._answer(self._text(501, "Not built yet: " + request))
+
     def jobs(self) -> Response:
         return self._json(Job.Lists())
 

@@ -5,10 +5,11 @@
 | Test | Scenario | Why |
 |------|----------|-----|
 | `AA_version` | the version; a read is a DEBUG entry only | reads are frequent and say little |
-| `AB_swagger` | Swagger describes exactly these paths | the API description is generated from the routes |
+| `AB_swagger` | Swagger describes exactly these paths, the planned ones too | the API description is generated from the routes |
 | `AC_refused` | unknown path 404, wrong method 405 (an INFO entry, it wants to change something) | |
 | `AD_error` | an exception is a 500, entry and traceback are errors of the domain `REST` | |
 | `AE_log` | what was logged can be read, with `after` only what is new | |
 | `AF_paths` | every path answers with the status the `Host` gives | the routes only hand on |
 | `AG_arguments` | `--toc-dir` is the only argument; default `/var/lib/tbkd/tocs` | |
 | `AH_stop` | however the server ends, also by the `SystemExit` of a SIGTERM, the host shuts down | the drives must be released |
+| `AI_drive` | every path of a drive reaches the `Host` with the name of the drive: describe, rewind (and 409 behind it), load, release, reserve; the planned ones are 501 | the routes only hand on |
