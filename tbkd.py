@@ -225,6 +225,46 @@ def post_host_drive_load(drive: str) -> Response:
     return host.step(drive, "load")
 
 
+@app.post("/host/drives/<drive>/release")
+def post_host_drive_release(drive: str) -> Response:
+    """
+    Give the drive back: its SCSI reservation is released and not taken again until reserve
+    ---
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      200:
+        description: released
+      404:
+        description: no such drive
+      409:
+        description: the drive has orders, or it refused, with the reason
+    """
+    return host.reservation(drive, reserve=False)
+
+
+@app.post("/host/drives/<drive>/reserve")
+def post_host_drive_reserve(drive: str) -> Response:
+    """
+    Take the drive again: nobody on another path or host can use it
+    ---
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      200:
+        description: reserved
+      404:
+        description: no such drive
+      409:
+        description: the drive has orders, or it refused, with the reason
+    """
+    return host.reservation(drive, reserve=True)
+
+
 @app.get("/host/mounts")
 def get_host_mounts() -> Response:
     """

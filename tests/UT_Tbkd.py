@@ -45,7 +45,8 @@ class UT_Tbkd(unittest.TestCase):
         "Swagger describes these paths and no other"
         spec = self.client.get("/apispec_1.json").get_json()
         self.assertEqual(sorted(spec["paths"]), ["/", "/host", "/host/debug", "/host/drives", "/host/drives/{drive}", "/host/drives/{drive}/eject",
-                                                 "/host/drives/{drive}/load", "/host/drives/{drive}/rewind", "/host/errors", "/host/errors/{error_id}", "/host/jobs",
+                                                 "/host/drives/{drive}/load", "/host/drives/{drive}/release", "/host/drives/{drive}/reserve",
+                                                 "/host/drives/{drive}/rewind", "/host/errors", "/host/errors/{error_id}", "/host/jobs",
                                                  "/host/log", "/host/mounts", "/host/status",
                                                  "/host/threadlimit/{count}", "/host/version"])
         self.assertEqual(spec["info"]["version"], Version.text())
@@ -93,7 +94,7 @@ class UT_Tbkd(unittest.TestCase):
             self.assertEqual(self.client.post("/host/threadlimit/-1").status_code, 404)
         self.assertEqual(self.client.get("/host/drives").status_code, 204)
         self.assertEqual(self.client.get("/host/drives/nst0").status_code, 404)
-        for step in ("rewind", "eject", "load"):
+        for step in ("rewind", "eject", "load", "release", "reserve"):
             self.assertEqual(self.client.post(f"/host/drives/nst0/{step}").status_code, 404)
         self.assertEqual(self.client.get("/host/status").get_json()["tape_drives"], [])
         self.assertIn("mounts", self.client.get("/host/mounts").get_json())

@@ -427,5 +427,33 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(host.step("nst1", "rewind").status_code, 404)
         print(".T_STEPS")
 
+    def test_AU_reservation(self) -> None:
+        "release gives the drive back and reserve takes it again; a refusal says why; nothing while the drive has orders"
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0")
+        response = host.reservation("nst0", reserve=False)
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (200, "Drive released"))
+        drive = host.pool.drives[0]
+        self.assertTrue(drive._released)            # the heartbeat does not take it again
+        self.assertEqual(host.reservation("nst0", reserve=True).get_data(as_text=True), "Drive reserved")
+        self.assertFalse(drive._released)
+
+        def refuse(operation) -> bool:
+            drive.error = operation.__name__ + " /dev/nst0: Reservation conflict"
+            return False
+
+        with mock.patch.object(drive, "_reservation", side_effect=refuse):
+            response = host.reservation("nst0", reserve=True)
+        self.assertEqual((response.status_code, response.get_data(as_text=True)),
+                         (409, "Reserve refused: reserve /dev/nst0: Reservation conflict"))
+        drive.Rewind()
+        with mock.patch.object(drive, "_reservation") as asked:
+            response = host.reservation("nst0", reserve=False)
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "The drive has orders, release refused"))
+        asked.assert_not_called()
+        self.assertEqual(host.reservation("nst9", reserve=False).status_code, 404)
+        print(".U_RESERVATION")
+
 if __name__ == '__main__':
     unittest.main()

@@ -24,3 +24,4 @@ drive. Skipped without Flask and psutil.
 | `AR_releaseABusyDrive` | a busy drive is asked again until it is free; another refusal ends the waiting | a drive empties its buffer after an aborted `dd` |
 | `AS_oneDrive` | a drive is found by its wwid or by any of its `nst` devices, before the first heartbeat too; it is described as it is now (a queued step shows), unlike the snapshot; any other name is 404 | a drive without wwid has a path as its id, which cannot be part of a URL |
 | `AT_steps` | rewind, eject and load are queued and answered with 202 at once; while the drive has orders another step is 409 and nothing is queued | a step would wait behind the running job, long after the operator asked |
+| `AU_reservation` | release and reserve answer 200 and switch the heartbeat's reserving off and on; a refusal is 409 with the reason; while the drive has orders it is not asked | a question between two `dd` makes the next one fail |

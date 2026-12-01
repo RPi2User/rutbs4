@@ -148,6 +148,20 @@ class Host:
             {"rewind": drive.Rewind, "eject": drive.Eject, "load": drive.Load}[step]()
         return self._answer(self._text(202, step.capitalize() + " queued"))
 
+    def reservation(self, name: str, reserve: bool) -> Response:
+        "`release` gives the drive back to the operator (the heartbeat does not take it again), `reserve` takes it again."
+        drive: TapeDrive | None = self._drive(name)
+        if drive is None:
+            return self._noDrive(name)
+        what: str = "reserve" if reserve else "release"
+        with Job.lock:          # the scheduler starts no dd while the drive is asked
+            if Job.Occupied(drive.id):
+                return self._answer(self._text(409, "The drive has orders, " + what + " refused"))
+            done: bool = drive.reserve() if reserve else drive.release()
+        if not done:
+            return self._answer(self._text(409, what.capitalize() + " refused: " + drive.error))
+        return self._answer(self._text(200, "Drive " + what + "d"))
+
     def jobs(self) -> Response:
         return self._json(Job.Lists())
 

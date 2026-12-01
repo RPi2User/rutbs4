@@ -21,7 +21,9 @@ end.
   job may start), ends the heartbeat, waits for a running rewind, eject or load (they cannot be interrupted), kills
   everything else and releases every drive. A drive that is still busy after its `dd` ended is asked again every
   second. All waiting together is limited to 150 s (`STOP_WAIT`, below the 180 s of the systemd unit). After a crash
-  the drives stay reserved until tbkd is started and stopped again.
+  the drives stay reserved until tbkd is started and stopped again. The operator gets one drive back with `release`;
+  the heartbeat does not reserve it again until `reserve`. It still asks the drive every 30 s, so a `dd` by hand
+  needs tbkd stopped ([tbkd](../tbkd.md)).
 - **The fingerprint of the host** is `/etc/machine-id`. It is `Job.host`, the caller of the host's batch jobs, and
   `host_uuid` in the status, so a frontend can recognise the host.
 - **A drive is named by its id or by one of its `nst` devices** (`/host/drives/naa.50050763121a839e`,
@@ -51,6 +53,7 @@ end.
 | `drives()` | `GET /host/drives` | `timestamp`, `tape_drives`, `messages`; 204 without drives and without errors |
 | `drive(name)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown drive |
 | `step(name, step)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 while the drive has orders |
+| `reservation(name, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
@@ -64,7 +67,8 @@ the TOC library, which `start()` creates. `beat()` is one heartbeat; `start()` /
 ## TODO
 
 - The paths below `/drive` of the old API (see [rest/](../rest/README.md)), and new ones: write, restore, format,
-  benchmark, `POST /host/drive/<id>/release`, cancel and abort, decrypting and importing a TOC.
+  benchmark, cancel and abort, decrypting and importing a TOC.
+- A released drive is still asked by the heartbeat; leave it alone, so a `dd` by hand works while tbkd runs.
 - The machine id file as a command line argument; the heartbeat interval through the API.
 - A tape swapped between two beats that looks the same keeps the old chip data until a job asks.
 
