@@ -5,8 +5,7 @@ What was run on the real drives, beyond the unit tests.
 ## LTO-3 (IBM ULTRIUM-TD3, `aic79xx`)
 
 - All unit tests, including `UT_ReadJob` E and F and `UT_Tape` JA.
-- A round trip of 18 files, 50 GiB, with the drive reserved: byte identical
-  ([concurrency-lto3.md](concurrency-lto3.md)).
+- A round trip of 18 files, 50 GiB, with the drive reserved: byte identical ([concurrency.md](concurrency.md)).
 - A write protected tape: write, format and benchmark are refused, a `dd` fails, reading works, nothing changes.
 - The reservation: taken at the start, kept across eject and load, released by a stop, held after a crash and released
   by restart and stop; after a reboot the drive is found and reserved.
@@ -19,7 +18,8 @@ What was run on the real drives, beyond the unit tests.
 
 ## LTO-8 (IBM ULT3580-HH8, SAS, two paths)
 
-- Round trips, encrypted and plain, byte identical; the first restore of 1.4 GB in 15 files.
+- Round trips, encrypted and plain, byte identical; 50 GiB in 18 files with 2 and 4 threads
+  ([concurrency.md](concurrency.md)).
 - Rewind, status, density, serial and `EBUSY` through the ioctls.
 - Reading and writing the cartridge memory, on both paths.
 - The reservation against the second path.
@@ -28,7 +28,7 @@ What was run on the real drives, beyond the unit tests.
 ## Not yet verified
 
 - The cartridge memory after an eject and a new load (LTO-8).
-- A round trip with the current pipes on the LTO-8, and whether the restore pipe keeps up with its rate.
+- Whether the restore pipe or the target limits a restore on the LTO-8 (178 MB/s at best, below the write).
 - A rewind from the end of a full LTO-8 tape; what `dd` says at the physical end of a tape.
 - What is left of a reservation after a power cycle of the drive.
 - Whether the second path of the LTO-8 reports EBUSY while a write runs on the first.

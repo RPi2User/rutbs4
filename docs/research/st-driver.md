@@ -35,6 +35,8 @@ argument". → every rewind sets variable block mode (`MTSETBLK 0`).
   drive (14 s on both). After a load the driver does not report begin of tape.
 - `MTREW` and `MTOFFL` block until the drive is done: `st` sends REZERO UNIT and LOAD/UNLOAD without the IMMED bit
   unless the option `MT_ST_NOWAIT` is set, which is off by default (`ST_NOWAIT 0` in `st_options.h`).
+- After a restore the LTO-8 reports its closing rewind done at once (0.0 s), after a write it takes 106 s; the LTO-3
+  takes about 42 s in both cases. Where the LTO-8 spends that time is open.
 - `sg_raw` waits 20 s by default: the kernel aborted the closing rewind after a 214 GB write on the LTO-8 and the
   job ended `FAILED`. The driver's own ioctl uses its long timeout.
 
