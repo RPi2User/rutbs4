@@ -73,7 +73,7 @@ class Fingerprint:
             steps = [Job.Get(e) for e in (rewind, written, closing)]
         Job.Wait([closing], 600)
         if not all(step.state.name == "COMPLETED" for step in steps):
-            raise RuntimeError("The tape could not be formatted: " + " ".join(steps[1].command.stderr))
+            raise RuntimeError("The tape could not be formatted: " + " ".join(steps[1].command.errorLines()))
         return header.fingerprint
 
     @staticmethod

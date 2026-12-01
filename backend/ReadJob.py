@@ -74,7 +74,7 @@ class ReadJob:
         failed: List = [Job.Get(e) for e in entries]
         failed = [e for e in failed if e.state is EntryState.FAILED and not e.always]
         for entry in sorted(failed, key=lambda e: not e.command.didRun):       # stable: queue order within each group
-            return entry.error or " ".join(entry.command.stderr) or ("exit code " + str(entry.command.exitCode) + ": " + entry.command.cmd)
+            return entry.error or " ".join(entry.command.errorLines()) or ("exit code " + str(entry.command.exitCode) + ": " + entry.command.cmd)
         return "unknown"
 
     @staticmethod

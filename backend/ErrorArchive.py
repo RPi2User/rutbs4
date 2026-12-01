@@ -65,11 +65,9 @@ class ErrorArchive:
         "why: the failed `prepare`, else the last line of STDERR, else what Command says"
         if entry.error:
             return entry.error
-        if entry.command.stderr:
-            last: str = entry.command.stderr[-1]
-            if entry.command.raw:
-                last = bytes.fromhex(last).decode("utf-8", errors="replace")
-            return last.strip()[-500:]
+        lines: List[str] = entry.command.errorLines()
+        if lines:
+            return lines[-1].strip()[-500:]
         return "; ".join(entry.command.status_msg)
 
     def _asdict(self) -> dict:
