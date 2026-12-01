@@ -1,0 +1,212 @@
+{
+  "header": {
+    "format": "tbkd",
+    "version": 16384,
+    "fingerprint": "1f5585a4-95d6-4304-bd04-df67d5553521",
+    "state": "COMPLETE",
+    "created": "2026-12-01T10:00:00",
+    "hostname": "backup-host",
+    "thread_count": 4,
+    "blocksize": "128K",
+    "drive": {
+      "vendor": "IBM",
+      "model": "ULT3580-HH8",
+      "serial": "0000000000"
+    },
+    "tape": {
+      "type": "LTO_8",
+      "native_capacity": 12000000000000
+    },
+    "body_cipher": "AES256CTR"
+  },
+  "body": {
+    "folder": {
+      "path": "/data/in",
+      "encryption_type": "AES256CBC",
+      "files": [
+        {
+          "id": 1,
+          "state": "IDLE",
+          "messages": [],
+          "size": 3145728,
+          "path": {
+            "path": "/data/in/file-1.bin",
+            "context": "/data/in",
+            "rel_path": "file-1.bin",
+            "name": "file-1.bin",
+            "parent": "/data/in"
+          },
+          "last_command": {
+            "cmd": "stat -c %s '/data/in/file-1.bin'",
+            "pid": 12345,
+            "running": false,
+            "quiet": true,
+            "process": "<class 'subprocess.Popen'>",
+            "closed": true,
+            "did_ran": true,
+            "killed": false,
+            "status_msg": [],
+            "filesize": -1,
+            "progress": 1.0,
+            "elapsed_ms": 2,
+            "stdin_bytes": -1,
+            "permission_error": false,
+            "io_path": "/proc/12345/io",
+            "io": [
+              "rchar: 4868",
+              "wchar: 0",
+              "syscr: 9",
+              "syscw: 0",
+              "read_bytes: 0",
+              "write_bytes: 0",
+              "cancelled_write_bytes: 0"
+            ],
+            "raw": false,
+            "exit_code": 0,
+            "stdout": [
+              "3145728"
+            ],
+            "stderr": []
+          },
+          "cksum": {
+            "type": "SHA256",
+            "state": "IDLE",
+            "path": "/data/in/file-1.bin",
+            "value": "ba11c17412b5136347ea20891fe3ce35c3e51d277da06b8ca555ff32e60911f2",
+            "command": {
+              "cmd": "openssl sha256 -r '/data/in/file-1.bin'",
+              "pid": 12345,
+              "running": false,
+              "quiet": true,
+              "process": "<class 'subprocess.Popen'>",
+              "closed": true,
+              "did_ran": true,
+              "killed": false,
+              "status_msg": [],
+              "filesize": 3145728,
+              "progress": 1.0,
+              "elapsed_ms": 11,
+              "stdin_bytes": -1,
+              "permission_error": false,
+              "io_path": "/proc/12345/io",
+              "io": [
+                "rchar: 4868",
+                "wchar: 0",
+                "syscr: 9",
+                "syscw: 0",
+                "read_bytes: 0",
+                "write_bytes: 0",
+                "cancelled_write_bytes: 0"
+              ],
+              "raw": false,
+              "exit_code": 0,
+              "stdout": [
+                "ba11c17412b5136347ea20891fe3ce35c3e51d277da06b8ca555ff32e60911f2 */data/in/file-1.bin"
+              ],
+              "stderr": []
+            }
+          },
+          "encryption": {
+            "mode": "AES256CBC",
+            "key": {
+              "length": "medium",
+              "value": "6880d375229551dc842b5c951dc5d58114bdbe80281503e8110f56c726e947ba",
+              "iv": "01818fdc1adc0d90257a85b5ffde6533"
+            }
+          }
+        },
+        {
+          "id": 2,
+          "state": "IDLE",
+          "messages": [],
+          "size": 1048576,
+          "path": {
+            "path": "/data/in/dir-a/file-2.bin",
+            "context": "/data/in",
+            "rel_path": "dir-a/file-2.bin",
+            "name": "file-2.bin",
+            "parent": "/data/in/dir-a"
+          },
+          "last_command": {
+            "cmd": "stat -c %s '/data/in/dir-a/file-2.bin'",
+            "pid": 12345,
+            "running": false,
+            "quiet": true,
+            "process": "<class 'subprocess.Popen'>",
+            "closed": true,
+            "did_ran": true,
+            "killed": false,
+            "status_msg": [],
+            "filesize": -1,
+            "progress": 1.0,
+            "elapsed_ms": 2,
+            "stdin_bytes": -1,
+            "permission_error": false,
+            "io_path": "/proc/12345/io",
+            "io": [
+              "rchar: 4868",
+              "wchar: 0",
+              "syscr: 9",
+              "syscw: 0",
+              "read_bytes: 0",
+              "write_bytes: 0",
+              "cancelled_write_bytes: 0"
+            ],
+            "raw": false,
+            "exit_code": 0,
+            "stdout": [
+              "1048576"
+            ],
+            "stderr": []
+          },
+          "cksum": {
+            "type": "SHA256",
+            "state": "IDLE",
+            "path": "/data/in/dir-a/file-2.bin",
+            "value": "d27fe3c012c8ef70941e04176f46b638b174677f2de98b817f3b4f172d5c6743",
+            "command": {
+              "cmd": "openssl sha256 -r '/data/in/dir-a/file-2.bin'",
+              "pid": 12345,
+              "running": false,
+              "quiet": true,
+              "process": "<class 'subprocess.Popen'>",
+              "closed": true,
+              "did_ran": true,
+              "killed": false,
+              "status_msg": [],
+              "filesize": 1048576,
+              "progress": 1.0,
+              "elapsed_ms": 10,
+              "stdin_bytes": -1,
+              "permission_error": false,
+              "io_path": "/proc/12345/io",
+              "io": [
+                "rchar: 4868",
+                "wchar: 0",
+                "syscr: 9",
+                "syscw: 0",
+                "read_bytes: 0",
+                "write_bytes: 0",
+                "cancelled_write_bytes: 0"
+              ],
+              "raw": false,
+              "exit_code": 0,
+              "stdout": [
+                "d27fe3c012c8ef70941e04176f46b638b174677f2de98b817f3b4f172d5c6743 */data/in/dir-a/file-2.bin"
+              ],
+              "stderr": []
+            }
+          },
+          "encryption": {
+            "mode": "AES256CBC",
+            "key": {
+              "length": "medium",
+              "value": "2a0966433b89b236055f00d0862716f8cea52d8ef18e2017d9a34bc073bc7a4c",
+              "iv": "d60e5b645dfbc0dddfde84100e8aebe3"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

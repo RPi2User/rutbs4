@@ -1,5 +1,5 @@
 {
-  "_comment": "Example of the slim TOC proposal, readable form: the body is NOT encrypted here. toc_proposal_tape.json is the same TOC as it would be stored. File names are placeholders.",
+  "_comment": "Example of the slim TOC proposal, readable form: the body is NOT encrypted here. toc_tape.json is the same TOC as it would be stored. File names are placeholders.",
   "header": {
     "format": "tbkd",
     "version": 16384,
