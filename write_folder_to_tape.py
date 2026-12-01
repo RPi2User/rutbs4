@@ -18,7 +18,6 @@ import time
 
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
-from backend.Fingerprint import Fingerprint
 from backend.Log import Log, LogEntry
 from backend.Job import EntryState, Job
 from backend.TD_Pool import TD_Pool
@@ -80,18 +79,10 @@ def main() -> int:
     td = drives[0]
 
     try:
-        fingerprint: str = Fingerprint.of(td)
-    except (ValueError, RuntimeError) as e:
-        print(f"[ERROR] {e}", file=sys.stderr)
-        return 1
-    if not fingerprint:
-        print("[ERROR] The tape has no fingerprint. Format it first (this destroys what is on it): python3 format_tape.py", file=sys.stderr)
-        return 1
-    try:
         job = WriteJob(args.dir, td, passphrase, tocDir=args.toc_dir,
                        checksum=CHECKSUM_MAP[args.checksum], encryption=ENCRYPTION_MAP[args.encryption], eject=args.eject,
-                       unencrypted=unencrypted, fingerprint=fingerprint)
-        job.queue()
+                       unencrypted=unencrypted)
+        job.queue()         # reads the leading TOC first, without one nothing is written
     except (ValueError, SystemError, OSError) as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         return 1

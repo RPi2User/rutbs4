@@ -53,7 +53,9 @@ Found on the way, open:
   4. *`UnitTest.sh` should end with an error if a test failed.* Obsolete: it is `exec python3 -m unittest ...`, the exit code is that of
      unittest (checked: 1 after a failing test). Remove the entry.
   5. *Fingerprint:* decided and built 2026-11-29: the known one is always used, only an explicit format makes or changes it (DESIGN.md, `Fingerprint`, `format_tape.py`).
-     Still open: the block size benchmark overwrites the begin of the tape, so a tape without a chip needs a format afterwards.
+     Still open: the block size benchmark overwrites the begin of the tape, so the tape needs a format afterwards.
+- **Next: the block size benchmark through REST** (2026-12-01): a rather simple way to bring the first tape logic into the
+  backend. It overwrites the leading TOC, without a new one the tape is not used afterwards.
 - **Benchmark:** the ideal rate of LTO-8 is that of a full height drive (360 MB/s), a half height one has 300; the warning always comes there.
 - **Restore: checksum in the stream** (decided and built 2026-11-29): the checksum of the decrypted bytes is made while the tape is read
   (`dd | openssl -d | tee file | openssl sha256 -r`), the compare is a step after the last TOC, no second read. Measured on mule: 15 min 41 s for 50 GiB

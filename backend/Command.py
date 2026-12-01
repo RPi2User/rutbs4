@@ -158,6 +158,18 @@ class Command:
         if not self.quiet:
             print("[EXEC] " + json.dumps(self._asdict(), indent=2))
 
+    def errorLines(self) -> List[str]:
+        "STDERR as lines of text, also of a raw Command, which keeps it as hex"
+        if not self.raw:
+            return self.stderr
+        lines: List[str] = []
+        for part in self.stderr:
+            try:
+                lines.extend(bytes.fromhex(part).decode("utf-8", errors="replace").splitlines())
+            except ValueError:      # text still: the Command turned raw because of its STDOUT
+                lines.append(part)
+        return lines
+
     def describe(self) -> Tuple[str, str]:
         "`(action, affects)` of a `Job` Entry that was not given any"
         return "RUN", self.cmd[:100]

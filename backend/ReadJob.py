@@ -29,7 +29,7 @@ class ReadJob:
 
     | `ReadJob.`         | Description                                                          |
     |--------------------|----------------------------------------------------------------------|
-    | `open()`           | Reads the first TOC from the tape, returns its header (no passphrase) |
+    | `open()`           | Reads the first TOC from the tape, returns its header (no passphrase); `RuntimeError` if there is none that counts |
     | `queue(passphrase)`| Opens the first TOC, queues the restore, returns the ids (a plain tape needs no passphrase) |
     | `wait(timeout)`    | Blocks until everything is finished, False on timeout                |
     | `state`            | `NEW`, `OPEN`, `RUNNING`, `COMPLETED` or `FAILED`                    |
@@ -74,7 +74,7 @@ class ReadJob:
         failed: List = [Job.Get(e) for e in entries]
         failed = [e for e in failed if e.state is EntryState.FAILED and not e.always]
         for entry in sorted(failed, key=lambda e: not e.command.didRun):       # stable: queue order within each group
-            return entry.error or " ".join(entry.command.stderr) or ("exit code " + str(entry.command.exitCode) + ": " + entry.command.cmd)
+            return entry.error or " ".join(entry.command.errorLines()) or ("exit code " + str(entry.command.exitCode) + ": " + entry.command.cmd)
         return "unknown"
 
     @staticmethod
@@ -101,13 +101,27 @@ class ReadJob:
                 d.Rewind(runlist=r, always=True),
             ]
         Job.Wait(ids)
-        self._first = self._text(ids[1])
+        self._first = "" if Job.Failed(r) else self._text(ids[1])     # only a cleanly read one counts
 
         if not self._first:
             why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a tbkd TOC"
             raise RuntimeError("Cannot read the first TOC: " + why)
+        header: dict = TableOfContent.readHeader(self._first)
+        self._compare(header.get("fingerprint", ""))
         self._opened = True
-        return TableOfContent.readHeader(self._first)
+        return header
+
+    def _compare(self, fingerprint: str) -> None:
+        """
+        The TOC and the chip must hold the same fingerprint, else the TOC was not made properly. A chip that cannot be read
+        cannot be compared (no chip, or a controller that does not reach it): then the TOC is all there is.
+        """
+        if not fingerprint:
+            raise RuntimeError("The first TOC has no fingerprint")
+        memory = self.drive.tape.cartridgeMemory        # read before the TOC: it was queued first
+        if memory.known and memory.fingerprint != fingerprint:
+            raise RuntimeError("The first TOC was not made properly: its fingerprint is " + fingerprint + ", that of the cartridge memory " +
+                               (memory.fingerprint or "empty"))
 
     # === STEP 2: THE FILES ===================================================
 
@@ -167,8 +181,8 @@ class ReadJob:
         plan: dict = TableOfContent.open(self._first, passphrase)       # TOC_WrongPassphrase: nothing is queued
         if plan["header"]["state"] == TOC_State.FAILED.name:
             raise ValueError("The job that wrote this tape failed, the tape is not valid")
-        if plan["header"]["state"] == TOC_State.FORMATTED.name:
-            raise ValueError("The tape is formatted and holds no files")
+        if plan["header"]["state"] == TOC_State.BLANK.name:
+            raise ValueError("The tape is blank, it holds no files")
         blocksize: str = plan["header"]["blocksize"]
         TapeDrive.blockBytes(blocksize)                                 # ValueError, it goes into a command
 

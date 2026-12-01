@@ -5,6 +5,7 @@ from time import sleep, time
 
 # Module imports
 from backend.Command import Command
+from backend.Job import Job
 from backend.Job import EntryState, Job
 from tests import fixtures
 
@@ -668,6 +669,14 @@ class UT_Command(unittest.TestCase):
         self.assertTrue(0.0 < p.progress() < 0.99, p.progress())
         p.kill()
         print("BB_PROGRESS_PIPE")
+
+    def test_ZZ_errorLines(self) -> None:
+        "STDERR is text, also of a raw Command that keeps it as hex"
+        for raw in (False, True):
+            cmd: Command = Command("sh -c 'echo one >&2; echo two >&2; exit 1'", raw=raw)
+            Job.Run(cmd)
+            self.assertEqual(cmd.errorLines(), ["one", "two"], raw)
+        print(".ZZ_ERROR_LINES")
 
 
 if __name__ == '__main__':

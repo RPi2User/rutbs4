@@ -604,7 +604,7 @@ class Job():
             elapsed_ms=e.command.elapsed_ms() if event == "END" and ran else None,
             exit_code=e.command.exitCode if failed and ran else None,
             details=(error,) if error else tuple(e.command.status_msg) if failed else (),
-            stderr=e.command.stderr[-1].strip() if failed and e.command.stderr else ""))
+            stderr=e.command.errorLines()[-1].strip() if failed and e.command.errorLines() else ""))
 
     @staticmethod
     def _ref(e: Entry) -> JobRef:

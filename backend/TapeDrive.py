@@ -290,7 +290,7 @@ class TapeDrive:
                     self._taken.add(entryId)
                     log.error(LogEntry(step.name, self.id, state="FAILED", exit_code=entry.command.exitCode,
                                        details=(failure.name, *entry.command.status_msg),
-                                       stderr=entry.command.stderr[-1].strip() if entry.command.stderr else ""))
+                                       stderr=entry.command.errorLines()[-1].strip() if entry.command.errorLines() else ""))
                     if failure is TD_State.NO_TAPE:
                         self._tape = Tape()
             elif entry.state is EntryState.RUNNING:
