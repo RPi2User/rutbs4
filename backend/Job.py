@@ -564,7 +564,7 @@ class Job():
                 try:
                     e.then()
                 except Exception as ex:     # the step itself is done, whatever follows it
-                    log.error("%s: done, but what follows failed, %s: %s", e.name, type(ex).__name__, ex)
+                    Job.journal(e, "THEN", f"what follows failed, {type(ex).__name__}: {ex}")
         elif e.deadlineMs > 0 and time.monotonic() > e.deadline:
             e.command.kill()
             e.command.killed = True
@@ -574,29 +574,27 @@ class Job():
             Job.journal(e, "END")
 
     @staticmethod
-    def journal(e: Entry, what: str) -> None:
+    def journal(e: Entry, event: str, error: str = "") -> None:
         """
-        One line for the domain JOB when an Entry starts and ends: `START` or `END`, `TAPE` or `CPU` (a drive, or CPU and disk
-        work; `SYS` for an urgent system command), how it ended and how long it ran, and its name. The time comes from `Log`. Read
-        side by side the lines show what ran at the same time. Urgent system commands are DEBUG, they would only be noise.
-        A failed Entry gets a second line with its exit code and the last line it wrote to STDERR.
+        One log entry of the domain JOB when an Entry starts (`START`) and ends (`END`): the message is its name, everything
+        else is in the fields of `job` (see `Log`). `kind` is `TAPE` or `CPU` (a drive, or CPU and disk work; `SYS` for an urgent
+        system command). Read side by side the entries show what ran at the same time. Urgent system commands are DEBUG, they
+        would only be noise. `error` is what went wrong outside the Command: it could not be started (`END`), or what follows
+        it failed (`THEN`). `exit_code`, `errors` and `stderr` (its last line) are filled only if something went wrong.
         """
-        kind: str = "SYS" if e.urgent else "TAPE" if e.tape else "CPU"
+        ran: bool = e.command.didRun
+        failed: bool = e.state in {EntryState.FAILED, EntryState.KILLED}
         level: int = logging.DEBUG if e.urgent else logging.INFO
-        line: str = what.ljust(5) + " " + kind.ljust(4) + " "
-        if what == "END":
-            line += e.state.name.ljust(9) + ("%.1fs" % (e.command.elapsed_ms() / 1000)).rjust(8) + " "
-            if not e.urgent and e.state is EntryState.KILLED:
-                level = logging.WARNING
-            elif not e.urgent and e.state is EntryState.FAILED:
-                level = logging.ERROR
-        else:
-            line += " " * 18
-        log.log(level, "%s", line + e.name, extra={"kind": kind, "result": e.state.name if what == "END" else ""})
-        if what == "END" and e.state in {EntryState.FAILED, EntryState.KILLED}:
-            last: str = e.command.stderr[-1].strip() if e.command.stderr else ""
-            log.log(level, "%s: exit code %s%s%s", e.name, e.command.exitCode, ", " if e.command.status_msg else "",
-                    "; ".join(e.command.status_msg) + (", STDERR: " + last if last else ""))
+        if error:
+            level = logging.ERROR
+        elif failed and not e.urgent:
+            level = logging.WARNING if e.state is EntryState.KILLED else logging.ERROR
+        errors: List[str] = [error] if error else list(e.command.status_msg) if failed else []
+        stderr: str = e.command.stderr[-1].strip() if failed and e.command.stderr else ""
+        log.log(level, "%s", e.name, extra={"job": {
+            "id": e.id, "drive": e.drive, "event": event, "kind": "SYS" if e.urgent else "TAPE" if e.tape else "CPU",
+            "state": e.state.name, "elapsed_ms": e.command.elapsed_ms() if event == "END" and ran else None,
+            "exit_code": e.command.exitCode if failed and ran else None, "errors": errors, "stderr": stderr}})
 
     @staticmethod
     def _trimUrgent() -> None:
@@ -646,7 +644,7 @@ class Job():
                 except Exception as ex:     # whatever the Command needed could not be made: it must not run
                     e.error = type(ex).__name__ + ": " + str(ex)
                     e.state = EntryState.FAILED
-                    log.error("%s: prepare failed, %s", e.name, e.error)
+                    Job.journal(e, "END", "prepare failed, " + e.error)
                     continue
 
             try:
@@ -654,7 +652,7 @@ class Job():
             except Exception as ex:         # no process (out of memory, no file descriptor left): this Entry fails, the scheduler goes on
                 e.error = type(ex).__name__ + ": " + str(ex)
                 e.state = EntryState.FAILED
-                log.error("%s: the process did not start, %s", e.name, e.error)
+                Job.journal(e, "END", "the process did not start, " + e.error)
                 continue
             e.state = EntryState.RUNNING
             if e.deadlineMs > 0:

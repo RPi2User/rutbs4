@@ -99,8 +99,16 @@ default: the first 100 characters of the command), for a file `<PHASE> <relPath>
     2026-11-29 18:02:11.410 INFO    JOB   START CPU                    CKSUM_CALC d03/f00003_5368709120.bin
     2026-11-29 18:07:44.980 INFO    JOB   END   CPU  COMPLETED  333.6s CKSUM_CALC d03/f00003_5368709120.bin
 
-An Entry that failed ends with level ERROR and gets a second line with its exit code and the last line of its STDERR, a killed one
-is a WARNING. Also written: a `prepare` or a start that fails (ERROR), a runlist that is aborted, `Flush` that kills what runs,
+An Entry that failed ends with level ERROR, a killed one is a WARNING. Its exit code, messages and the last line of its STDERR
+follow on lines of their own, indented under the name:
+
+    2026-11-29 18:07:45.120 ERROR   JOB   END   TAPE FAILED       0.1s WRITE d03/f00003_5368709120.bin
+    2026-11-29 18:07:45.120 ERROR   JOB                                exit code 1
+    2026-11-29 18:07:45.120 ERROR   JOB                                STDERR: dd: error writing '/dev/nst0': Input/output error
+
+In `GET /host/log` this is one entry: `message` is the name, `job` has the fields `id`, `drive`, `event`, `kind`, `state`,
+`elapsed_ms`, `exit_code`, `errors` and `stderr`. A `prepare` or a start that fails is an `END` without time and exit code, a
+failure of what follows a step is a `THEN` (both ERROR). Also written: a runlist that is aborted, `Flush` that kills what runs,
 every change of the state of the Job (INFO), and with DEBUG every `Add`.
 
 The time is to the millisecond. Lines of a start and an end that overlap in time are what ran at the same time: the checksums of

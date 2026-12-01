@@ -56,6 +56,16 @@ class UT_Logd(unittest.TestCase):
         self.assertEqual(self.out.getvalue(), "")
         print(".C_REFUSED")
 
+    def test_AE_job(self) -> None:
+        "the fields of a job step become the same lines as in the program that sent it; a message cannot leave the indent"
+        self.assertEqual(self.post('{"domain": "JOB", "message": "WRITE x", "job": {"event": "END", "kind": "TAPE", '
+                                   '"state": "FAILED", "elapsed_ms": 500, "exit_code": 1, "stderr": "a\\nb"}}')[0], 204)
+        indent: str = "<6>JOB   " + " " * 29
+        self.assertEqual(self.out.getvalue().splitlines(), ["<6>JOB   END   TAPE FAILED       0.5s WRITE x",
+                                                            indent + "exit code 1", indent + "STDERR: a", indent + "b"])
+        self.assertEqual(self.post('{"domain": "JOB", "message": "x", "job": 1}')[0], 400)
+        print(".E_JOB")
+
     def test_AD_injection(self) -> None:
         "a message cannot make a line of its own with a priority of its own"
         self.post('{"domain": "TAPE", "message": "one\\n<0>REST  fake"}')

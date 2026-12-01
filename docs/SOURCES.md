@@ -206,12 +206,13 @@ The failed job lists, in memory. `add(caller, entries, failed)`: the same failur
 One logger per domain (`REST`, `TAPE`, `JOB`, `TOC`, `SCHED`), all to stderr. Under systemd a line is `<priority>DOMAIN message`
 (journald adds the time, `journalctl -p err` works), in a terminal it gets time and level in front. `TBKD_LOG=TAPE=DEBUG,REST=WARNING`
 sets the level per domain, the rest stays INFO. `Log.setup()` is called once from `main()`, the backend only calls `Log.get("TAPE")`.
+An entry of a job step carries its fields apart from the message (`job`, see [JOB.MD](JOB.MD)), the text lines are made from them.
 In a terminal (not a file, not the journal, not with `NO_COLOR`) the level is coloured; in the journal of a Job `TAPE` (cyan) and `CPU` (magenta) have
 colours of their own and the result of an Entry is green (COMPLETED), red (FAILED) or yellow (KILLED), the closing line `job COMPLETED` of the scripts as well.
 `TBKD_LOGD=http://127.0.0.1:5534/log` sends every entry to the log service as well (a thread does it, a missing service stops nothing).
 The service itself must not have it set.
 The newest 10000 entries (`Log.KEPT`) stay in memory, `Log.entries(after)` returns them as dicts with `number`, `time`, `domain`,
-`level` and `message`; a number is higher than every earlier one, also after a restart.
+`level`, `message` and, for a job step, `job`; a number is higher than every earlier one, also after a restart.
 
 ### TapeType.py
 
@@ -484,7 +485,7 @@ python3 read_tape_to_folder.py --target /data/restore --toc-dir /data/tocs
 
 A small service that receives log entries and writes them with `Log`, so under systemd they land in the journal in the order they come.
 It uses the standard library only. `POST /log` with `{"domain": "TAPE", "level": "ERROR", "message": "..."}` (level is INFO if left out)
-answers 204, or 400 with the reason. An entry below the level of its domain (`TBKD_LOG`) is accepted and dropped. It listens on
+(`job` is optional) answers 204, or 400 with the reason. An entry below the level of its domain (`TBKD_LOG`) is accepted and dropped. It listens on
 127.0.0.1 port 5534 and has no login: `--host 0.0.0.0` opens it to the network. The unit starts it from `/opt/rutbs4`.
 
 ```

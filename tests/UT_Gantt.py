@@ -17,7 +17,7 @@ class UT_Gantt(unittest.TestCase):
 2026-11-30 00:00:10.000 INFO    JOB   END   CPU  COMPLETED   11.9s CKSUM_CALC secret/name.bin
 2026-11-30 00:00:10.100 INFO    JOB   START TAPE                   WRITE secret/name.bin
 2026-11-30 00:00:20.000 ERROR   JOB   END   TAPE FAILED       9.9s WRITE secret/name.bin
-2026-11-30 00:00:20.001 ERROR   JOB   secret/name.bin: exit code 1
+2026-11-30 00:00:20.000 ERROR   JOB                                exit code 1
 """
 
     JOURNALCTL = """2026-11-29T23:59:58.050001+01:00 host tbkd[1]: JOB   START CPU                    CKSUM_CALC a.bin

@@ -293,6 +293,38 @@ def get_host_log() -> Response:
               message:
                 type: string
                 example: tbkd 4.0.0 listens on 0.0.0.0:5533
+              job:
+                type: object
+                description: only for a step of a job, message is then its name
+                properties:
+                  id:
+                    type: string
+                    description: id of the entry in /host/jobs, the same for START and END
+                  drive:
+                    type: string
+                    description: id of the drive of the request, empty if none
+                  event:
+                    type: string
+                    enum: [START, END, THEN]
+                  kind:
+                    type: string
+                    enum: [TAPE, CPU, SYS]
+                  state:
+                    type: string
+                    example: FAILED
+                  elapsed_ms:
+                    type: integer
+                    description: how long it ran, null at the START or if it never ran
+                  exit_code:
+                    type: integer
+                    description: null if nothing went wrong or it never ran
+                  errors:
+                    type: array
+                    items:
+                      type: string
+                  stderr:
+                    type: string
+                    description: last line of STDERR if it failed, empty otherwise
       400:
         description: after is no number
     """

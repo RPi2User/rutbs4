@@ -101,7 +101,7 @@ def main() -> int:
         showRunning(job)
     job.wait()
     print(job)
-    Log.get("JOB").log(logging.INFO if job.state == "COMPLETED" else logging.ERROR, "job %s", job.state, extra={"kind": "", "result": job.state})
+    Log.get("JOB").log(logging.INFO if job.state == "COMPLETED" else logging.ERROR, "job %s", job.state, extra={"result": job.state})
     return 0 if job.state == "COMPLETED" else 1
 
 

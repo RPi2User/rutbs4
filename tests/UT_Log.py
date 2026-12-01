@@ -101,10 +101,10 @@ class UT_Log(unittest.TestCase):
     def test_AG_color(self) -> None:
         "in a terminal TAPE, CPU and the result of an Entry have colours; a file and the journal have none"
         Log.setup("", self.out, journal=False, color=True)
-        Log.get("JOB").info("%s", "END   TAPE COMPLETED 1.0s WRITE f.bin", extra={"kind": "TAPE", "result": "COMPLETED"})
-        Log.get("JOB").error("%s", "END   CPU  FAILED 1.0s CKSUM_CALC COMPLETED.bin", extra={"kind": "CPU", "result": "FAILED"})
+        Log.get("JOB").info("WRITE f.bin", extra={"job": {"event": "END", "kind": "TAPE", "state": "COMPLETED", "elapsed_ms": 1000}})
+        Log.get("JOB").error("CKSUM_CALC COMPLETED.bin", extra={"job": {"event": "END", "kind": "CPU", "state": "FAILED", "elapsed_ms": 1000}})
         first, second = self.out.getvalue().splitlines()
-        self.assertIn("END   \033[1;36mTAPE\033[0m \033[1;32mCOMPLETED\033[0m 1.0s WRITE f.bin", first)    # cyan and green
+        self.assertIn("END   \033[1;36mTAPE\033[0m \033[1;32mCOMPLETED\033[0m    1.0s WRITE f.bin", first)    # cyan and green
         self.assertIn("\033[1;31mERROR\033[0m", second)
         self.assertIn("\033[1;35mCPU\033[0m  \033[1;31mFAILED\033[0m", second)                              # magenta and red
         self.assertTrue(second.endswith("COMPLETED.bin"))                                                      # only the first word is painted
@@ -113,7 +113,7 @@ class UT_Log(unittest.TestCase):
             self.out.truncate(0)
             self.out.seek(0)
             Log.setup("", self.out, journal=journal, color=color)
-            Log.get("JOB").error("%s", "END   TAPE FAILED", extra={"kind": "TAPE", "result": "FAILED"})
+            Log.get("JOB").error("x", extra={"job": {"event": "END", "kind": "TAPE", "state": "FAILED"}})
             self.assertNotIn("\033", self.out.getvalue())
         self.out.truncate(0)
         self.out.seek(0)
@@ -126,14 +126,14 @@ class UT_Log(unittest.TestCase):
         "the newest entries are kept as dicts without prefix and colour, numbered; `after` gives only the later ones"
         Log.setup("", self.out, journal=False, color=True)
         Log.get("JOB").debug("hidden")
-        Log.get("JOB").info("%s", "END   TAPE", extra={"kind": "TAPE", "result": ""})
+        Log.get("JOB").info("%s", "job done", extra={"result": "COMPLETED"})
         try:
             raise RuntimeError("broken")
         except RuntimeError:
             Log.get("REST").exception("a\nb")
         first, second = Log.entries()
         self.assertEqual(sorted(first), ["domain", "level", "message", "number", "time"])
-        self.assertEqual((first["domain"], first["level"], first["message"]), ("JOB", "INFO", "END   TAPE"))
+        self.assertEqual((first["domain"], first["level"], first["message"]), ("JOB", "INFO", "job done"))
         self.assertRegex(first["time"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$")
         self.assertTrue(second["message"].startswith("a\nb\nTraceback"), second["message"])
         self.assertTrue(second["message"].endswith("RuntimeError: broken"), second["message"])

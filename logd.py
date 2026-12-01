@@ -4,7 +4,7 @@ A small service that receives log entries and writes them with `Log` (stderr, so
 
     python3 logd.py --port 5534
 
-One entry per request, `domain` and `message` are needed, `level` is INFO if left out:
+One entry per request, `domain` and `message` are needed, `level` is INFO if left out, `job` is optional (see `Log`):
 
     curl -X POST http://127.0.0.1:5534/log -d '{"domain": "TAPE", "level": "ERROR", "message": "nst0: write failed"}'
 
@@ -36,7 +36,10 @@ def accept(body: bytes) -> Optional[str]:
         return f"unknown level, known: {', '.join(Log.LEVELS)}"
     if not isinstance(message, str):
         return "message is missing or no text"
-    Log.get(domain).log(Log.LEVELS[level], "%s", message)
+    job: Any = entry.get("job")
+    if job is not None and not isinstance(job, dict):
+        return "job is no JSON object"
+    Log.get(domain).log(Log.LEVELS[level], "%s", message, extra={} if job is None else {"job": job})
     return None
 
 

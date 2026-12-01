@@ -29,12 +29,20 @@ class Log:
 
         TBKD_LOG=TAPE=DEBUG,REST=WARNING
 
-    In a terminal (not a file, not the journal, not with `NO_COLOR` set) the level is coloured, and in the journal of a Job `TAPE` and
-    `CPU` have colours of their own and the way an Entry ended is green (COMPLETED), red (FAILED) or yellow (KILLED). A caller says what
-    to paint with `extra={"kind": "TAPE", "result": "COMPLETED"}`.
+    An entry of a job carries its fields in `extra={"job": {...}}`, the message is the name of the step (see `Job.journal`).
+    The text lines are made from the fields: columns, and what went wrong on lines of its own, indented under the name.
 
-    The newest `Log.KEPT` entries stay in memory as well, `Log.entries()` returns them as dicts (the REST API reads them). Their
-    numbers go up by one and start at the time in ms, so they go on growing after a restart.
+        JOB   END   TAPE FAILED       0.5s WRITE f.bin
+        JOB                                exit code 1
+        JOB                                STDERR: dd: error writing '/dev/nst0': Input/output error
+
+    In a terminal (not a file, not the journal, not with `NO_COLOR` set) the level is coloured, `TAPE` and `CPU` of a job have
+    colours of their own and the way a step ended is green (COMPLETED), red (FAILED) or yellow (KILLED). A caller paints
+    such a word in its message with `extra={"result": "COMPLETED"}`.
+
+    The newest `Log.KEPT` entries stay in memory as well, `Log.entries()` returns them as dicts (the REST API reads them):
+    `number`, `time`, `domain`, `level`, `message`, and `job` if the entry belongs to a step of a job. The numbers go up by
+    one and start at the time in ms, so they go on growing after a restart.
 
     With `TBKD_LOGD=http://127.0.0.1:5534/log` (or `remote` of `Log.setup`) every entry is also sent to the log service
     (`logd.py`). A thread does that, so a slow or missing service never stops the program; what it cannot send is dropped.
@@ -75,7 +83,7 @@ class Log:
 
     @staticmethod
     def entries(after: int = 0) -> List[dict]:
-        "`number`, `time`, `domain`, `level` and `message` of each; empty before `setup()`"
+        "`number`, `time`, `domain`, `level`, `message` and maybe `job` of each; empty before `setup()`"
         return [] if _memory is None else _memory.after(after)
 
     @staticmethod
@@ -131,9 +139,12 @@ class _Memory(logging.Handler):
             text: str = record.getMessage()
             if record.exc_info:
                 text += "\n" + logging.Formatter().formatException(record.exc_info)
-            self.kept.append({"number": next(self.numbers),
-                              "time": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds"),
-                              "domain": record.name.rsplit(".", 1)[-1], "level": record.levelname, "message": text})
+            entry: dict = {"number": next(self.numbers),
+                           "time": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds"),
+                           "domain": record.name.rsplit(".", 1)[-1], "level": record.levelname, "message": text}
+            if hasattr(record, "job"):
+                entry["job"] = record.job
+            self.kept.append(entry)
         except Exception:
             self.handleError(record)
 
@@ -157,7 +168,10 @@ class _Remote(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            body: bytes = json.dumps({"domain": record.name.rsplit(".", 1)[-1], "level": record.levelname, "message": record.getMessage()}).encode()
+            entry: dict = {"domain": record.name.rsplit(".", 1)[-1], "level": record.levelname, "message": record.getMessage()}
+            if hasattr(record, "job"):
+                entry["job"] = record.job
+            body: bytes = json.dumps(entry).encode()
             urllib.request.urlopen(urllib.request.Request(self.url, body, method="POST"), timeout=self.TIMEOUT).close()
         except Exception:
             pass
@@ -168,6 +182,8 @@ class _Formatter(logging.Formatter):
     PAINT: Dict[str, str] = {"TAPE": "1;36", "CPU": "1;35", "SYS": "2", "COMPLETED": "1;32", "FAILED": "1;31", "KILLED": "1;33",
                              "DEBUG": "2", "WARNING": "33", "ERROR": "1;31", "CRITICAL": "1;31"}
 
+    INDENT = " " * 29          # the column of the name of a step: START/END, kind, state and time are left of it
+
     def __init__(self, journal: bool, color: bool = False) -> None:
         super().__init__()
         self.journal = journal
@@ -177,13 +193,29 @@ class _Formatter(logging.Formatter):
         "the first `word` in `text` with colour, the rest as it is"
         return text.replace(word, "\033[" + self.PAINT[word] + "m" + word + "\033[0m", 1) if self.color and word in self.PAINT else text
 
+    def step(self, job: dict, name: str) -> str:
+        "an entry of a job as text: the columns, the name, and under the name what went wrong"
+        event, kind, state = (str(job.get(key) or "") for key in ("event", "kind", "state"))
+        ms = job.get("elapsed_ms")
+        ended: str = "" if event == "START" else state.ljust(9) + ("%.1fs" % (ms / 1000) if isinstance(ms, (int, float)) else "").rjust(8)
+        head: str = f"{event:<5} {kind:<4} {ended:<17} "
+        head = self.paint(state, self.paint(kind, head)) if ended else self.paint(kind, head)
+        lines: List[str] = name.splitlines() or [""]
+        if job.get("exit_code") is not None:
+            lines.append(f"exit code {job['exit_code']}")
+        for error in job.get("errors") or []:
+            lines.extend(str(error).splitlines())
+        if job.get("stderr"):
+            lines.extend(f"STDERR: {job['stderr']}".splitlines())
+        return head + ("\n" + self.INDENT).join(lines)
+
     def format(self, record: logging.LogRecord) -> str:
         domain = record.name.rsplit(".", 1)[-1]
         text = record.getMessage()
+        job = getattr(record, "job", None)
+        text = self.step(job, text) if job is not None else self.paint(getattr(record, "result", ""), text)
         if record.exc_info:
             text += "\n" + self.formatException(record.exc_info)
-        text = self.paint(getattr(record, "kind", ""), text)
-        text = self.paint(getattr(record, "result", ""), text)
         if self.journal:
             prefix = f"<{Log.PRIORITY.get(record.levelno, 6)}>{domain:<5} "
         else:

@@ -599,6 +599,7 @@ class UT_Job(unittest.TestCase):
             self.assertTrue(Job.Wait([ok, bad, unnamed, slow, prep], 10))
         finally:
             lines: list = out.getvalue().splitlines()
+            kept: list = [e for e in Log.entries() if "job" in e]
             Log.setup("", io.StringIO(), journal=True)
         entries: list = [l for l in lines if re.match(r"^<\d>JOB   (START|END)", l)]
 
@@ -610,11 +611,18 @@ class UT_Job(unittest.TestCase):
         self.assertIn("CPU", sleeps)
         failed: str = [l for l in entries if " END " in l and l.endswith("fails")][0]
         self.assertTrue(failed.startswith("<3>") and "FAILED" in failed and "TAPE" in failed, failed)
-        self.assertIn("<3>JOB   fails: exit code 3, STDERR: broken", lines)      # why
+        at: int = lines.index(failed)                                            # why: under the name, indented
+        self.assertEqual(lines[at + 1:at + 3], ["<3>JOB   " + " " * 29 + "exit code 3", "<3>JOB   " + " " * 29 + "STDERR: broken"])
+        entry: dict = [e for e in kept if e["message"] == "fails" and e["job"]["event"] == "END"][0]
+        job: dict = entry["job"]
+        self.assertEqual((job["kind"], job["state"], job["exit_code"], job["errors"], job["stderr"], job["id"], job["drive"]),
+                         ("TAPE", "FAILED", 3, [], "broken", bad, "drive"))
+        self.assertGreaterEqual(job["elapsed_ms"], 0)
         killed: str = [l for l in entries if " END " in l and l.endswith("too slow")][0]
         self.assertTrue(killed.startswith("<4>") and "KILLED" in killed, killed)
         self.assertTrue(any(l.endswith("true") for l in entries))                # no name: the command
-        self.assertTrue(any(l.startswith("<3>JOB   needs a file: prepare failed, ZeroDivisionError") for l in lines), lines)
+        never: str = [l for l in entries if l.endswith("needs a file")][0]
+        self.assertTrue(lines[lines.index(never) + 1].startswith("<3>JOB   " + " " * 29 + "prepare failed, ZeroDivisionError"), lines)
         self.assertFalse(any("SYS" in l for l in lines))                         # the urgent command is not written
         print("AZ_JOURNAL")
 
@@ -775,7 +783,7 @@ class UT_Job(unittest.TestCase):
         Job.Refresh()
         self.assertEqual(done, ["good"])
         self.assertEqual((Job.Get(broken).state, Job.Get(child).state), (EntryState.COMPLETED, EntryState.COMPLETED))
-        self.assertIn("<3>JOB   followed: done, but what follows failed, ZeroDivisionError", out.getvalue())
+        self.assertRegex(out.getvalue(), r"<3>JOB   THEN  CPU  COMPLETED +followed\n<3>JOB +what follows failed, ZeroDivisionError")
         with self.assertRaises(ValueError):
             Job.Add(Command("true"), urgent=True, then=lambda: None)
         print(".BF_THEN")
