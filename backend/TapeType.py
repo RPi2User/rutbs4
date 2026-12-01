@@ -18,20 +18,9 @@ class E_TapeType(Enum):
 
 class TapeType:
 
-    """#### === TapeType ======================================================
-    What a kind of tape is: its capacity, its ideal transfer rate and the SCSI density code the drive reports for it.
-    The data of the LTO generations is prepared, `TapeType.of(E_TapeType.LTO_8)`; the drive hands out the density,
-    `TapeType.detect(0x5E)`.
-
-    | `TapeType.`          | Description                                                       |
-    |----------------------|-------------------------------------------------------------------|
-    | `type`               | `E_TapeType`                                                      |
-    | `native_capacity`    | bytes, uncompressed, 0 if unknown                                 |
-    | `native_rate`        | ideal (native) transfer rate in bytes per second, 0 if unknown    |
-    | `density`            | SCSI density code of the medium, 0 if unknown                     |
-    | `of(type)`           | the prepared data of a type                                       |
-    | `detect(density)`    | the type with this density code, `UNKNOWN` if there is none       |
-    | `custom(capacity, rate)` | a type of your own                                            |
+    """
+    What a kind of tape is: native capacity, native rate, SCSI density code. `of(type)` the prepared data,
+    `detect(density)` the type the drive reports, `custom()` an operator's own. See docs/backend/TapeType.md.
     """
 
     # type: (capacity in bytes, rate in bytes per second, density code). The codes of LTO-3 and LTO-8 are checked on drives,

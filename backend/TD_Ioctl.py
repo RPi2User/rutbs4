@@ -1,54 +1,7 @@
 """
-Everything that is asked of a tape drive except `dd`: ioctls on the non-rewinding device (`/dev/nstX`) of the kernel driver (`st`).
-No `mt`, no sg3_utils, no `/dev/sgX`.
-
-`TD_Ioctl` is a static class, a library: `TD_Ioctl.rewind("/dev/nst0")`. For `Job` it is a step like `dd`, wrapped in a
-`CallCommand` (`CallCommand(TD_Ioctl.rewind, "/dev/nst0")`): the drive works on one thing at a time. `status()` and `serial()` are
-asked at once, they do not move the tape and never wait for long, see `TapeDrive`.
-
-| `TD_Ioctl.`                       | Description                                                          |
-|-----------------------------------|----------------------------------------------------------------------|
-| `rewind(device)`                  | Rewind and variable block mode, returns when the tape is at its begin |
-| `eject(device)`                   | Rewind and unload                                                    |
-| `load(device)`                    | Loads a cartridge that sits in the drive but is unloaded             |
-| `status(device)`                  | MTIOCGET: tape, write protect, begin of tape, density                |
-| `ready(device)`                   | TEST UNIT READY, and the sense of a drive that is not                |
-| `explain(answer)`                 | An answer of `ready()` as exit code: 10, 12, 13, or 0 if unknown     |
-| `serial(device)`                  | INQUIRY, VPD page 0x80                                               |
-| `readAttributes(device)`          | The cartridge memory, the raw answer                                 |
-| `writeAttributes(device, values)` | The cartridge memory: name, version, label                           |
-| `key()`                           | Our reservation key: the first 8 bytes of `/etc/machine-id` (`tbkd` if there is none) |
-| `reserve(device)`                 | Registers `key()` and reserves the drive exclusively (PERSISTENT RESERVE OUT) |
-| `release(device)`                 | Releases the reservation and removes the registration, only with our key |
-| `reservation(device)`             | PERSISTENT RESERVE IN: `{"keys": [...], "holder": "", "mine": bool}` |
-
-Every function raises `TD_Error` (an `OSError`) if the driver refuses. Its `exitCode` is what a step says to `TapeDrive`:
-
-| `exitCode`      | Meaning                                                       |
-|-----------------|---------------------------------------------------------------|
-| `NO_MEDIUM` 10  | no tape in the drive (ENOMEDIUM)                              |
-| `BUSY` 11       | somebody else has the device open, e.g. a running dd (EBUSY)  |
-| `NOT_READY` 12  | the drive loads or unloads a tape right now                   |
-| `UNLOADED` 13   | a cartridge is in the drive, but unloaded (after an eject, until it is taken out) |
-| `RESERVED` 14   | somebody else holds the reservation of the drive (SCSI status 0x18)  |
-| 1               | everything else                                               |
-
-What a drive says is a help, never the truth: `TapeDrive` keeps the state in software. Where a drive says nothing useful
-(`ready()` fails, or answers something unknown) a rewind that is refused with EIO is `NOT_READY`, as it was before.
-Measured on an LTO-3 (IBM ULTRIUM-TD3) and an LTO-8 (IBM ULT3580-HH8), TEST UNIT READY after an eject: `04/02` while the cartridge is
-still in the drive (`MTIOCGET`: not online, not "no tape"), `3A/00` when it is taken out (`noTape`), `04/01` while it loads after it is put in
-again (9 s on the LTO-3, 15 s on the LTO-8), then ready. `load()` brings a cartridge back that is still in the drive (14 s on both), nobody
-has to take it out. After a load the driver does not say begin of tape (`beginOfTape: False`), only a rewind does.
-
-The device is opened with O_NONBLOCK: a normal open waits 2 minutes for a tape if there is none (`dd` does, too).
-So a rewind answers at once and is the way to ask the drive whether it can take an order.
-
-TODO: mt-st does block until ejecting / rewinding is complete. Why does mt-st "know" that rewind/eject is complete?
-
-A rewind also switches the drive to variable block mode (MTSETBLK 0): then every write of `dd` is one block on the tape
-and the last block of a file may be shorter. In a fixed mode (`mt setblk 512`, `/etc/stinit.def`, another program) the
-block size of `dd` has no effect on the tape, and a file that is no multiple of the block fails. A rewind alone does not
-change the mode. If the drive refuses the switch the rewind fails, before anything is written.
+Everything asked of a tape drive except `dd`: ioctls (MTIOCTOP, MTIOCGET, SG_IO) on the non-rewinding device of the
+`st` driver, opened with O_NONBLOCK. No `mt`, no sg3_utils, no /dev/sgX. Every refusal is a `TD_Error` whose
+`exitCode` is what a step reports to `TapeDrive`. See docs/backend/TD_Ioctl.md.
 """
 
 import ctypes
@@ -312,9 +265,8 @@ class TD_Ioctl:
     @staticmethod
     def _whyNotReady(device: str) -> int:
         """
-        The exit code for a rewind that was refused with EIO, 0 if it is an ordinary error. The sense of the drive decides if it has
-        one we know. If it says nothing, the driver answers neither "ready" nor "no tape" while the drive loads or unloads (measured:
-        10 s and 6 s on an LTO-3): that is `NOT_READY`.
+        The exit code of a rewind refused with EIO: the sense if the drive gives one we know, else NOT_READY if the driver
+        says neither online nor "no tape" (loading or unloading); 0 for an ordinary error.
         """
         try:
             answer: dict = TD_Ioctl.ready(device)

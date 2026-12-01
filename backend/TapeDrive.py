@@ -19,7 +19,7 @@ from backend.Tape import Tape, E_Tape
 log = Log.get("TAPE")
 
 class TD_State(Enum):
-    IDLE = 0        # Desired State
+    IDLE = 0
     QUEUED = 1      # orders wait in the Job queue
     REWIND = 2 
     EJECT = 3
@@ -36,61 +36,14 @@ class TD_State(Enum):
 class TapeDrive:
 
     """
-    ### === TapeDrive ====================================================
-
-    A tape drive does a few things, each one a step in the Job queue (returns the entry id, pass it
-    as `dependsOn` to the next step; every step takes `runlist`, `dependsOn`, `always`, `prepare` and `then`, see Job):
-
-    | `TapeDrive.`                  | What                                                            |
-    |-------------------------------|-----------------------------------------------------------------|
-    | `Rewind()`                    | `TD_Ioctl.rewind(<nst>)`, also the question whether the drive can take an order |
-    | `Eject()`                     | `TD_Ioctl.eject(<nst>)`. Never part of a test.                  |
-    | `Load()`                      | `TD_Ioctl.load(<nst>)`: a cartridge that is in the drive, but not loaded |
-    | `Write(source)`               | `dd if=<source> of=<nst>`: one tape file                        |
-    | `Read(target)`                | `dd if=<nst> of=<target>`: the next tape file                   |
-    | `WriteRandom(size, blocksize)` | incompressible test data to the tape, for the block size benchmark |
-
-    **The OS only has to give:** the list of the nst devices, rewind, eject, `dd if=` and `dd of=`. There is no `mt`, no sg3_utils
-    and no /dev/sgX (`generic_path` is information). Everything else is optional, and must never stop a job:
-
-    - vendor, model: /sys/class/scsi_tape/nstX/device/{vendor,model}, read by the kernel when it found the drive
-    - serial: INQUIRY, VPD page 0x80 (unit serial number), through SG_IO (`TD_Ioctl.serial()`)
-    - the tape (`self.tape`): MTIOCGET and the sense of TEST UNIT READY, see `refreshTape()`. Its `TapeType` is the SCSI density code
-      of the medium (`TapeType.detect()`), which is standardized; the medium type of MODE SENSE is not. If the drive does not tell,
-      the tape is `UNKNOWN` and the operator may describe it with `tapeOverride()` (the software assumes write-protect is off).
-    - wwid: some tape drives show up as several scsi devices: my LTO8 is recognized either as /dev/st0 AND /dev/st1. The kernel
-      reads the id of the logical unit (INQUIRY VPD page 0x83) and publishes it as wwid, see TD_Pool. An old drive (SCSI level SPC)
-      may have none, e.g. the IBM ULTRIUM-TD3.
-
-    The state of the tape is kept in software (`Tape.rewound()`, `loaded()`, `moved()`): a drive tells little, and only a rewind puts
-    the tape at its begin.
-
-    **Never read at the end of the data.** The kernel driver (`st`) latches that and answers every
-    later read with an I/O error until it is repositioned through the driver itself, as `Rewind()` does (a rewind with
-    `sg_raw` does not help). `dd` opens the device blocking: without a tape it waits 2 minutes, so a
-    job rewinds first. `dd` must also not use
-    `iflag=fullblock` on the tape: after a short last block it swallows the file mark and goes on
-    reading the next tape file. `Read()` therefore stops at the file mark by itself. Writing needs
-    `conv=nocreat`: if the drive is gone `dd` would make a regular file `/dev/nstX` and fill the memory with it.
-
-    Vendor, model, serial and the tape are asked when it is created, not in the queue (`_ask`: an urgent call of `Job`). `state`
-    is derived from the Job entries of the drive: `IDLE`, `QUEUED`, the running step (`REWIND`, `EJECT`, `LOAD`, `WRITE`, `READ`),
-    or if the last finished step failed `ERROR`, `NO_TAPE`, `BUSY`, `NOT_READY` (it loads or unloads) or `UNLOADED` (the cartridge is in, but not loaded).
-
-    The two paths of a drive with two cables are in `paths`, the first one is used (see TD_Pool).
-    `id` is the key the Job uses, one step at a time runs per id.
-
-    Without hardware only the tests go (`FakeTapeDrive` in `tests/fixtures.py`): a regular file as device, rewind and eject
-    are commands, nobody is asked.
-
-    Sources: (ISO/IEC 14776-453) https://www.t10.org/ftp/t10/document.08/08-309r1.pdf, st(4), linux/mtio.h, linux/sg.h
+    One tape drive. Its steps (`Rewind`, `Eject`, `Load`, `Write`, `Read`, `WriteRandom`) are Job entries under `id`,
+    run strictly in order; state and tape are derived from them. Every `dd` flag has a reason, see
+    docs/backend/TapeDrive.md.
     """
 
     SYSFS: str = "/sys/class/scsi_tape"
     ASK_TIMEOUT: float = 2          # seconds to wait for the drive when it is asked something, a hung one must not hang us
-    TOC_BLOCK: str = "64K"          # a TOC is always written and read in blocks of this size: it is read before its header, which holds the
-                                    # block size of the files, is known. The drive hands out each block as it was written: a buffer
-                                    # smaller than the block fails, bigger than the limit of the HBA fails (aic79xx: 4M works, 8M is EBUSY)
+    TOC_BLOCK: str = "64K"          # a TOC is read before its header (the block size of the files) is known
     EXPECTED_MS: dict = {TD_State.REWIND: 90_000, TD_State.EJECT: 20_000, TD_State.LOAD: 15_000}     # for the progress, measured on LTO-3 and LTO-8
     DEADLINE_MS: dict = {TD_State.REWIND: 600_000, TD_State.EJECT: 600_000, TD_State.LOAD: 300_000}   # a hung drive does not hold the queue for ever
     FAILURES: dict = {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY,
@@ -137,11 +90,7 @@ class TapeDrive:
 
     @property
     def id(self) -> str:
-        """
-        Identifies the drive, no matter which of its paths is used. Job allows one command per id.
-        A drive that was listed twice (no wwid) has two ids: whether it can take an order is
-        for the drive itself to say, see DESIGN.md.
-        """
+        """The wwid, else the path: one id, and so one queue, for every path of a drive."""
         return self.wwid or self.path
 
     @property
@@ -172,11 +121,8 @@ class TapeDrive:
 
     def Write(self, source: str = "", size: int = -1, blocksize: str = "", through: Encryption | None = None, **queue) -> str:
         """
-        One tape file: the content of `source`, in blocks of `blocksize` (default: that of the drive).
-        Without `source` the content is the standard input of the step, which the caller gives with `Command.feed()` in the
-        `prepare` hook (a TOC is sealed right before it is written).
-        `through` encrypts on the way: `openssl ... < source | dd of=<drive>`, no encrypted copy is made. A pipe: if
-        either program fails the step fails (pipefail). `size` is that of `source`, it serves the progress display.
+        One tape file from `source`, or from the standard input a `prepare` hook feeds (a TOC). `through` encrypts on the
+        way, in one `pipefail` pipe.
         """
         out: str = " of=" + Command.quote(self.path) + " iflag=fullblock conv=nocreat status=none bs=" + (blocksize or self.blocksize)
         env: dict = {"LC_ALL": "C"}
@@ -208,13 +154,8 @@ class TapeDrive:
     def Read(self, target: str = "", size: int = -1, count: int = 0, blocksize: str = "", through: Encryption | None = None,
              checksum: str = "", **queue) -> str:
         """
-        The next tape file, from the current position, into `target`. Ends at its file mark.
-        Without `target` the content is the output of the step, `TapeDrive.Text()` takes it (a TOC is small).
-        `count` > 0 stops after that many blocks, for a tape file that may be something else than expected.
-        `blocksize` is the one it was written with (the header of the TOC), the TOC itself needs none.
-        `through` decrypts on the way: `dd if=<drive> | openssl ... -d > target`, no encrypted copy is made, see `Write()`.
-        `checksum` is the program that makes the checksum of its standard input (`Checksum.program()`): the decrypted bytes
-        go to `target` and to it in one pipe (`... | tee target | openssl sha256 -r`), the output of the step is its line.
+        The next tape file into `target`, or as the output of the step (a TOC, see `Text()`). `count` limits the blocks,
+        `through` decrypts and `checksum` (a program) sums the bytes in the same pipe.
         """
         # No iflag=fullblock: it reads on behind the file mark. A buffer bigger than the written block is harmless.
         read: str = " status=none bs=" + (blocksize or self.TOC_BLOCK) + (" count=" + str(count) if count else "")
@@ -340,9 +281,8 @@ class TapeDrive:
 
     def _ask(self, question, report: bool = True):
         """
-        The answer of `question(path)`, None if it failed or took too long (and, with `report`, the reason in `error`).
-        Not while an order waits or runs on the drive: the `st` driver allows one open at a time, a question between two `dd`
-        of a job would make the next one fail with EBUSY. What is known stays; `refresh()` asks again when the drive is idle.
+        The answer of `question(path)` as an urgent call with ASK_TIMEOUT, None if it failed. Never while the drive has
+        orders: a question between two `dd` makes the next one fail with EBUSY.
         """
         if Job.Occupied(self.id):
             return None
@@ -364,11 +304,7 @@ class TapeDrive:
         self.reservation = self._ask(TD_Ioctl.reservation, report=False) or self.reservation
 
     def poll(self) -> None:
-        """
-        The heartbeat: asks an idle drive what changed. A drive nobody holds is reserved again (a power cycle drops the
-        reservation) unless the operator released it, and the chip is only read if another tape is found. A drive with
-        orders is left alone.
-        """
+        """The heartbeat of an idle drive: serial, reservation (taken again unless released), tape."""
         self.refresh()
         if Job.Occupied(self.id):
             return
@@ -386,10 +322,7 @@ class TapeDrive:
 
     def refreshTape(self, reread: bool = True) -> None:
         """
-        What tape is in the drive (MTIOCGET). `UNKNOWN` if the drive does not tell (it is busy, or it is no real
-        drive), `NO_TAPE` if the driver says so. An unknown density is a tape of an unknown LTO version.
-        With `reread=False` a tape that looks like the one that was there (state, type, write protect) stays as it is
-        known, position and chip included. A tape changed between two looks that looks the same is not noticed.
+        What tape is in the drive (MTIOCGET), and the chip read queued. `reread=False` keeps a tape that looks the same.
         """
         if self._tape.override or Job.Occupied(self.id):
             return

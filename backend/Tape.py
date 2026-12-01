@@ -15,29 +15,9 @@ class E_Tape(Enum):
 
 class Tape():
 
-    """#### === Tape ==========================================================
-    This Class represents a physical tape in a drive: what kind it is (`TapeType`) and what is going on with it.
-    `Tape()` is no tape at all, `Tape(TapeType.of(E_TapeType.LTO_8))` a tape that can be written, and
-    `Tape(TapeType.detect(density), write_protect=True)` one that cannot. `Tape.of(status)` is what the driver says.
-
-    The state is kept in software: a drive tells little, so the steps tell the tape what happened to it (`rewound()`, `loaded()`,
-    `moved()`), and only a rewind puts it at its begin.
-
-    Another important property is the blocksize. This parameter tells the system the optimal
-    fragmentation for any read / write operation. This property is dependent on the Tape (not the Drive)
-
-    #### === PARAMETER ========================================================
-
-    | Tape.            | Type   | Description                                    |
-    |------------------|--------|------------------------------------------------|
-    | type             | TapeType | Kind of tape: capacity, ideal rate, density  |
-    | write_protect    | bool   | Prevents tape of being over-written            |
-    | begin_of_tape    | bool   | runtime parameter to keep track of rewinding   |
-    | override         | bool   | described by the operator: the drive is not asked again |
-    | state            | E_Tape | Enum for basic state machine                   |
-    | blocksize        | str    | Allows different blocksizes                    |
-    | cartridgeMemory  | CartridgeMemory | The chip, read on request (a step of the queue) |
-
+    """
+    The cartridge in a drive: its `TapeType` and its state, kept in software. The steps of the drive tell it what
+    happened (`rewound()`, `loaded()`, `moved()`); only a rewind puts it at its begin. See docs/backend/Tape.md.
     """
 
     def __init__(self, type: TapeType | None = None, write_protect: bool = False, blocksize: str = "128K") -> None:
@@ -55,10 +35,7 @@ class Tape():
 
     @staticmethod
     def of(status: dict, sense: int = 0) -> "Tape":
-        """
-        The tape that the driver describes (`TD_Ioctl.status()`). A drive that is neither ready nor empty loads or unloads, its
-        density means nothing; `sense` (`TD_Ioctl.explain()`) tells if it is really empty or just not loaded. Not ready is all we know otherwise.
-        """
+        """The tape the driver describes (`TD_Ioctl.status()`); `sense` tells an empty drive from an unloaded one."""
         if status["noTape"]:
             return Tape()
         if not status["online"]:

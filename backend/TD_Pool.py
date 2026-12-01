@@ -9,29 +9,8 @@ from backend.TapeDrive import TapeDrive
 class TD_Pool:
 
     """
-    Finds the tape drives of this host. A SAS drive with two cables shows up twice
-    (`/dev/nst0` and `/dev/nst1`, `/dev/sg12` and `/dev/sg13`) but is ONE drive.
-
-    Who is the same drive is decided by the kernel, not by the serial number: the kernel
-    reads the device identification (SCSI INQUIRY VPD page 0x83) of every device and
-    publishes the id of the logical unit in sysfs as `wwid` (e.g. `naa.50050763121a839e`).
-    Devices with the same `wwid` are one drive, and `TapeDrive.paths` lists all of them.
-
-    A drive that cannot be set up costs only itself: it is an `[ERROR]` in `messages` (and once in the log), the others are
-    listed, and it is tried again at the next search.
-
-    The list starts from the `nst` devices, nothing else is needed. A drive is never hidden: whenever the
-    kernel made a `/dev/nstX` for it, it is listed. Everything else the kernel tells (the `sg` device, `wwid`,
-    vendor, model) is optional. If it cannot be proven that two paths are one drive, they are listed as two, with a
-    warning in `messages`: when there is no `wwid`, or when devices with the same `wwid` disagree on vendor
-    or model. Only a tape without any `nst` device is left out (there is nothing to write to).
-
-    | `TD_Pool.`          | Description                                                       |
-    |---------------------|-------------------------------------------------------------------|
-    | `scan()`            | Reads sysfs only, returns one dict per drive (no SCSI command)    |
-    | `gatherDrives()`    | `scan()`, then one `TapeDrive` per drive (asks the drive, INQUIRY); done by the constructor, call it again to look anew: a drive that is known keeps its object (and state), a new one is added, one that is gone is dropped |
-    | `drives`            | the `TapeDrive` objects of the last `gatherDrives()`              |
-    | `messages`          | what was refused and why                                          |
+    Finds the tape drives from the `nst` devices; paths with the same wwid are one drive. A drive is never hidden, and
+    one that cannot be set up costs only itself. See docs/backend/TD_Pool.md.
     """
 
     SYSFS: str = "/sys/class"       # with scsi_tape and, optional, scsi_generic below

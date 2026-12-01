@@ -10,39 +10,8 @@ from backend.Version import Version
 class CartridgeMemory:
 
     """
-    #### === CartridgeMemory ==================================================
-
-    The chip in the cartridge (MAM), read and written with READ / WRITE ATTRIBUTE, see TD_Ioctl. It is optional: a drive, tape
-    or HBA without a usable chip leaves the fields empty and `error` filled (an `aic79xx` HBA refuses the command, it
-    is 16 bytes long); the tape works without it.
-
-    | Attribute | Format | Bytes | Content                                          |
-    |-----------|--------|-------|--------------------------------------------------|
-    | `0x0801`  | ASCII  | 32    | `appName`, always `tbkd`                        |
-    | `0x0802`  | ASCII  | 8     | `version`, the backend version as 4 hex digits   |
-    | `0x0803`  | text   | 160   | `fingerprint`, a UUID                            |
-
-    Reading and writing are steps of the queue of the drive, like `Rewind()`. A `CartridgeMemory` reads nothing by itself;
-    `TapeDrive` queues the first read whenever it finds a tape, `format()` reads back what it wrote.
-
-    Example:
-        cm = CartridgeMemory("/dev/nst0", td.id)
-        Job.Wait([cm.read()])
-        if cm.fingerprint == "":
-            cm.format()         # ALWAYS a new fingerprint
-            Job.Wait([cm.entry])
-        print(cm)
-
-    The fields change when a step is finished and succeeded, not before. A failed write keeps
-    the old values and sets `error`.
-
-    | `CartridgeMemory.`  | Description                                                          |
-    |---------------------|----------------------------------------------------------------------|
-    | `read()`            | Queues the reading of the chip, returns the entry id                 |
-    | `format()`          | Queues the writing of name, version and a NEW fingerprint, then the reading back, see `entry` |
-    | `cmd`, `entry`      | The last `Command` and its `Job` Entry id, `None` / `""` if none     |
-    | `appName`, `version`, `fingerprint`, `error` | `""` if unknown                            |
-    | `known`             | True: the chip answered, the fields are what it holds (an empty chip too) |
+    The chip in the cartridge (MAM): attributes 0x0801 name, 0x0802 version, 0x0803 fingerprint. Optional; reading
+    and writing are steps of the drive's queue, the fields follow a finished step. See docs/backend/CartridgeMemory.md.
     """
 
     ID_NAME: int = 0x0801
@@ -117,11 +86,7 @@ class CartridgeMemory:
 
     @staticmethod
     def parse(data: bytes) -> Dict[int, str]:
-        """
-        The answer of `TD_Ioctl.readAttributes()`: 4 bytes with the length of the rest, then per attribute id (2),
-        format (1), length (2), value.
-        Format 0 binary, 1 ASCII, 2 text; only the last two are returned, as text without padding.
-        """
+        """The answer of READ ATTRIBUTE: the ASCII and text attributes by id, without padding."""
         if len(data) < 4:
             raise ValueError("no answer")
         end: int = 4 + int.from_bytes(data[:4], "big")
