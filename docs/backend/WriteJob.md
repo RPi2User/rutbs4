@@ -17,12 +17,11 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
 - **The order on tape is the order of the queue**, fixed before anything runs (see [Job](Job.md), [Folder](Folder.md)).
 - **The tape starts with the first file.** The leading TOC waits for no checksum: it holds the plan and the keys
   (state `IDLE`). A write waits only for the checksum of its own file. The checksums go into the trailing TOC.
-  An earlier design wrote every checksum into the leading TOC, so the drive idled through the whole checksum phase:
-  214 GB in 227 files took 44 min on the LTO-8, of which the tape needs about 16.
 - **Every source byte is read twice, on purpose**: once for the checksum, at full speed, and once into the tape pipe.
   A source that cannot sustain that fails before the long run on the tape, and a link that fails under the first
-  read cannot put corrupt data on the tape unnoticed. The thread limit (`--threads`) is how the operator fits the
-  checksums to the source (one disk, a RAID, a SAN) and leaves the tape stream its bandwidth.
+  read cannot put corrupt data on the tape unnoticed. So the source must deliver about twice the tape rate. The
+  thread limit (`--threads`) is how the operator fits the checksums to the source (one disk, a RAID, a SAN); more
+  threads than the source can serve take bandwidth from the tape stream.
 - **Each TOC is sealed right before its `dd` starts** (`prepare` hook) and fed as its standard input; no TOC is
   written to disk. The trailing TOC is `COMPLETE`, or `FAILED` if any step of the runlist failed.
 - **After a failure** no further file is written; the trailing TOC and the rewind still run (closing steps), the
@@ -55,18 +54,21 @@ print(job)         # state, fingerprint, messages, per file id, path and state
 
 ## Research results
 
-A write of 18 files, 50 GiB, on the LTO-3 with 2 threads and one HDD as source took 16 min 32 s. The drive waited
-2 min 12 s for the checksum of the first (largest) file and was never idle afterwards; the 20 GiB file went at
-79.7 MB/s, the native rate. Chart: [research/concurrency-lto3.md](../research/concurrency-lto3.md).
+50 GiB in 18 files, page cache emptied before each run ([research/concurrency.md](../research/concurrency.md)):
+
+| Drive and source | Threads | Write | Drive waits for file 1 | Gaps |
+|------------------|---------|-------|------------------------|------|
+| LTO-8, RAID 0 of 4 HDDs | 2 | 7:09 | 47 s | none |
+| LTO-8, RAID 0 of 4 HDDs | 4 | 8:18 | 47 s | none, but the tape slows from 245 to 146 MB/s |
+| LTO-3, one HDD | 2 | 19:01 | 176 s | three, 142 s in total |
 
 ## TODO
 
 - A REST path for the write; `JobBusy` becomes 409.
 - Invalidate the tape when it is full (see [TapeDrive](TapeDrive.md)).
 - Optional read-back verification after a write.
-- Measure on the LTO-8 how much of the former idle time is gone, and whether
-  `dd | openssl -d | tee | openssl sha256` keeps up with its rate on a restore. A large live VM disk (about 1 TiB)
-  is the planned source; its checksum changes while it is read, so only the speed can be measured with it.
+- Measure with a large live VM disk (about 1 TiB) as source; its checksum changes while it is read, so only the
+  speed can be measured with it.
 
 ## Tests
 

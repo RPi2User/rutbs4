@@ -108,8 +108,8 @@ last line of its STDERR, a killed one a WARNING. Lines that overlap in time ran 
                                                                    STDERR: dd: error writing '/dev/nst0': Input/output error
 ```
 
-[journal_to_gantt.py](../journal_to_gantt.md) turns these lines into a chart; a measured write and restore are in
-[research/concurrency-lto3.md](../research/concurrency-lto3.md).
+[journal_to_gantt.py](../journal_to_gantt.md) turns these lines into a chart; measured writes and restores with 2 and
+4 threads are in [research/concurrency.md](../research/concurrency.md).
 
 ## TODO
 

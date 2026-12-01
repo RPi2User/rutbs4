@@ -24,7 +24,8 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
   "The files in the target must not be trusted", whatever the files look like. There is no fallback to a copy in the
   library.
 - **The checksum is made while the tape is read** (`dd | openssl -d | tee <file> | openssl sha256 -r`) and compared
-  after the trailing TOC has delivered the values. Every file is read once.
+  after the trailing TOC has delivered the values. Every file is read once, and the restore is one stream: the thread
+  limit takes no part in it. The target must write at the tape rate.
 - **Refused up front**, before anything is created: a wrong passphrase (`TOC_WrongPassphrase`, the operator may try
   again), a leading TOC that says `FAILED` or `BLANK`, an invalid block size in the header, a key that is not hex, a
   file that already exists in the target, a target mount that is too small. `File.Restore()` keeps every path inside
@@ -49,9 +50,8 @@ checksum differs.
 
 ## Research results
 
-The restore of the 50 GiB test tape (LTO-3, 2 threads, one HDD) took 15 min 41 s with the checksum in the stream; the
-tape read without a gap (77 MB/s). Reading every file a second time for its checksum had taken 47 min 20 s.
-[research/concurrency-lto3.md](../research/concurrency-lto3.md).
+50 GiB in 18 files, read without a gap: 15:55 on the LTO-3 with one HDD as target (43 to 78 MB/s, the disk is the
+limit), 5:02 and 6:46 on the LTO-8 with a RAID 0 as target. [research/concurrency.md](../research/concurrency.md).
 
 ## TODO
 
@@ -59,6 +59,8 @@ tape read without a gap (77 MB/s). Reading every file a second time for its chec
 - `queue()` creates every target file empty. A cancel has to delete these as well, not only the file being written.
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
 - A REST path for open and restore.
+- On the LTO-8 a restore (178 MB/s at best) is slower than a write (197 MB/s): find out whether the pipe or the
+  target is the limit.
 
 ## Tests
 

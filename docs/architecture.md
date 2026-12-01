@@ -265,6 +265,9 @@ classDiagram
     Host ..> Log : entries()
 ```
 
+How drive and checksums overlap in time, and what the thread limit changes, is measured in
+[research/concurrency.md](research/concurrency.md).
+
 ## A write, step by step
 
 ```mermaid
