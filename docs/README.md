@@ -5,7 +5,9 @@ key of its own and written as one tape file. A table of contents (TOC) at the be
 describes the files and holds their keys, encrypted with the passphrase of the tape.
 
 This directory documents the code as it is. Every source file `<dir>/<name>.py` has its document at
-`docs/<dir>/<name>.md`. Measurements and other raw research are kept in [research/](research/).
+`docs/<dir>/<name>.md`; a systemd unit is described with the program it starts, the archived `rest/` has one page.
+In the code, docstrings only say what a class is. Measurements and other raw research are kept in
+[research/](research/).
 
 ## Current state
 
