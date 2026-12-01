@@ -1,7 +1,8 @@
 # What a new tape looks like
 
-Measured on 2026-12-01 with a factory new LTO-8 cartridge in an IBM ULT3580-HH8, Linux 7.0, `st` driver. One drive, one
-cartridge; other drives were not checked.
+Measured on 2026-12-01 with a factory new LTO-8 cartridge in an IBM ULT3580-HH8, Linux 7.0, `st` driver. A used LTO-3
+cartridge (IBM ULTRIUM-TD3, Linux 6.12) answers the same way after a short erase: `Input/output error`, `BLANK CHECK`, end of
+data, and `write_folder_to_tape.py` refuses it for the missing fingerprint. A factory new one was seen on the LTO-8 only.
 
 - `dd` cannot read a tape that has no recorded data: `Input/output error`. That is no defect.
 - Any write ends this, it does not have to be `dd`: one filemark is enough.
