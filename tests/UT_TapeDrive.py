@@ -655,8 +655,6 @@ class UT_TapeDrive(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             self.assertEqual(json.loads(str(td))["state"], "IDLE")
-            self.assertEqual(json.loads(str(td))["id"], td.path)                                    # no wwid: the path
-            self.assertEqual(json.loads(str(FakeTapeDrive(td.path, wwid="naa.5005")))["id"], "naa.5005")
             self.assertIn("\n  ", str(td))        # indent=2
         print("E_STR")
 

@@ -15,7 +15,7 @@ tape from the entries.
   for the benchmark). Every step takes `runlist`, `dependsOn`, `always`, `prepare`, `then` (see [Job](Job.md)).
   Positioning other than rewind does not exist: a tape is read from its begin to its end.
 - **`id` is the wwid** (else the device path). Both paths of a dual-ported drive have the same id and so one queue;
-  the first path is used. The description of the drive (`_asdict()`) starts with it.
+  the first path is used.
 - **The state is derived from the entries:** the running step, `QUEUED`, or after the last finished step `IDLE` or
   its failure (`ERROR`, or for rewind, eject and load `NO_TAPE`, `BUSY`, `NOT_READY`, `UNLOADED`, `RESERVED`). The
   next good step clears a failure.

@@ -385,7 +385,6 @@ class TapeDrive:
 
     def _asdict(self) -> dict:
         data = {
-            "id": self.id,
             "environment": {
                 "path": self.path,
                 "generic_path": self.generic_path,
