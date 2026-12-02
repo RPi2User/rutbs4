@@ -119,6 +119,8 @@ last line of its STDERR, a killed one a WARNING. Lines that overlap in time ran 
   unchecked; a write stops `dd`, rewinds and writes a `FAILED` TOC to the begin of the tape, which hides every file
   behind it.
 - `JobState` (`EMPTY`, `IDLE`, `WORKING`) is only logged; nothing reads it.
+- From the API diagrams ([findings](../api.md#findings)): 4, `Lists()` and `Errors()` repeat what `Refresh()` does
+  every tick.
 
 ## Tests
 

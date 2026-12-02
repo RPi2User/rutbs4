@@ -5,7 +5,7 @@ show every hop the code makes, so a path that does more than it needs to is visi
 `/apidocs/` describes the request and the answers; this page describes what happens in between.
 
 A new or changed path gets its diagram here in the same commit: copy the diagram of the closest path and keep to the
-legend.
+legend. What the diagrams show about the code is in [Findings](#findings).
 
 ## Legend
 
@@ -1619,3 +1619,52 @@ sequenceDiagram
 ```
 
 Not drawn: the start and the stop of tbkd ([tbkd](tbkd.md), [Host](backend/Host.md)).
+
+## Findings
+
+What the diagrams show, the weightiest first. Each finding is a TODO of the module where it would be fixed.
+
+1. **Job.lock is held while the drive answers.** The heartbeat (`Host._tapeDrives()`), `rewind()`, `eject()`,
+   `load()` (`_tapeNow()`), `reservation()` and `drive()` after a load ask the drive inside `with Job.lock`, so that
+   the scheduler starts no `dd` on that drive between the look and the question. The lock is global: while a drive
+   answers (milliseconds normally, up to 2 s per question for one that does not), the scheduler starts nothing on any
+   drive and takes over no result, and `jobs`, `errors` and the requests of every other drive wait. A write on
+   another drive gets its next file late. Seen in: [the heartbeat](#the-heartbeat), phases 3 and 4;
+   [rewind](#post-hostdrivesdriverewind), [eject](#post-hostdrivesdriveeject), [load](#post-hostdrivesdriveload),
+   [release, reserve](#post-hostdrivesdriverelease-reserve) and [one drive](#get-hostdrivesdrive), phase 2.
+   Direction: a guard per drive that the scheduler respects, instead of the global lock.
+2. **A chip read gives the drive orders but no state.** `CartridgeMemory._add()` queues READ_ATTRIBUTES under the id
+   of the drive with `Job.Add()`, not through `TapeDrive._queue()`. `Job.Occupied()` is true while `TapeDrive.state`
+   says `IDLE`: a rewind, eject, load, release or reserve is refused with "the drive has orders" while
+   `GET /host/drives/{drive}` shows the drive idle, until the scheduler has run the read (its next tick, 500 ms, and
+   the command). Seen in: [one drive](#get-hostdrivesdrive), phase 2; [rewind](#post-hostdrivesdriverewind),
+   phase 2. Direction: one source for "the drive has orders".
+3. **The state is taken over on every read.** `TapeDrive.state` and `TapeDrive.tape` call `refresh()`, every field of
+   `CartridgeMemory` calls `_refresh()`. A rewind, eject or load refreshes the drive twice, so does describing it,
+   the heartbeat four times per drive; every refresh asks `Job.Get()` for each step of the drive. Seen in:
+   [rewind](#post-hostdrivesdriverewind), phase 2; [one drive](#get-hostdrivesdrive), phase 2;
+   [the heartbeat](#the-heartbeat), phases 1 and 4. Direction: take over once per request and per beat; a property
+   only reads.
+4. **Reads that write.** `GET /host/jobs` and `GET /host/errors` take over finished asks, give up those past their
+   deadline (`KILLED`, a JOB END entry in the log) and archive failed lists. While tbkd runs, the scheduler does the
+   same every 500 ms (`Job.Refresh()`). Seen in: [jobs](#get-hostjobs), [errors](#get-hosterrors), phase 2.
+   Direction: leave it to the scheduler, a GET only reads. `GET /host/drives/{drive}` asking which tape a finished
+   load brought is on purpose ([Host](backend/Host.md)).
+5. **Rewind, eject and load are one method three times.** `Host.rewind()`, `eject()` and `load()` differ only in the
+   refused tape states and the step; so do their diagrams. Direction: one method and a table.
+6. **`Job.Occupied()` up to four times under one lock.** `_orders()`, `refreshTape()` and every `_ask()` check it
+   again, and each walks the whole queue, which still holds the entries of the last job. Seen in:
+   [rewind](#post-hostdrivesdriverewind), phase 2. Direction: check once, under the lock that is held anyway.
+7. **`RESERVED` cannot come from a rewind, eject or load.** `TD_Ioctl._guarded()` gives it for a refused `SG_IO`
+   only; the three steps use `MTIOCTOP`. `TD_State.RESERVED` and its entry in `TapeDrive.FAILURES` are never reached.
+   What a reservation conflict gives for the three steps is not tried on a drive. Seen in:
+   [rewind](#post-hostdrivesdriverewind), phase 5.
+8. **A planned path is an ERROR in the log.** `log_request()` logs every status of 500 or more as ERROR, the 501 of
+   the planned paths included. Seen in: [the planned paths](#the-planned-paths-of-a-drive). Direction: 501 below
+   ERROR.
+9. **The heartbeat depends on its order.** The result of a rewind, eject or load lives only in the job registry, and
+   `Recycle(host/poll)` removes it; the drives take it over just before (`_takeOver()`). Anything that recycled
+   `host/poll` earlier would lose it. Seen in: [the heartbeat](#the-heartbeat), phases 1 and 2. Direction: a step
+   hands its result to the drive when it ends (`Job.Add(then=...)` exists, for `COMPLETED` only).
+10. **Two heartbeats.** `GET /host` (`Host.heartbeat()`) is a reachability probe; the heartbeat is the thread of
+    `beat()`. Seen in: [`GET /host`](#get-host). Direction: another name for the method.

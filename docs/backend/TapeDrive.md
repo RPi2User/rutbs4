@@ -73,6 +73,8 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
   says exactly that at the end of a real tape is not verified.
 - After a hardware fault the drive is `NOT_READY`, and a job is refused with "loading or unloading", which is misleading.
 - Not tried: a rewind from the end of a full LTO-8 tape; what is left of a reservation after a power cycle.
+- From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 2, a chip read gives the drive
+  orders but no state; 3, `state` and `tape` refresh on every read; 7, `RESERVED` is never reached by a step.
 
 ## Tests
 

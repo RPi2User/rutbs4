@@ -48,6 +48,8 @@ Details: [research/blank-tape.md](../research/blank-tape.md).
 - Is the fingerprint still in the chip after an eject and a new load? Not verified.
 - Store the result of the block size benchmark in the chip (proposal: `0x080B`, application format version,
   `bs=262144`).
+- From the API diagrams ([findings](../api.md#findings)): 2, a read is queued under the drive but is not one of its
+  steps; 3, every field takes over on read.
 
 ## Tests
 

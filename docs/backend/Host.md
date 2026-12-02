@@ -97,6 +97,9 @@ Besides:
 - Decrypting and importing a TOC through the API.
 - The machine id file as a command line argument; the heartbeat interval through the API.
 - A tape swapped between two beats that looks the same keeps the old chip data until a job asks.
+- From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,
+  eject and load as one method; 6, `Occupied()` checked once; 9, the heartbeat depends on its order; 10, the name of
+  `heartbeat()`.
 
 ## Tests
 
