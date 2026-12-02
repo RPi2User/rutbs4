@@ -168,7 +168,7 @@ def get_host_drive(drive: int) -> Response:
 @app.post("/host/drives/<int:drive>/rewind")
 def post_host_drive_rewind(drive: int) -> Response:
     """
-    Rewind the tape; queued, not waited for: the state of the drive shows how it went
+    Rewind a loaded tape; queued, not waited for: the state of the drive shows how it went
     ---
     tags:
       - Drives
@@ -180,15 +180,15 @@ def post_host_drive_rewind(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: the drive has orders
+        description: refused, the answer says why (the drive has orders, no tape, the cartridge is not loaded, the drive is loading or unloading)
     """
-    return host.step(drive, "rewind")
+    return host.rewind(drive)
 
 
 @app.post("/host/drives/<int:drive>/eject")
 def post_host_drive_eject(drive: int) -> Response:
     """
-    Eject the tape; queued, not waited for: the state of the drive shows how it went
+    Eject the tape, loaded or not; queued, not waited for: the state of the drive shows how it went
     ---
     tags:
       - Drives
@@ -200,15 +200,15 @@ def post_host_drive_eject(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: the drive has orders
+        description: refused, the answer says why (the drive has orders, no tape, the drive is loading or unloading)
     """
-    return host.step(drive, "eject")
+    return host.eject(drive)
 
 
 @app.post("/host/drives/<int:drive>/load")
 def post_host_drive_load(drive: int) -> Response:
     """
-    Load a cartridge that sits in the drive unloaded; queued, not waited for: the state of the drive shows how it went
+    Load the cartridge that sits unloaded in the drive (after an eject); queued, not waited for: the state of the drive shows how it went
     ---
     tags:
       - Drives
@@ -220,9 +220,9 @@ def post_host_drive_load(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: the drive has orders
+        description: refused, the answer says why (the drive has orders, a tape is loaded, no cartridge, the drive is loading or unloading)
     """
-    return host.step(drive, "load")
+    return host.load(drive)
 
 
 @app.post("/host/drives/<int:drive>/release")

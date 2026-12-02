@@ -13,6 +13,7 @@ from backend.Job import EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.Response import Response
+from backend.Tape import E_Tape
 from backend.TapeDrive import TapeDrive
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
@@ -139,30 +140,68 @@ class Host:
         with Job.lock:
             return self._json({"timestamp": self._now(), "tape_drive": self._describe(drive)})
 
-    def step(self, index: int, step: str) -> Response:
-        "`rewind`, `eject` or `load`, queued and not waited for: the state of the drive shows how it went."
+    # Each step of a drive has its own rule: it is refused (409) unless the tape is in a state where it makes sense. The
+    # drive is asked what is in it right before, the heartbeat's look can be 30 s old. UNKNOWN (the drive does not
+    # say) is no reason to refuse, as for a job. Queued, not waited for: the state of the drive shows how it went.
+
+    def rewind(self, index: int) -> Response:
+        "A loaded tape to its begin."
         drive: TapeDrive | None = self._drive(index)
         if drive is None:
             return self._noDrive(index)
         with Job.lock:          # nothing is queued for the drive between the look and the step
-            if Job.Occupied(drive.id):
-                return self._answer(self._text(409, "The drive has orders, " + step + " refused"))
-            {"rewind": drive.Rewind, "eject": drive.Eject, "load": drive.Load}[step]()
-        return self._answer(self._text(202, step.capitalize() + " queued"))
+            refusal: str = self._orders(drive) or {
+                E_Tape.NO_TAPE: "no tape in the drive",
+                E_Tape.UNLOADED: "the cartridge is not loaded",
+                E_Tape.NOT_READY: "the drive is loading or unloading a tape",
+            }.get(self._tapeNow(drive), "")
+            if not refusal:
+                drive.Rewind()
+        return self._queued("Rewind", refusal)
+
+    def eject(self, index: int) -> Response:
+        "The tape out of the drive, loaded or not."
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        with Job.lock:
+            refusal: str = self._orders(drive) or {
+                E_Tape.NO_TAPE: "no tape in the drive",
+                E_Tape.NOT_READY: "the drive is loading or unloading a tape",
+            }.get(self._tapeNow(drive), "")
+            if not refusal:
+                drive.Eject()
+        return self._queued("Eject", refusal)
+
+    def load(self, index: int) -> Response:
+        "The cartridge that sits unloaded in the drive, after an eject; a drive loads an inserted one by itself."
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        with Job.lock:
+            refusal: str = self._orders(drive) or {
+                E_Tape.ONLINE: "a tape is loaded",
+                E_Tape.WRITE_PROTECT: "a tape is loaded",
+                E_Tape.NO_TAPE: "no cartridge in the drive",
+                E_Tape.NOT_READY: "the drive is loading or unloading a tape",
+            }.get(self._tapeNow(drive), "")
+            if not refusal:
+                drive.Load()
+        return self._queued("Load", refusal)
 
     def reservation(self, index: int, reserve: bool) -> Response:
         "`release` gives the drive back to the operator (the heartbeat does not take it again), `reserve` takes it again."
         drive: TapeDrive | None = self._drive(index)
         if drive is None:
             return self._noDrive(index)
-        what: str = "reserve" if reserve else "release"
+        what: str = "Reserve" if reserve else "Release"
         with Job.lock:          # the scheduler starts no dd while the drive is asked
-            if Job.Occupied(drive.id):
-                return self._answer(self._text(409, "The drive has orders, " + what + " refused"))
-            done: bool = drive.reserve() if reserve else drive.release()
-        if not done:
-            return self._answer(self._text(409, what.capitalize() + " refused: " + drive.error))
-        return self._answer(self._text(200, "Drive " + what + "d"))
+            refusal: str = self._orders(drive)
+            if not refusal and not (drive.reserve() if reserve else drive.release()):
+                refusal = drive.error
+        if refusal:
+            return self._answer(self._text(409, what + " refused: " + refusal))
+        return self._answer(self._text(200, "Drive " + what.lower() + "d"))
 
     def planned(self, index: int, request: str) -> Response:
         "A path of a drive that the API describes but that is not built yet."
@@ -294,6 +333,23 @@ class Host:
 
     def _noDrive(self, index: int) -> Response:
         return self._answer(self._text(404, "No such drive: " + str(index)))
+
+    @staticmethod
+    def _orders(drive: TapeDrive) -> str:
+        "Why the drive takes no step now, \"\" if it does: a step would wait behind its job, long after it was asked."
+        return "the drive has orders" if Job.Occupied(drive.id) else ""
+
+    @staticmethod
+    def _tapeNow(drive: TapeDrive) -> E_Tape:
+        "What the idle drive says is in it now."
+        drive.refresh()
+        drive.refreshTape(reread=False)
+        return drive.tape.state
+
+    def _queued(self, step: str, refusal: str) -> Response:
+        if refusal:
+            return self._answer(self._text(409, step + " refused: " + refusal))
+        return self._answer(self._text(202, step + " queued"))
 
     def _poll(self, drive: TapeDrive) -> None:
         try:

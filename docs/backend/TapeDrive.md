@@ -66,7 +66,8 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
 ## TODO
 
 - **Drive state machine.** Ask the drive before every step whether it can take it, instead of relying on the own
-  entries. Open: which query shows reliably that the drive is busy on its other path (TEST UNIT READY, reservation).
+  entries. The rewind, eject and load an operator asks through the API do ([Host](Host.md)), the steps of a job not
+  yet. Open: which query shows reliably that the drive is busy on its other path (TEST UNIT READY, reservation).
 - **A tape without space left.** If a write ends with "No space left on device", write a `FAILED` TOC with an empty
   body to the begin of the tape, rewind, eject and report: nobody may assume files 1..n-1 were written. Whether `dd`
   says exactly that at the end of a real tape is not verified.

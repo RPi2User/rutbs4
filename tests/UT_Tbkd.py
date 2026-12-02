@@ -7,6 +7,7 @@ from unittest import mock
 # Module imports
 from backend.Job import Job
 from backend.Log import Log
+from backend.Tape import E_Tape
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
 from tests.fixtures import FakeTapeDrive
@@ -112,9 +113,13 @@ class UT_Tbkd(unittest.TestCase):
         self.addCleanup(Job.Flush)
         self.assertEqual(self.client.get("/host/drives/0").get_json()["tape_drive"]["environment"]["path"], os.path.join(self.tmp, "nst0"))
         self.assertEqual(self.client.get("/host/drives/nst0").status_code, 404)              # no such path: the index names the drive
+        tape = tbkd.host.pool.drives[0]._tape
+        tape.state = E_Tape.ONLINE
         self.assertEqual(self.client.post("/host/drives/0/rewind").status_code, 202)
-        self.assertEqual(self.client.post("/host/drives/0/eject").status_code, 409)       # the rewind waits
+        self.assertEqual(self.client.post("/host/drives/0/eject").get_data(as_text=True), "Eject refused: the drive has orders")
         Job.Flush()
+        self.assertEqual(self.client.post("/host/drives/0/load").get_data(as_text=True), "Load refused: a tape is loaded")
+        tape.state = E_Tape.UNLOADED
         self.assertEqual(self.client.post("/host/drives/0/load").status_code, 202)
         Job.Flush()
         self.assertEqual(self.client.post("/host/drives/0/release").get_data(as_text=True), "Drive released")

@@ -31,9 +31,18 @@ end.
   404. An index that moved would send an eject to another drive. After a restart of tbkd the list is new.
 - **One drive is described as it is now**, not from the snapshot: the state of its steps changes between two beats.
   Describing a drive asks it nothing, except which tape a load that just finished brought.
-- **Rewind, eject and load are answered at once** (202): they are queued, and the state of the drive shows how they
-  went. While the drive has orders they are refused (409); queued, they would run after the job, long after the
-  operator asked.
+- **Rewind, eject and load each have their own path and rule.** The drive is asked what is in it right before (the
+  heartbeat's look can be 30 s old), and the step is refused (409, with the reason) unless it makes sense:
+
+  | Step | Allowed with the tape | Refused |
+  |------|-----------------------|---------|
+  | rewind | `ONLINE`, `WRITE_PROTECT` | `NO_TAPE`, `UNLOADED`, `NOT_READY` |
+  | eject | `ONLINE`, `WRITE_PROTECT`, `UNLOADED` | `NO_TAPE`, `NOT_READY` |
+  | load | `UNLOADED` (after an eject; a drive loads an inserted cartridge by itself) | `ONLINE`, `WRITE_PROTECT`, `NO_TAPE`, `NOT_READY` |
+
+  `UNKNOWN` (the drive does not say) is no reason to refuse, as for a job. While the drive has orders every step is
+  refused and the drive is not asked; queued, the step would run after the job, long after the operator asked. An
+  allowed step is queued and answered at once (202); the state of the drive shows how it went.
 - **The last answer is kept** in `response` and shown in the status, except for heartbeat, status, a single drive,
   jobs, errors and log (polled or big).
 - Nothing is redacted: file names and paths are in the answers (bring your own security).
@@ -53,7 +62,7 @@ end.
 | `status()` | `GET /host/status` | `timestamp`, `hostname`, `host_uuid`, `ip_addr`, `uptime`, `cpu_by_core`, `thread_count`, `thread_limit`, `mem`, `load`, `tape_drives`, `mounts`, `jobs`, `errors`, `last_response` |
 | `drives()` | `GET /host/drives` | `timestamp`, `tape_drives` (`null` where a drive is gone), `messages`; 204 without drives and without errors |
 | `drive(index)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown or gone drive |
-| `step(index, step)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 while the drive has orders |
+| `rewind(index)`, `eject(index)`, `load(index)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 with the reason |
 | `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
 | `planned(index, request)` | `POST /host/drives/<drive>/toc`, `write`, `restore`, `format`, `benchmark`, `cancel`, `abort`; `GET .../job` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |

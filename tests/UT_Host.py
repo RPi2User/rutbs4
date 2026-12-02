@@ -14,6 +14,7 @@ from backend.Command import Command
 from backend.Job import EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
+from backend.Tape import E_Tape
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
 from tests.fixtures import FakeTapeDrive
@@ -420,20 +421,42 @@ class UT_Host(unittest.TestCase):
         print(".S_ONE_DRIVE")
 
     def test_AT_steps(self) -> None:
-        "rewind, eject and load are queued and not waited for; refused while the drive has orders"
+        "rewind, eject and load each have their own rule on the tape, asked right before; queued and answered at once"
         Log.setup("", io.StringIO())
         host = self._host()
         self._plug("nst0", "naa.5005")
-        for step in ("rewind", "eject", "load"):
-            response = host.step(0, step)
-            self.assertEqual((response.status_code, response.get_data(as_text=True)), (202, step.capitalize() + " queued"))
-            self.assertIs(host.response, response)
-            self.assertEqual([(e.action, e.tape) for e in Job.queue], [(step.upper(), "naa.5005")])
-            refused = host.step(0, "eject")
-            self.assertEqual((refused.status_code, refused.get_data(as_text=True)), (409, "The drive has orders, eject refused"))
-            self.assertEqual(len(Job.queue), 1)
-            Job.Flush()
-        self.assertEqual(host.step(1, "rewind").status_code, 404)
+        host.drive(0)
+        drive = host.pool.drives[0]
+        allowed: dict = {"rewind": {E_Tape.ONLINE, E_Tape.WRITE_PROTECT, E_Tape.UNKNOWN},
+                         "eject": {E_Tape.ONLINE, E_Tape.WRITE_PROTECT, E_Tape.UNLOADED, E_Tape.UNKNOWN},
+                         "load": {E_Tape.UNLOADED, E_Tape.UNKNOWN}}
+        for step, states in allowed.items():
+            for state in E_Tape:
+                drive._tape.state = state
+                response = getattr(host, step)(0)
+                self.assertIs(host.response, response)
+                if state not in states:
+                    self.assertEqual(response.status_code, 409, (step, state))
+                    self.assertTrue(response.get_data(as_text=True).startswith(step.capitalize() + " refused: "))
+                    self.assertEqual(Job.queue, [])
+                    continue
+                self.assertEqual((response.status_code, response.get_data(as_text=True)), (202, step.capitalize() + " queued"))
+                self.assertEqual([(e.action, e.tape) for e in Job.queue], [(step.upper(), "naa.5005")])
+                Job.Flush()
+        drive._tape.state = E_Tape.ONLINE
+        self.assertEqual(host.load(0).get_data(as_text=True), "Load refused: a tape is loaded")
+        self.assertEqual(host.rewind(1).status_code, 404)
+
+        def unloaded(reread: bool) -> None:
+            drive._tape.state = E_Tape.UNLOADED
+        with mock.patch.object(drive, "refreshTape", side_effect=unloaded) as asked:
+            self.assertEqual(host.load(0).status_code, 202)         # the drive says unloaded, the heartbeat saw a tape
+        asked.assert_called_once_with(reread=False)
+        with mock.patch.object(drive, "refreshTape") as asked:
+            refused = host.eject(0)
+        self.assertEqual((refused.status_code, refused.get_data(as_text=True)), (409, "Eject refused: the drive has orders"))
+        asked.assert_not_called()                                   # a question between two steps makes the next fail
+        self.assertEqual(len(Job.queue), 1)
         print(".T_STEPS")
 
     def test_AU_reservation(self) -> None:
@@ -459,7 +482,7 @@ class UT_Host(unittest.TestCase):
         drive.Rewind()
         with mock.patch.object(drive, "_reservation") as asked:
             response = host.reservation(0, reserve=False)
-        self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "The drive has orders, release refused"))
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "Release refused: the drive has orders"))
         asked.assert_not_called()
         self.assertEqual(host.reservation(1, reserve=False).status_code, 404)
         print(".U_RESERVATION")
