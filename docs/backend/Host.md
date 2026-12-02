@@ -78,10 +78,23 @@ the TOC library, which `start()` creates. `beat()` is one heartbeat; `start()` /
 
 ## TODO
 
-- Build the planned paths of a drive, one at a time; each request of a drive (`toc`, `write`, `restore`, `format`,
-  `benchmark`) is kept per drive for `GET .../job`. Cancel and abort need `Job` first ([Job](Job.md)).
+The rest of the drive control through the API:
+
+1. `toc` and `job` (a restore needs both): reading the TOC is a job; each request of a drive is kept per drive for
+   `GET .../job`, with its state and messages.
+2. `write`, then `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject and
+   load (which tape state it takes, what it refuses).
+3. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)).
+4. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
+5. A released drive: it still takes rewind, eject and load, and the heartbeat still asks it. Leave it alone until
+   `reserve`, so a `dd` by hand works while tbkd runs.
+6. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
+7. Not tried on a drive: an eject of an `UNLOADED` cartridge.
+8. When 1 to 3 are built, `rest/` goes ([rest](../rest/README.md)).
+
+Besides:
+
 - Decrypting and importing a TOC through the API.
-- A released drive is still asked by the heartbeat; leave it alone, so a `dd` by hand works while tbkd runs.
 - The machine id file as a command line argument; the heartbeat interval through the API.
 - A tape swapped between two beats that looks the same keeps the old chip data until a job asks.
 
