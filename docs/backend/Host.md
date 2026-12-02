@@ -26,10 +26,9 @@ end.
   needs tbkd stopped ([tbkd](../tbkd.md)).
 - **The fingerprint of the host** is `/etc/machine-id`. It is `Job.host`, the caller of the host's batch jobs, and
   `host_uuid` in the status, so a frontend can recognise the host.
-- **A drive is named by its id or by one of its `nst` devices** (`/host/drives/naa.50050763121a839e`,
-  `/host/drives/nst0`). The id is the wwid; a drive without one has its device path as its id, which cannot be part of
-  a URL, so the name of the device is taken as well. A wwid that two drives share (see [TD_Pool](TD_Pool.md)) names
-  the first; the device names each.
+- **A drive is named by its index** in `/host/drives` (`/host/drives/0`). It keeps it while tbkd runs
+  ([TD_Pool](TD_Pool.md)): a new drive is added at the end, a drive that is gone leaves `null` and its paths answer
+  404. An index that moved would send an eject to another drive. After a restart of tbkd the list is new.
 - **One drive is described as it is now**, not from the snapshot: the state of its steps changes between two beats.
   Describing a drive asks it nothing, except which tape a load that just finished brought.
 - **Rewind, eject and load are answered at once** (202): they are queued, and the state of the drive shows how they
@@ -52,11 +51,11 @@ end.
 | `heartbeat()` | `GET /host` | 200, empty |
 | `version()` | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
 | `status()` | `GET /host/status` | `timestamp`, `hostname`, `host_uuid`, `ip_addr`, `uptime`, `cpu_by_core`, `thread_count`, `thread_limit`, `mem`, `load`, `tape_drives`, `mounts`, `jobs`, `errors`, `last_response` |
-| `drives()` | `GET /host/drives` | `timestamp`, `tape_drives`, `messages`; 204 without drives and without errors |
-| `drive(name)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown drive |
-| `step(name, step)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 while the drive has orders |
-| `reservation(name, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
-| `planned(name, request)` | `POST /host/drives/<drive>/toc`, `write`, `restore`, `format`, `benchmark`, `cancel`, `abort`; `GET .../job` | 501, not built yet |
+| `drives()` | `GET /host/drives` | `timestamp`, `tape_drives` (`null` where a drive is gone), `messages`; 204 without drives and without errors |
+| `drive(index)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown or gone drive |
+| `step(index, step)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 while the drive has orders |
+| `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
+| `planned(index, request)` | `POST /host/drives/<drive>/toc`, `write`, `restore`, `format`, `benchmark`, `cancel`, `abort`; `GET .../job` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |

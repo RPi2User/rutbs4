@@ -29,8 +29,8 @@ app = Flask(__name__)
 app.logger = Log.get("REST")        # an exception of a request is logged like everything else
 swagger = Swagger(app, template={
     "info": {"title": Version.NAME, "version": Version.text(), "description": "REST API of the tape backend"},
-    "parameters": {"drive": {"name": "drive", "in": "path", "type": "string", "required": True,      # every path of one drive
-                             "description": "the id of the drive (its wwid, `id` in /host/drives) or the name of one of its nst devices, e.g. nst0"}}})
+    "parameters": {"drive": {"name": "drive", "in": "path", "type": "integer", "minimum": 0, "required": True,     # every path of one drive
+                             "description": "the index of the drive in /host/drives; it keeps it while tbkd runs"}}})
 
 
 @app.before_request
@@ -147,8 +147,8 @@ def get_host_drives() -> Response:
     return host.drives()
 
 
-@app.get("/host/drives/<drive>")
-def get_host_drive(drive: str) -> Response:
+@app.get("/host/drives/<int:drive>")
+def get_host_drive(drive: int) -> Response:
     """
     One tape drive as it is now, from its steps and the last heartbeat
     ---
@@ -160,13 +160,13 @@ def get_host_drive(drive: str) -> Response:
       200:
         description: timestamp and tape_drive, as one item of /host/drives
       404:
-        description: no such drive
+        description: no such drive, or it is gone
     """
     return host.drive(drive)
 
 
-@app.post("/host/drives/<drive>/rewind")
-def post_host_drive_rewind(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/rewind")
+def post_host_drive_rewind(drive: int) -> Response:
     """
     Rewind the tape; queued, not waited for: the state of the drive shows how it went
     ---
@@ -178,15 +178,15 @@ def post_host_drive_rewind(drive: str) -> Response:
       202:
         description: queued
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       409:
         description: the drive has orders
     """
     return host.step(drive, "rewind")
 
 
-@app.post("/host/drives/<drive>/eject")
-def post_host_drive_eject(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/eject")
+def post_host_drive_eject(drive: int) -> Response:
     """
     Eject the tape; queued, not waited for: the state of the drive shows how it went
     ---
@@ -198,15 +198,15 @@ def post_host_drive_eject(drive: str) -> Response:
       202:
         description: queued
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       409:
         description: the drive has orders
     """
     return host.step(drive, "eject")
 
 
-@app.post("/host/drives/<drive>/load")
-def post_host_drive_load(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/load")
+def post_host_drive_load(drive: int) -> Response:
     """
     Load a cartridge that sits in the drive unloaded; queued, not waited for: the state of the drive shows how it went
     ---
@@ -218,15 +218,15 @@ def post_host_drive_load(drive: str) -> Response:
       202:
         description: queued
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       409:
         description: the drive has orders
     """
     return host.step(drive, "load")
 
 
-@app.post("/host/drives/<drive>/release")
-def post_host_drive_release(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/release")
+def post_host_drive_release(drive: int) -> Response:
     """
     Give the drive back: its SCSI reservation is released and not taken again until reserve
     ---
@@ -238,15 +238,15 @@ def post_host_drive_release(drive: str) -> Response:
       200:
         description: released
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       409:
         description: the drive has orders, or it refused, with the reason
     """
     return host.reservation(drive, reserve=False)
 
 
-@app.post("/host/drives/<drive>/reserve")
-def post_host_drive_reserve(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/reserve")
+def post_host_drive_reserve(drive: int) -> Response:
     """
     Take the drive again: nobody on another path or host can use it
     ---
@@ -258,7 +258,7 @@ def post_host_drive_reserve(drive: str) -> Response:
       200:
         description: reserved
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       409:
         description: the drive has orders, or it refused, with the reason
     """
@@ -267,8 +267,8 @@ def post_host_drive_reserve(drive: str) -> Response:
 
 # Not built yet: the paths below describe what is planned and answer 501 until then.
 
-@app.post("/host/drives/<drive>/toc")
-def post_host_drive_toc(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/toc")
+def post_host_drive_toc(drive: int) -> Response:
     """
     Read the leading TOC, to see which tape it is before a restore asks for the passphrase. Not built yet
     ---
@@ -281,15 +281,15 @@ def post_host_drive_toc(drive: str) -> Response:
       - $ref: '#/parameters/drive'
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """
     return host.planned(drive, "toc")
 
 
-@app.post("/host/drives/<drive>/write")
-def post_host_drive_write(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/write")
+def post_host_drive_write(drive: int) -> Response:
     """
     Write a directory to the tape, from its begin. Not built yet
     ---
@@ -324,15 +324,15 @@ def post_host_drive_write(drive: str) -> Response:
               description: eject the tape after a good write
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """
     return host.planned(drive, "write")
 
 
-@app.post("/host/drives/<drive>/restore")
-def post_host_drive_restore(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/restore")
+def post_host_drive_restore(drive: int) -> Response:
     """
     Restore the whole tape into a directory, after toc. Not built yet
     ---
@@ -359,15 +359,15 @@ def post_host_drive_restore(drive: str) -> Response:
               description: the passphrase of the tape, not needed for an unencrypted one
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """
     return host.planned(drive, "restore")
 
 
-@app.post("/host/drives/<drive>/format")
-def post_host_drive_format(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/format")
+def post_host_drive_format(drive: int) -> Response:
     """
     Format the tape: a BLANK TOC at its begin and a fingerprint. Destroys everything on the tape. Not built yet
     ---
@@ -390,15 +390,15 @@ def post_host_drive_format(drive: str) -> Response:
               description: must be true, what is on the tape is lost
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """
     return host.planned(drive, "format")
 
 
-@app.post("/host/drives/<drive>/benchmark")
-def post_host_drive_benchmark(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/benchmark")
+def post_host_drive_benchmark(drive: int) -> Response:
     """
     Measure the write rate for several block sizes. Overwrites the tape from its begin, it needs a format after. Not built yet
     ---
@@ -425,15 +425,15 @@ def post_host_drive_benchmark(drive: str) -> Response:
               description: candidates in KiB, default all
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """
     return host.planned(drive, "benchmark")
 
 
-@app.get("/host/drives/<drive>/job")
-def get_host_drive_job(drive: str) -> Response:
+@app.get("/host/drives/<int:drive>/job")
+def get_host_drive_job(drive: int) -> Response:
     """
     The last request of the drive (toc, write, restore, format, benchmark) with its state and result. Not built yet
     ---
@@ -446,15 +446,15 @@ def get_host_drive_job(drive: str) -> Response:
       - $ref: '#/parameters/drive'
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """
     return host.planned(drive, "job")
 
 
-@app.post("/host/drives/<drive>/cancel")
-def post_host_drive_cancel(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/cancel")
+def post_host_drive_cancel(drive: int) -> Response:
     """
     End the job of the drive cleanly. Not built yet
     ---
@@ -467,15 +467,15 @@ def post_host_drive_cancel(drive: str) -> Response:
       - $ref: '#/parameters/drive'
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """
     return host.planned(drive, "cancel")
 
 
-@app.post("/host/drives/<drive>/abort")
-def post_host_drive_abort(drive: str) -> Response:
+@app.post("/host/drives/<int:drive>/abort")
+def post_host_drive_abort(drive: int) -> Response:
     """
     Emergency stop of the job of the drive. Not built yet
     ---
@@ -488,7 +488,7 @@ def post_host_drive_abort(drive: str) -> Response:
       - $ref: '#/parameters/drive'
     responses:
       404:
-        description: no such drive
+        description: no such drive, or it is gone
       501:
         description: not built yet
     """

@@ -69,6 +69,8 @@ class Host:
         self._awaitDrives(end)
         Job.Flush()         # asks every command to end, and kills what does not
         for drive in list(self.pool.drives) if self.pool else []:
+            if drive is None:       # gone
+                continue
             try:
                 self._release(drive, end)
             except Exception as ex:
@@ -129,30 +131,30 @@ class Host:
         seen: dict = self._seen()
         return self._answer(self._json({key: seen[key] for key in ("timestamp", "mounts")}))
 
-    def drive(self, name: str) -> Response:
+    def drive(self, index: int) -> Response:
         "One drive as it is now, from its steps and the last heartbeat; it is asked only which tape a finished load brought."
-        drive: TapeDrive | None = self._drive(name)
+        drive: TapeDrive | None = self._drive(index)
         if drive is None:
-            return self._noDrive(name)
+            return self._noDrive(index)
         with Job.lock:
             return self._json({"timestamp": self._now(), "tape_drive": self._describe(drive)})
 
-    def step(self, name: str, step: str) -> Response:
+    def step(self, index: int, step: str) -> Response:
         "`rewind`, `eject` or `load`, queued and not waited for: the state of the drive shows how it went."
-        drive: TapeDrive | None = self._drive(name)
+        drive: TapeDrive | None = self._drive(index)
         if drive is None:
-            return self._noDrive(name)
+            return self._noDrive(index)
         with Job.lock:          # nothing is queued for the drive between the look and the step
             if Job.Occupied(drive.id):
                 return self._answer(self._text(409, "The drive has orders, " + step + " refused"))
             {"rewind": drive.Rewind, "eject": drive.Eject, "load": drive.Load}[step]()
         return self._answer(self._text(202, step.capitalize() + " queued"))
 
-    def reservation(self, name: str, reserve: bool) -> Response:
+    def reservation(self, index: int, reserve: bool) -> Response:
         "`release` gives the drive back to the operator (the heartbeat does not take it again), `reserve` takes it again."
-        drive: TapeDrive | None = self._drive(name)
+        drive: TapeDrive | None = self._drive(index)
         if drive is None:
-            return self._noDrive(name)
+            return self._noDrive(index)
         what: str = "reserve" if reserve else "release"
         with Job.lock:          # the scheduler starts no dd while the drive is asked
             if Job.Occupied(drive.id):
@@ -162,10 +164,10 @@ class Host:
             return self._answer(self._text(409, what.capitalize() + " refused: " + drive.error))
         return self._answer(self._text(200, "Drive " + what + "d"))
 
-    def planned(self, name: str, request: str) -> Response:
+    def planned(self, index: int, request: str) -> Response:
         "A path of a drive that the API describes but that is not built yet."
-        if self._drive(name) is None:
-            return self._noDrive(name)
+        if self._drive(index) is None:
+            return self._noDrive(index)
         return self._answer(self._text(501, "Not built yet: " + request))
 
     def jobs(self) -> Response:
@@ -274,23 +276,24 @@ class Host:
     def _tapeDrives(self) -> List[dict]:
         with Job.lock:      # the scheduler does not change the drives while they are looked for
             self._gather()
-        seen: List[dict] = []
+        seen: List[dict | None] = []
         for drive in list(self.pool.drives) if self.pool else []:
+            if drive is None:   # gone, its place stays: the index names the drive
+                seen.append(None)
+                continue
             with Job.lock:  # nor does it start a dd while the drive is asked, that would find the device busy
                 self._poll(drive)
                 seen.append(self._describe(drive))
         return seen
 
-    def _drive(self, name: str) -> TapeDrive | None:
-        "The drive with this id (its wwid) or with an nst device of this name (`nst0`) on one of its paths."
+    def _drive(self, index: int) -> TapeDrive | None:
+        "The drive at this index of `/host/drives`; it keeps it while tbkd runs. None if there is none, or it is gone."
         self._seen()        # the drives are known once a heartbeat has looked
-        for drive in list(self.pool.drives) if self.pool else []:
-            if name == drive.id or name in (os.path.basename(nst) for nst, _ in drive.paths):
-                return drive
-        return None
+        drives: List[TapeDrive | None] = list(self.pool.drives) if self.pool else []
+        return drives[index] if 0 <= index < len(drives) else None
 
-    def _noDrive(self, name: str) -> Response:
-        return self._answer(self._text(404, "No such drive: " + name))
+    def _noDrive(self, index: int) -> Response:
+        return self._answer(self._text(404, "No such drive: " + str(index)))
 
     def _poll(self, drive: TapeDrive) -> None:
         try:

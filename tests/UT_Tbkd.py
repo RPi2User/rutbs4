@@ -94,10 +94,10 @@ class UT_Tbkd(unittest.TestCase):
             self.assertEqual(self.client.post("/host/threadlimit/0").status_code, 400)
             self.assertEqual(self.client.post("/host/threadlimit/-1").status_code, 404)
         self.assertEqual(self.client.get("/host/drives").status_code, 204)
-        self.assertEqual(self.client.get("/host/drives/nst0").status_code, 404)
+        self.assertEqual(self.client.get("/host/drives/0").get_data(as_text=True), "No such drive: 0")
         for step in ("rewind", "eject", "load", "release", "reserve", "toc", "write", "restore", "format", "benchmark", "cancel", "abort"):
-            self.assertEqual(self.client.post(f"/host/drives/nst0/{step}").status_code, 404)
-        self.assertEqual(self.client.get("/host/drives/nst0/job").status_code, 404)
+            self.assertEqual(self.client.post(f"/host/drives/0/{step}").status_code, 404)
+        self.assertEqual(self.client.get("/host/drives/0/job").status_code, 404)
         self.assertEqual(self.client.get("/host/status").get_json()["tape_drives"], [])
         self.assertIn("mounts", self.client.get("/host/mounts").get_json())
         self.assertIsInstance(self.client.get("/host/jobs").get_json(), list)
@@ -107,20 +107,21 @@ class UT_Tbkd(unittest.TestCase):
         print(".F_PATHS")
 
     def test_AI_drive(self) -> None:
-        "the paths of a drive reach the Host with the name of the drive; what is not built yet is 501"
+        "the paths of a drive reach the Host with the index of the drive; what is not built yet is 501"
         os.makedirs(os.path.join(self.tmp, "class", "scsi_tape", "nst0", "device"))
         self.addCleanup(Job.Flush)
-        self.assertEqual(self.client.get("/host/drives/nst0").get_json()["tape_drive"]["id"], os.path.join(self.tmp, "nst0"))
-        self.assertEqual(self.client.post("/host/drives/nst0/rewind").status_code, 202)
-        self.assertEqual(self.client.post("/host/drives/nst0/eject").status_code, 409)       # the rewind waits
+        self.assertEqual(self.client.get("/host/drives/0").get_json()["tape_drive"]["environment"]["path"], os.path.join(self.tmp, "nst0"))
+        self.assertEqual(self.client.get("/host/drives/nst0").status_code, 404)              # no such path: the index names the drive
+        self.assertEqual(self.client.post("/host/drives/0/rewind").status_code, 202)
+        self.assertEqual(self.client.post("/host/drives/0/eject").status_code, 409)       # the rewind waits
         Job.Flush()
-        self.assertEqual(self.client.post("/host/drives/nst0/load").status_code, 202)
+        self.assertEqual(self.client.post("/host/drives/0/load").status_code, 202)
         Job.Flush()
-        self.assertEqual(self.client.post("/host/drives/nst0/release").get_data(as_text=True), "Drive released")
-        self.assertEqual(self.client.post("/host/drives/nst0/reserve").get_data(as_text=True), "Drive reserved")
+        self.assertEqual(self.client.post("/host/drives/0/release").get_data(as_text=True), "Drive released")
+        self.assertEqual(self.client.post("/host/drives/0/reserve").get_data(as_text=True), "Drive reserved")
         for method, path in (("post", "toc"), ("post", "write"), ("post", "restore"), ("post", "format"), ("post", "benchmark"),
                              ("get", "job"), ("post", "cancel"), ("post", "abort")):
-            response = getattr(self.client, method)("/host/drives/nst0/" + path, json={})
+            response = getattr(self.client, method)("/host/drives/0/" + path, json={})
             self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: " + path))
         self.assertEqual(Job.queue, [])
         print(".I_DRIVE")

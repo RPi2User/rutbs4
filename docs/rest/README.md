@@ -7,7 +7,7 @@ They import the package `tbk`, which no longer exists, so nothing here can be im
 does not look into this directory. The current server is [tbkd](../tbkd.md) with [Host](../backend/Host.md).
 
 Ported: the greeting and every path below `/host`. The paths of a drive moved to `/host/drives/<drive>`, where
-`<drive>` is the wwid or the name of an `nst` device instead of the alias `st0` (a dual-ported drive had two):
+`<drive>` is the index of the drive in `/host/drives` instead of the alias `st0` (a dual-ported drive had two):
 
 | Old | New | Why |
 |-----|-----|-----|

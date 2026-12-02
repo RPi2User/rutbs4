@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import shutil
 import tempfile
 import threading
 import unittest
@@ -389,25 +390,33 @@ class UT_Host(unittest.TestCase):
         print(".R_RELEASE_BUSY")
 
     def test_AS_oneDrive(self) -> None:
-        "a drive is found by its wwid or by any of its nst devices and described as it is now; another name is 404"
+        "a drive is named by its index and described as it is now; it keeps the index, a gone one is 404 and null"
         Log.setup("", io.StringIO())
         host = self._host()
         self._plug("nst0", "naa.5005")
         self._plug("nst1", "naa.5005")
         self._plug("nst2")
-        for name, path in (("naa.5005", "nst0"), ("nst1", "nst0"), ("nst2", "nst2")):
-            response = host.drive(name)         # the first request is the first heartbeat
-            self.assertEqual(response.status_code, 200, name)
+        for index, path in ((0, "nst0"), (1, "nst2")):
+            response = host.drive(index)        # the first request is the first heartbeat
+            self.assertEqual(response.status_code, 200, index)
             data = json.loads(response.get_data(as_text=True))
             self.assertEqual(sorted(data), ["tape_drive", "timestamp"])
-            self.assertEqual(data["tape_drive"]["environment"]["path"], os.path.join(self.tmp, path), name)
-        self.assertEqual(data["tape_drive"]["id"], os.path.join(self.tmp, "nst2"))       # no wwid: the path, which is no URL
+            self.assertEqual(data["tape_drive"]["environment"]["path"], os.path.join(self.tmp, path), index)
         host.pool.drives[0].Rewind()
-        self.assertEqual(json.loads(host.drive("nst0").get_data(as_text=True))["tape_drive"]["state"], "QUEUED")
+        self.assertEqual(json.loads(host.drive(0).get_data(as_text=True))["tape_drive"]["state"], "QUEUED")
         self.assertEqual(json.loads(host.drives().get_data(as_text=True))["tape_drives"][0]["state"], "IDLE")   # the heartbeat saw it before
-        for name in ("nst9", "naa.9999", "sg0", ""):
-            response = host.drive(name)
-            self.assertEqual((response.status_code, response.get_data(as_text=True)), (404, "No such drive: " + name))
+        Job.Flush()
+        for index in (2, -1):
+            response = host.drive(index)
+            self.assertEqual((response.status_code, response.get_data(as_text=True)), (404, "No such drive: " + str(index)))
+
+        for name in ("nst0", "nst1"):           # drive 0 is gone: drive 1 keeps its index
+            shutil.rmtree(os.path.join(self.sysfs, "scsi_tape", name))
+        host.beat()
+        self.assertEqual(host.drive(0).status_code, 404)
+        self.assertEqual(json.loads(host.drive(1).get_data(as_text=True))["tape_drive"]["environment"]["path"], os.path.join(self.tmp, "nst2"))
+        drives = json.loads(host.drives().get_data(as_text=True))["tape_drives"]
+        self.assertEqual((drives[0], drives[1]["environment"]["path"]), (None, os.path.join(self.tmp, "nst2")))
         print(".S_ONE_DRIVE")
 
     def test_AT_steps(self) -> None:
@@ -416,15 +425,15 @@ class UT_Host(unittest.TestCase):
         host = self._host()
         self._plug("nst0", "naa.5005")
         for step in ("rewind", "eject", "load"):
-            response = host.step("nst0", step)
+            response = host.step(0, step)
             self.assertEqual((response.status_code, response.get_data(as_text=True)), (202, step.capitalize() + " queued"))
             self.assertIs(host.response, response)
             self.assertEqual([(e.action, e.tape) for e in Job.queue], [(step.upper(), "naa.5005")])
-            refused = host.step("naa.5005", "eject")
+            refused = host.step(0, "eject")
             self.assertEqual((refused.status_code, refused.get_data(as_text=True)), (409, "The drive has orders, eject refused"))
             self.assertEqual(len(Job.queue), 1)
             Job.Flush()
-        self.assertEqual(host.step("nst1", "rewind").status_code, 404)
+        self.assertEqual(host.step(1, "rewind").status_code, 404)
         print(".T_STEPS")
 
     def test_AU_reservation(self) -> None:
@@ -432,11 +441,11 @@ class UT_Host(unittest.TestCase):
         Log.setup("", io.StringIO())
         host = self._host()
         self._plug("nst0")
-        response = host.reservation("nst0", reserve=False)
+        response = host.reservation(0, reserve=False)
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (200, "Drive released"))
         drive = host.pool.drives[0]
         self.assertTrue(drive._released)            # the heartbeat does not take it again
-        self.assertEqual(host.reservation("nst0", reserve=True).get_data(as_text=True), "Drive reserved")
+        self.assertEqual(host.reservation(0, reserve=True).get_data(as_text=True), "Drive reserved")
         self.assertFalse(drive._released)
 
         def refuse(operation) -> bool:
@@ -444,15 +453,15 @@ class UT_Host(unittest.TestCase):
             return False
 
         with mock.patch.object(drive, "_reservation", side_effect=refuse):
-            response = host.reservation("nst0", reserve=True)
+            response = host.reservation(0, reserve=True)
         self.assertEqual((response.status_code, response.get_data(as_text=True)),
                          (409, "Reserve refused: reserve /dev/nst0: Reservation conflict"))
         drive.Rewind()
         with mock.patch.object(drive, "_reservation") as asked:
-            response = host.reservation("nst0", reserve=False)
+            response = host.reservation(0, reserve=False)
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "The drive has orders, release refused"))
         asked.assert_not_called()
-        self.assertEqual(host.reservation("nst9", reserve=False).status_code, 404)
+        self.assertEqual(host.reservation(1, reserve=False).status_code, 404)
         print(".U_RESERVATION")
 
     def test_AV_planned(self) -> None:
@@ -460,10 +469,10 @@ class UT_Host(unittest.TestCase):
         Log.setup("", io.StringIO())
         host = self._host()
         self._plug("nst0")
-        response = host.planned("nst0", "write")
+        response = host.planned(0, "write")
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: write"))
         self.assertIs(host.response, response)
-        self.assertEqual(host.planned("nst9", "write").status_code, 404)
+        self.assertEqual(host.planned(1, "write").status_code, 404)
         self.assertEqual(Job.queue, [])
         print(".V_PLANNED")
 

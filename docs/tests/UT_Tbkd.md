@@ -12,4 +12,4 @@
 | `AF_paths` | every path answers with the status the `Host` gives | the routes only hand on |
 | `AG_arguments` | `--toc-dir` is the only argument; default `/var/lib/tbkd/tocs` | |
 | `AH_stop` | however the server ends, also by the `SystemExit` of a SIGTERM, the host shuts down | the drives must be released |
-| `AI_drive` | every path of a drive reaches the `Host` with the name of the drive: describe, rewind (and 409 behind it), load, release, reserve; the planned ones are 501 | the routes only hand on |
+| `AI_drive` | every path of a drive reaches the `Host` with the index of the drive: describe, rewind (and 409 behind it), load, release, reserve; the planned ones are 501; a name instead of the index is no path | the routes only hand on |
