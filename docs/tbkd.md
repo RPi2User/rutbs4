@@ -10,7 +10,8 @@ runs, owns the tape drives while it runs, and answers with the state of host, dr
 ## Design
 
 - **Flask with Swagger** (Flasgger). The routes only hand the request to [Host](backend/Host.md) and return its
-  `Response`; the YAML in each route's docstring is the API description at `/apidocs/`.
+  `Response`; the YAML in each route's docstring is the API description at `/apidocs/`. What each path does inside,
+  hop by hop: [api.md](api.md).
 - **One global object**, `host`. The server is threaded; every request is answered by `Host`.
 - **Plain HTTP on all addresses, no login.** Bring your own security: whoever exposes tbkd beyond a trusted network
   puts HTTPS and authentication in front of it.

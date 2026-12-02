@@ -59,6 +59,7 @@ A formatted tape holds a single TOC with state `BLANK`. Details: [backend/TableO
 | Document | Content |
 |----------|---------|
 | [architecture.md](architecture.md) | Class diagrams: how the modules fit together, the write sequence |
+| [api.md](api.md) | The REST API path by path: one sequence diagram per path, down to the kernel |
 | [backend/](backend/) | One document per module of `backend/` |
 | [tbkd.md](tbkd.md), [logd.md](logd.md) | The services and their systemd units |
 | [write_folder_to_tape.md](write_folder_to_tape.md), [read_tape_to_folder.md](read_tape_to_folder.md), [format_tape.md](format_tape.md), [benchmark_tape.md](benchmark_tape.md), [journal_to_gantt.md](journal_to_gantt.md) | Command line programs |
