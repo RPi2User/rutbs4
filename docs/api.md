@@ -11,7 +11,6 @@ legend.
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -98,8 +97,8 @@ sequenceDiagram
 
   Every color prints as it shows: opaque, on white and in each overlap used here it lies inside the CMYK gamut
   (SWOP profile, ΔE2000 below 1.5). A new color is checked the same way.
-- **Participants** are grouped by the layers of [architecture.md](architecture.md). The steps are numbered, so a step
-  can be named in a review.
+- **Participants** are grouped by the layers of [architecture.md](architecture.md). A step is named by its diagram and
+  phase, e.g. rewind, phase 2.
 - **ask:** `TapeDrive._ask()`, one question to the drive. It is an urgent entry of `Job` (caller `host/poll`), runs
   in a `CallCommand` thread and is given up after 2 s (`ASK_TIMEOUT`). It is never made while the drive has orders.
   [One ask, in full](#one-ask-in-full) shows the mechanism; the other diagrams draw it from `TapeDrive` to `TD_Ioctl`.
@@ -137,7 +136,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     box transparent Objects
         participant D as TapeDrive
     end
@@ -196,7 +194,6 @@ Not a path, but `status`, `drives` and `mounts` answer from what it saw, and the
 
 ```mermaid
 sequenceDiagram
-    autonumber
     box transparent Requests
         participant H as Host (heartbeat thread)
     end
@@ -388,7 +385,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -423,7 +419,6 @@ A reachability probe for the client. It has nothing to do with the heartbeat thr
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -456,7 +451,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -493,7 +487,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -527,7 +520,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -568,7 +560,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -606,7 +597,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -704,7 +694,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -863,7 +852,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1022,7 +1010,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1197,7 +1184,6 @@ One method, `reservation(drive, reserve)`.
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1280,7 +1266,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1318,7 +1303,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1355,7 +1339,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1411,7 +1394,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1472,7 +1454,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1522,7 +1503,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1574,7 +1554,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
@@ -1608,7 +1587,6 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    autonumber
     actor C as Client
     box transparent Entry point
         participant T as tbkd.py
