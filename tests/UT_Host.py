@@ -499,5 +499,23 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(Job.queue, [])
         print(".V_PLANNED")
 
+    def test_AW_takenOver(self) -> None:
+        "a step that finished between two beats is taken over by its drive before the beat forgets it"
+        out = io.StringIO()
+        Log.setup("", out, journal=True)
+        host = self._host()
+        self._plug("nst0")
+        host.beat()
+        drive = host.pool.drives[0]
+        drive._tape.state = E_Tape.ONLINE
+        drive.ejectCommand = Command("true")
+        self.assertEqual(host.eject(0).status_code, 202)
+        self.assertTrue(Job.Wait([drive.entries[-1][1]], 10))      # nobody looks at the drive meanwhile
+        host.beat()
+        self.assertEqual(Job.queue, [])                             # the beat forgot the step
+        self.assertEqual(drive.tape.state, E_Tape.NO_TAPE)          # after the drive took it over
+        self.assertIn("<6>TAPE  EJECT COMPLETED", out.getvalue())
+        print(".W_TAKEN_OVER")
+
 if __name__ == '__main__':
     unittest.main()

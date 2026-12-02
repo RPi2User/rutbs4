@@ -10,8 +10,9 @@ end.
 
 ## Design
 
-- **The heartbeat looks, the requests read.** Every 30 s (`HEARTBEAT`) a beat clears what the previous one asked
-  from the job registry (`Job.Recycle(PollCaller)`), searches the drives (a new one is reserved at once), polls every
+- **The heartbeat looks, the requests read.** Every 30 s (`HEARTBEAT`) a beat lets the drives take over what their
+  finished steps did, then clears what the previous one asked from the job registry (`Job.Recycle(PollCaller)`;
+  rewind, eject and load belong to it), searches the drives (a new one is reserved at once), polls every
   idle drive (`TapeDrive.poll()`), and takes load, memory, mounts and the job summary. `status`, `drives` and
   `mounts` answer from that snapshot with its timestamp; nobody is asked during a request. A drive with orders is
   never asked.

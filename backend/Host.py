@@ -270,6 +270,7 @@ class Host:
         return self.snapshot
 
     def _look(self) -> dict:
+        self._takeOver()
         Job.Recycle(Job.PollCaller())       # what the last beat asked is old now
         drives: List[dict] = self._tapeDrives()
         self.snapshot = {                   # replaced as a whole: a request sees one beat or the next
@@ -289,6 +290,16 @@ class Host:
             "errors": len(Job.Errors()),
         }
         return self.snapshot
+
+    def _takeOver(self) -> None:
+        "The drives take over what their steps did (a rewind puts the tape at its begin) before the registry forgets the steps."
+        with Job.lock:
+            for drive in list(self.pool.drives) if self.pool else []:
+                try:
+                    if drive is not None:
+                        drive.refresh()
+                except Exception:       # the poll of the drive asks again, and reports it
+                    pass
 
     @staticmethod
     def _mounts() -> List[dict]:
