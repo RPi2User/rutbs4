@@ -10,7 +10,8 @@ class TD_Pool:
 
     """
     Finds the tape drives from the `nst` devices; paths with the same wwid are one drive. A drive is never hidden, and
-    one that cannot be set up costs only itself. See docs/backend/TD_Pool.md.
+    one that cannot be set up costs only itself. A drive keeps its index in `drives` while the pool lives.
+    See docs/backend/TD_Pool.md.
     """
 
     SYSFS: str = "/sys/class"       # with scsi_tape and, optional, scsi_generic below
@@ -19,8 +20,9 @@ class TD_Pool:
         self.sysfs: str = sysfs
         self.dev: str = dev
         self.driveClass: type[TapeDrive] = driveClass       # the tests make fakes
-        self.drives: List[TapeDrive] = []
+        self.drives: List[TapeDrive | None] = []     # None: the drive of this place is gone
         self.messages: List[str] = []
+        self._places: Dict[str, TapeDrive | None] = {}      # by the key of the drive, in the order of `drives`
         self._reported: set = set()     # what could not be set up and is in the log already
         self.gatherDrives()
 
@@ -71,7 +73,7 @@ class TD_Pool:
             # paths are one drive they are listed as two.
             if not wwid:
                 self.messages.append("[WARNING] " + name + ": the kernel publishes no wwid, listed as a drive of its own")
-                groups["path:" + path[0]] = {"wwid": "", "vendor": vendor, "model": model, "paths": [path]}
+                groups[path[0]] = {"key": path[0], "wwid": "", "vendor": vendor, "model": model, "paths": [path]}
                 continue
 
             group = groups.get(wwid)
@@ -79,11 +81,11 @@ class TD_Pool:
                 self.messages.append("[WARNING] wwid " + wwid + ": " + name + " is " + vendor + " " + model +
                                      " but another path is " + group["vendor"] + " " + group["model"] +
                                      ", listed as a drive of its own")
-                groups[wwid + "#" + nst] = {"wwid": wwid, "vendor": vendor, "model": model, "paths": [path]}
+                groups[wwid + "#" + nst] = {"key": wwid + "#" + nst, "wwid": wwid, "vendor": vendor, "model": model, "paths": [path]}
                 continue
 
             if group is None:
-                group = groups.setdefault(wwid, {"wwid": wwid, "vendor": vendor, "model": model, "paths": []})
+                group = groups.setdefault(wwid, {"key": wwid, "wwid": wwid, "vendor": vendor, "model": model, "paths": []})
             group["paths"].append(path)
 
         for sg in self._list("scsi_generic"):       # 1 = tape; nothing to write to, so there is no drive to offer
@@ -92,34 +94,46 @@ class TD_Pool:
 
         return list(groups.values())
 
-    def gatherDrives(self) -> List[TapeDrive]:
-        known: Dict[tuple, TapeDrive] = {(d.wwid, tuple(d.paths)): d for d in self.drives}
-        drives: List[TapeDrive] = []
-        for info in self.scan():
-            drive: TapeDrive | None = known.get((info["wwid"], tuple(info["paths"])))
-            if drive is None:
-                first = info["paths"][0]
-                # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
-                try:
-                    drive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"], reserve=True)
-                except Exception as ex:     # whatever it is: one drive must not take the host down
-                    problem: str = "[ERROR] " + first[0] + ": cannot be set up, " + type(ex).__name__ + ": " + str(ex)
-                    self.messages.append(problem)
-                    if problem not in self._reported:
-                        self._reported.add(problem)
-                        Log.get("TAPE").error(LogEntry("SETUP", first[0], state="FAILED", details=(problem,)), exc_info=True)
-                    continue
-                drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
-                drive.model = drive.model or info["model"]
-            drives.append(drive)
-        self.drives = drives
+    def gatherDrives(self) -> List[TapeDrive | None]:
+        """
+        One `TapeDrive` per drive. A drive keeps its place, and so its index: a new one is added at the end, one that
+        is gone leaves None until it is back.
+        """
+        found: Dict[str, dict] = {info["key"]: info for info in self.scan()}
+        for index, key in enumerate(self._places):
+            if key not in found:
+                self._places[key] = None
+                self.messages.append("[WARNING] drive " + str(index) + " (" + key + ") is gone, its place stays empty")
+        for key, info in found.items():
+            drive: TapeDrive | None = self._places.get(key)
+            if drive is None or drive.paths != info["paths"]:
+                drive = self._setUp(info)
+            if drive is not None or key in self._places:        # a drive that was never set up has no place yet
+                self._places[key] = drive
+        self.drives = list(self._places.values())
 
         if not self.drives and not self.messages:
             self.messages.append("[INFO] No Drives Found")
         return self.drives
 
-    def _asdict(self) -> dict:
-        return {"drives": [d._asdict() for d in self.drives], "messages": self.messages}
+    def _setUp(self, info: dict) -> TapeDrive | None:
+        "A new `TapeDrive`, reserved; None if it cannot be set up."
+        first = info["paths"][0]
+        # whoever starts tbkd owns the drives, nobody else gets in; `release()` gives one back
+        try:
+            drive: TapeDrive = self.driveClass(path=first[0], generic_path=first[1], paths=info["paths"], wwid=info["wwid"], reserve=True)
+        except Exception as ex:     # whatever it is: one drive must not take the host down
+            problem: str = "[ERROR] " + first[0] + ": cannot be set up, " + type(ex).__name__ + ": " + str(ex)
+            self.messages.append(problem)
+            if problem not in self._reported:
+                self._reported.add(problem)
+                Log.get("TAPE").error(LogEntry("SETUP", first[0], state="FAILED", details=(problem,)), exc_info=True)
+            return None
+        drive.vendor = drive.vendor or info["vendor"]       # in case the drive was not asked
+        drive.model = drive.model or info["model"]
+        return drive
 
+    def _asdict(self) -> dict:
+        return {"drives": [d._asdict() if d is not None else None for d in self.drives], "messages": self.messages}
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)

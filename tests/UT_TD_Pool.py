@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -138,13 +139,23 @@ class UT_TD_Pool(unittest.TestCase):
             self.assertIs(drives[0], first)                                     # the same object, its state survives
             self.assertIs(drives[1], second)
 
+            removed: str = os.path.join(tmp, "removed")
+            os.mkdir(removed)
             for name in os.listdir(os.path.join(root, "scsi_tape")):
                 if name.startswith(("nst0", "st0")) or name in {"0", "0a"}:
-                    os.remove(os.path.join(root, "scsi_tape", name, "device"))
-                    os.rmdir(os.path.join(root, "scsi_tape", name))
-            drives = pool.gatherDrives()                                        # gone
-            self.assertEqual([d.path for d in drives], ["/dev/nst1", "/dev/nst2"])
-            self.assertIs(drives[0], second)
+                    os.rename(os.path.join(root, "scsi_tape", name), os.path.join(removed, name))
+            drives = pool.gatherDrives()                                        # gone: its place stays, the others keep their index
+            self.assertEqual([d.path if d else None for d in drives], [None, "/dev/nst1", "/dev/nst2"])
+            self.assertIs(drives[1], second)
+            self.assertIn("[WARNING] drive 0 (naa.1) is gone, its place stays empty", pool.messages)
+            self.assertIsNone(json.loads(str(pool))["drives"][0])
+
+            for name in os.listdir(removed):
+                os.rename(os.path.join(removed, name), os.path.join(root, "scsi_tape", name))
+            drives = pool.gatherDrives()                                        # back: in its place, set up anew
+            self.assertEqual([d.path for d in drives], ["/dev/nst0", "/dev/nst1", "/dev/nst2"])
+            self.assertIsNot(drives[0], first)
+            self.assertFalse([m for m in pool.messages if "gone" in m])
         print("F_KEEPS_KNOWN")
 
 
@@ -191,7 +202,7 @@ class UT_TD_Pool(unittest.TestCase):
             self.assertEqual([d.path for d in pool.drives], ["/dev/nst1"])
             self.assertEqual(pool.messages, ["[ERROR] /dev/nst0: cannot be set up, OSError: it does not answer"])
             broken.clear()
-            self.assertEqual([d.path for d in pool.gatherDrives()], ["/dev/nst0", "/dev/nst1"])
+            self.assertEqual([d.path for d in pool.gatherDrives()], ["/dev/nst1", "/dev/nst0"])     # at the end: nst1 keeps its index
             self.assertEqual(pool.messages, [])
         print("H_ONE_COSTS_ITSELF")
 

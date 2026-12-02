@@ -19,17 +19,19 @@ what the kernel publishes and makes one `TapeDrive` per physical drive.
   drive is not. Only a tape with an `sg` but no `nst` device is left out (`[ERROR]`: nothing to write to).
 - **One drive costs only itself.** A drive that cannot be set up is an `[ERROR]` in `messages` (logged once) and is
   tried again at the next search.
-- **A known drive keeps its object**, and with it its state and entries; a new one is added and reserved, a drive
-  that is gone is dropped.
+- **A known drive keeps its object**, and with it its state and entries; a new one is added and reserved.
+- **A drive keeps its index in `drives` while the pool lives**: the REST paths name a drive by it. A new drive is added
+  at the end, also one that could not be set up before; a drive that is gone leaves `None` (a `[WARNING]`) until it
+  is back, set up anew in its old place. A drive is known again by its wwid, without one by its `nst` device.
 
 ## How it works
 
 | Member | Effect |
 |--------|--------|
 | `TD_Pool(sysfs="/sys/class", dev="/dev", driveClass=TapeDrive)` | gathers the drives; the tests hand in a fake sysfs and `FakeTapeDrive` |
-| `scan()` | sysfs only, no SCSI command: per drive `wwid`, `vendor`, `model`, `paths` (`[(nst, sg)]`, natural order) |
+| `scan()` | sysfs only, no SCSI command: per drive `key`, `wwid`, `vendor`, `model`, `paths` (`[(nst, sg)]`, natural order) |
 | `gatherDrives()` | `scan()` and one `TapeDrive` per drive, created with `reserve=True` |
-| `drives`, `messages` | the result of the last search |
+| `drives`, `messages` | the result of the last search; `None` where a drive is gone |
 
 ## Tests
 

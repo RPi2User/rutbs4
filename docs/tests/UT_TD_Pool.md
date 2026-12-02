@@ -10,6 +10,6 @@ LTO drive. No SCSI command is sent.
 | `C_gatherDrives` | one `TapeDrive` per drive, the same id on every path | one queue per physical drive |
 | `D_driveReadsItsWwid` | a drive reads its wwid from sysfs | |
 | `E_onlyNst` | without `sg` devices and without sysfs the `nst` devices are still listed | the minimal interface |
-| `F_gatherKeepsKnownDrives` | a new drive is added, a known one keeps its object, a gone one is dropped | the state of a drive survives the heartbeat |
+| `F_gatherKeepsKnownDrives` | a new drive is added at the end, a known one keeps its object; a gone one leaves `None` and a warning, back it is set up anew in its place | the state of a drive survives the heartbeat; the REST paths name a drive by its index |
 | `G_reservedBeforeTheTapeIsAsked` | the reservation comes before the tape is asked | asking the tape queues the chip read, and a drive with orders is not asked: the reservation would never happen |
-| `H_oneDriveCostsOnlyItself` | a drive that cannot be set up is an error in `messages`, the others are listed, it is tried again | |
+| `H_oneDriveCostsOnlyItself` | a drive that cannot be set up is an error in `messages`, the others are listed, it is tried again and then added at the end | the others keep their index |
