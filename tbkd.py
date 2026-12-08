@@ -292,7 +292,7 @@ def post_host_drive_toc(drive: int) -> Response:
 @app.get("/host/drives/<int:drive>/job")
 def get_host_drive_job(drive: int) -> Response:
     """
-    The last request of the drive (toc; later write, restore, format, benchmark) and how it went
+    The last request of the drive (toc, write; later restore, format, benchmark) and how it went
     ---
     description: >-
       The job keeps what it did, also after its entries left /host/jobs. state is NEW, RUNNING, OPEN (the leading TOC
@@ -312,19 +312,16 @@ def get_host_drive_job(drive: int) -> Response:
     return host.job(drive)
 
 
-# Not built yet: the paths below describe what is planned and answer 501 until then.
-
-
 @app.post("/host/drives/<int:drive>/write")
 def post_host_drive_write(drive: int) -> Response:
     """
-    Write a directory to the tape, from its begin. Not built yet
+    Write a directory to the tape that toc looked at, from its begin; queued, not waited for: job shows how it went
     ---
     description: >-
-      Planned: 202, the job of the tape: rewind, leading TOC, per file checksum and write, trailing TOC, rewind, eject if
-      asked. The block size comes from the drive, the capacity from the tape. 400 without a passphrase or with passphrase
-      and unencrypted; 409 while a job of the tape runs, or without a usable tape (none, write protected, no leading TOC,
-      the files do not fit).
+      The job of the tape: rewind, leading TOC, per file checksum and write, trailing TOC, rewind, eject if asked. It
+      continues the look of toc: the last request of the drive must be a toc that found a leading TOC, on the tape that
+      is still in the drive; the fingerprint is the one that look found. The source is scanned during the request. The
+      block size comes from the drive, the capacity from the tape.
     tags:
       - Drives
     parameters:
@@ -350,12 +347,21 @@ def post_host_drive_write(drive: int) -> Response:
               default: false
               description: eject the tape after a good write
     responses:
+      202:
+        description: queued
+      400:
+        description: refused, the answer says why (the body, no passphrase, passphrase and unencrypted, a source that cannot be scanned or holds what is no regular file)
       404:
         description: no such drive, or it is gone
-      501:
-        description: not built yet
+      409:
+        description: refused, the answer says why (no toc since the last job of the drive, its leading TOC was not read, the tape changed since, the drive has orders, its job is still running, a job of the tape runs, no files, no usable tape, write protected, the files do not fit)
     """
-    return host.planned(drive, "write")
+    return host.write(drive, request.get_json(silent=True))
+
+
+# Not built yet: the paths below describe what is planned and answer 501 until then.
+
+
 
 
 @app.post("/host/drives/<int:drive>/restore")

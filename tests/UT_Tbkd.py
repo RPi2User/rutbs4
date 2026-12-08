@@ -130,8 +130,12 @@ class UT_Tbkd(unittest.TestCase):
         self.assertEqual(self.client.post("/host/drives/0/toc").get_data(as_text=True), "TOC queued")
         job = self.client.get("/host/drives/0/job").get_json()
         self.assertEqual((job["request"], job["job"]["state"]), ("toc", "RUNNING"))
-        Job.Flush()
-        for method, path in (("post", "write"), ("post", "restore"), ("post", "format"), ("post", "benchmark"),
+        Job.Flush()                                 # the look never ends: the job of the drive stays RUNNING
+        self.assertEqual(self.client.post("/host/drives/0/write", data="no JSON").get_data(as_text=True), "Write refused: the body is no JSON object")
+        self.assertEqual(self.client.post("/host/drives/0/write", json={}).get_data(as_text=True), "Write refused: no source")
+        response = self.client.post("/host/drives/0/write", json={"source": self.tmp, "passphrase": "x"})
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "Write refused: the job of the drive is still running"))
+        for method, path in (("post", "restore"), ("post", "format"), ("post", "benchmark"),
                              ("post", "cancel"), ("post", "abort")):
             response = getattr(self.client, method)("/host/drives/0/" + path, json={})
             self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: " + path))
