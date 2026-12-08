@@ -125,7 +125,8 @@ sequenceDiagram
 | `POST .../release`, `reserve` | `reservation()` | reads | yes | release or reserve, reservation | | yes |
 | `POST .../toc` | `toc()` | reads | yes | status, ready | rewind, read, rewind, check; the chip read anew | yes |
 | `GET .../job` | `job()` | reads | | | | 404 |
-| `POST .../write`, `restore`, `format`, `benchmark`, `cancel`, `abort` | `planned()` | reads | | | | yes |
+| `POST .../write` | `write()` | reads | yes, twice; not while the source is scanned | status, ready | rewind, first TOC, per file checksum and write, last TOC, rewind, eject; the chip read anew | yes |
+| `POST .../restore`, `format`, `benchmark`, `cancel`, `abort` | `planned()` | reads | | | | yes |
 | `GET /host/mounts` | `mounts()` | reads | | | | yes |
 | `GET /host/jobs` | `jobs()` | | yes | | | |
 | `GET /host/errors` | `errors()` | | yes | | | |
@@ -1399,7 +1400,7 @@ sequenceDiagram
         participant H as Host
     end
     box transparent Objects
-        participant R as ReadJob
+        participant R as ReadJob or WriteJob
     end
     box transparent Execution
         participant L as Log
@@ -1425,8 +1426,8 @@ sequenceDiagram
                     H->>R: _asdict()
                     activate R
                         R->>R: state from the entries it keeps: the registry may have forgotten them
-                        R->>R: files, of a restore (each File reads its entries in the registry)
-                        R->>H: runlist, state, drive, target, header, messages, files
+                        R->>R: files, of a restore or a write: each File keeps its entries as well
+                        R->>H: runlist, state, drive, messages, files; of a look or restore target and header, of a write source and fingerprint
                     deactivate R
     end
     rect rgba(128,128,128,0.12)
@@ -1442,9 +1443,160 @@ sequenceDiagram
     end
 ```
 
+## `POST /host/drives/{drive}/write`
+
+The write continues the look of [toc](#post-hostdrivesdrivetoc): it takes the fingerprint that look found and reads
+nothing first. The source is scanned during the request, without the lock, so what it refuses comes back at once.
+
+```mermaid
+sequenceDiagram
+    actor C as Client
+    box transparent Entry point
+        participant T as tbkd.py
+    end
+    box transparent Requests
+        participant H as Host
+    end
+    box transparent Objects
+        participant W as WriteJob
+        participant F as Folder and File
+        participant R as ReadJob
+        participant D as TapeDrive
+        participant TOC as TableOfContent
+    end
+    box transparent Execution
+        participant J as Job
+        participant S as JobScheduler
+        participant IO as TD_Ioctl
+        participant L as Log
+    end
+    box transparent Kernel
+        participant K as st driver and drive
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 1. The request, find the drive, the body
+        rect rgba(80,170,80,0.25)
+            activate C
+            C->>T: POST /host/drives/{drive}/write {source, passphrase, unencrypted, eject}
+            activate T
+                T->>H: write(drive, the JSON or None)
+                activate H
+                    H->>H: _drive(drive): _seen()
+                    opt no snapshot yet
+                        H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
+                    end
+                    H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
+                    H->>H: _wrongBody(): an object, a source, each field of its type
+                    H-->>T: 400 Write refused: the body is no JSON object, no source, eject must be true or false (kept)
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,J: 2. The look it continues, under the lock
+        rect rgba(250,150,50,0.25)
+                    H->>+J: Occupied(drive id)
+                    J-->>H: true: the drive has orders
+                    J->>-H: false
+                    H->>R: the last request of the drive (requests): toc, its state, its tape
+                    R-->>H: RUNNING: its job is still running
+                    R-->>H: no toc since the last job of the drive
+                    R-->>H: FAILED: its reason, change the tape or format it
+                    R-->>H: another tape object than the drive's: the tape changed since its toc
+                    R->>H: OPEN, the fingerprint (of the chip if it has one, else of the leading TOC)
+        end
+                    H-->>T: 409 Write refused: the reason (kept)
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,J: 3. The source scanned, without the lock: the drives go on
+                    H->>W: WriteJob(source, drive, passphrase, tocDir, eject, unencrypted)
+                    activate W
+                        W-->>H: ValueError: no passphrase, passphrase and unencrypted
+                        W->>F: Folder(source)
+                        activate F
+                            F->>J: Run(find source ! -type f ! -type d), then (find source -type f): urgent
+                            F-->>W: SystemError: not only regular files, the scan failed
+                            F->>J: Run(stat) per file: its size; a new key per file
+                            F->>F: largest first, then by path: the order on the tape
+                        deactivate F
+                        W->>TOC: TableOfContent(folder, header of the drive)
+                    deactivate W
+                    H-->>T: 400 Write refused: the reason (kept)
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,K: 4. Asked again and queued, under the lock: nothing comes between the check and the job
+        rect rgba(250,150,50,0.25)
+                    H->>H: _looked(drive) again: the scan took its time
+                    H->>W: queue(fingerprint of the look)
+                    activate W
+                        W->>W: _check(): files, they fit the tape
+                        W->>D: requireTape()
+                        activate D
+                            rect rgba(130,100,160,0.3)
+                                D->>+IO: ask status(), maybe ready()
+                                IO->>+K: MTIOCGET, TEST UNIT READY
+                                K->>-IO: gstat, dsreg, sense
+                                IO->>-D: the tape
+                            end
+                            D->>D: Tape.of(status, sense), always anew; ONLINE or WRITE_PROTECT: chip read queued
+                            D-->>W: ValueError: no tape, not loaded, loading or unloading
+                        deactivate D
+                        W-->>H: ValueError: no files, write protected, the files do not fit
+                        W->>+J: NewList(fingerprint): the job of the tape
+                        J-->>W: JobBusy: a job of the tape runs
+                        J->>-W: runlist
+                        W->>D: Rewind(), Write(first TOC, prepare _firstToc)
+                        W->>F: queueWrite(): per file Validate() (the checksum), then Write(drive, after it)
+                        F->>D: Write(file, through its encryption)
+                        W->>D: Write(last TOC, always, prepare _lastToc), Rewind(always), Eject() if asked
+                        activate D
+                            D->>J: Add() each, tape = drive id; the drive keeps the entries
+                            D->>L: TAPE REWIND QUEUED (INFO)
+                        deactivate D
+                        W->>W: keeps its entries, the files keep theirs
+                    deactivate W
+                    H->>H: requests[drive id] = (write, the job)
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 5. The answer, the write is not waited for
+        rect rgba(80,170,80,0.25)
+                    H-->>T: 409 Write refused: no tape, write protected, no files, they do not fit, a job of the tape runs (kept)
+                    H->>T: 202 Write queued (kept)
+                deactivate H
+                T->>L: REST POST status elapsed_ms (INFO)
+                T->>C: the answer
+            deactivate T
+            deactivate C
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over W,K: 6. Later: the scheduler runs the steps of the drive in order, the checksums beside them
+        rect rgba(10,140,210,0.22)
+            activate S
+            S->>J: Refresh() every 500 ms under Job.lock
+            activate J
+                J->>F: openssl sha256 per file, up to the thread limit: no drive
+                rect rgba(130,100,160,0.3)
+                    J->>IO: rewind(nst), in a CallCommand thread
+                    IO->>K: MTREW
+                    J->>W: prepare: _firstToc(), the plan and the keys sealed, fed to dd
+                    J->>K: dd of=nst bs=64K: the leading TOC
+                    J->>K: openssl enc < file | dd of=nst: per file, after its checksum
+                    J->>W: prepare: _lastToc(), COMPLETE or FAILED, the checksums
+                    J->>K: dd of=nst bs=64K: the trailing TOC, also after a failure
+                    J->>IO: rewind(nst), always; eject(nst) after a good write
+                    IO->>K: MTREW, MTOFFL
+                end
+                J->>W: then: each TOC into the library once it is on the tape
+                J->>L: JOB START and END of each step (INFO)
+            deactivate J
+            deactivate S
+        end
+    end
+```
+
 ## The planned paths of a drive
 
-`POST /host/drives/{drive}/write`, `restore`, `format`, `benchmark`, `cancel` and `abort`. One method,
+`POST /host/drives/{drive}/restore`, `format`, `benchmark`, `cancel` and `abort`. One method,
 `planned(drive, name)`; the body of a request is not read.
 
 ```mermaid
@@ -1463,7 +1615,7 @@ sequenceDiagram
         Note over C,H: 1. Not built yet
         rect rgba(80,170,80,0.25)
             activate C
-            C->>T: POST .../write, restore, format, benchmark, cancel, abort
+            C->>T: POST .../restore, format, benchmark, cancel, abort
             activate T
                 T->>H: planned(drive, name)
                 activate H
@@ -1809,7 +1961,7 @@ What the diagrams show, the weightiest first. Each finding is a TODO of the modu
 one keeps its number and says how.
 
 1. **Job.lock is held while the drive answers.** The heartbeat (`Host._tapeDrives()`), `rewind()`, `eject()`,
-   `load()` (`_tapeNow()`), `toc()` (`requireTape()`), `reservation()` and `drive()` after a load ask the drive
+   `load()` (`_tapeNow()`), `toc()` and `write()` (`requireTape()`), `reservation()` and `drive()` after a load ask the drive
    inside `with Job.lock`, so that
    the scheduler starts no `dd` on that drive between the look and the question. The lock is global: while a drive
    answers (milliseconds normally, up to 2 s per question for one that does not), the scheduler starts nothing on any
@@ -1817,7 +1969,7 @@ one keeps its number and says how.
    another drive gets its next file late. Seen in: [the heartbeat](#the-heartbeat), phases 2 and 3;
    [rewind](#post-hostdrivesdriverewind), [eject](#post-hostdrivesdriveeject), [load](#post-hostdrivesdriveload),
    [release, reserve](#post-hostdrivesdriverelease-reserve), [toc](#post-hostdrivesdrivetoc) and
-   [one drive](#get-hostdrivesdrive), phase 2.
+   [one drive](#get-hostdrivesdrive), phase 2; [write](#post-hostdrivesdrivewrite), phase 4.
    Direction: a guard per drive that the scheduler respects, instead of the global lock.
 2. **Fixed: a chip read gave the drive orders but no state.** The drive took its state from its own steps, a chip
    read is queued by `CartridgeMemory`; it said `IDLE` while it refused with "the drive has orders". Now the state is
