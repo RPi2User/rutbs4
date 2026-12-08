@@ -22,8 +22,9 @@ class Fingerprint:
         "Reads the leading TOC from the tape. `JobBusy` while another job of the host runs: that says nothing about the tape."
         with tempfile.TemporaryDirectory() as target:
             try:
-                header: dict = ReadJob(drive, os.path.join(target, "none")).open()
-                return TableOfContent.fingerprintOf(drive.tape.cartridgeMemory) or header["fingerprint"]
+                job: ReadJob = ReadJob(drive, os.path.join(target, "none"))
+                job.open()
+                return job.fingerprint
             except JobBusy:
                 raise
             except RuntimeError as ex:      # not read, or what was read is no TOC

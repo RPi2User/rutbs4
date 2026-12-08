@@ -9,6 +9,7 @@ from backend.File import File, FileState
 from backend.Job import Entry, EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
+from backend.Tape import Tape
 from backend.TableOfContent import TableOfContent, TOC_State
 from backend.TapeDrive import TapeDrive
 
@@ -31,6 +32,8 @@ class ReadJob:
         self.messages: List[str] = []
         self.files: List[File] = []
         self.header: dict = {}              # of the leading TOC, once it is read
+        self.fingerprint: str = ""          # of the tape, once the leading TOC is read: that of the chip if it has one
+        self.tape: Tape | None = None       # the tape it looked at: the drive replaces it when it finds another one
 
         self._look: List[Entry] = []        # rewind, read, rewind, check of the leading TOC
         self._lookList: str = ""            # their runlist, a job of the host
@@ -68,6 +71,7 @@ class ReadJob:
         if self._look:
             raise RuntimeError("This job has looked at the tape already")
         self.drive.requireTape()
+        self.tape = self.drive.tape
 
         d: TapeDrive = self.drive
         with Job.lock:      # the fingerprint is not known yet, there is no tape job without one: this one is the host's
@@ -107,8 +111,9 @@ class ReadJob:
         return self.header
 
     def _compare(self, fingerprint: str) -> None:
-        "The TOC counts. A chip that holds another fingerprint is said, in `messages` and the log, it stops nothing."
+        "The TOC counts. A chip that holds another fingerprint is said, in `messages` and the log, it stops nothing; a write takes it."
         chip: str = TableOfContent.fingerprintOf(self.drive.tape.cartridgeMemory)       # read before the TOC: it was queued first
+        self.fingerprint = chip or fingerprint
         if chip and chip != fingerprint:
             message: str = ("The fingerprint of the first TOC is " + fingerprint + ", that of the cartridge memory " + chip +
                             ": a write takes that of the cartridge memory")

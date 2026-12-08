@@ -357,6 +357,8 @@ class UT_ReadJob(unittest.TestCase):
             self.assertEqual(job.state, "RUNNING")
             self.assertTrue(Job.Wait(ids, 60))
             self.assertEqual((job.state, job.header["fingerprint"]), ("OPEN", write.toc.header.fingerprint))
+            self.assertEqual(job.fingerprint, write.toc.header.fingerprint)      # no chip: that of the TOC
+            self.assertIs(job.tape, td.tape)
             seen: dict = job._asdict()
             self.assertEqual((seen["runlist"], seen["target"], seen["messages"], seen["files"]), (Job.Get(ids[0]).runlist, "", [], []))
             Job.NewList(Job.host)                   # the next job of the host
@@ -377,6 +379,7 @@ class UT_ReadJob(unittest.TestCase):
                 self.assertTrue(Job.Wait(job.look(), 60))
                 data: dict = job._asdict()
                 self.assertEqual((data["state"], data["header"], len(data["messages"])), ("FAILED", {}, 1), why)
+                self.assertEqual(job.fingerprint, "")
                 self.assertTrue(data["messages"][0].startswith("Cannot read the first TOC: " + why), data["messages"])
         print("DI_LOOK")
 
