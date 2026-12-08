@@ -149,12 +149,34 @@ class UT_File(unittest.TestCase):
 
             entry: str = file.Validate()
             self.assertEqual(file.state, FileState.QUEUED)
-            self.assertEqual(file.entries, [(FileState.CKSUM_CALC, entry)])
+            self.assertEqual([(phase, e.id) for phase, e in file.entries], [(FileState.CKSUM_CALC, entry)])
 
             self.assertTrue(Job.Wait([entry], 10))
             self.assertEqual(file.state, FileState.IDLE)
             self.assertEqual(file.cksum.value, hashlib.sha256(b"data").hexdigest())
         print("BA_STATE_DERIVED")
+
+    def test_BI_keptAfterTheRegistryForgot(self) -> None:
+        """The heartbeat may recycle a finished phase before anyone asked the file: its result still counts"""
+        with tempfile.TemporaryDirectory() as tmp:
+            file: File = self._source(tmp, b"data", E_Mode.NONE)
+            self.assertTrue(Job.Wait([file.Validate()], 10))
+            Job.Flush(killRunning=False)
+            self.assertEqual(file.state, FileState.IDLE)
+            self.assertEqual(file.cksum.value, hashlib.sha256(b"data").hexdigest())
+
+            broken: File = self._source(tmp, b"data", E_Mode.NONE)
+            entry: str = broken.Validate()
+            os.remove(broken.path.path)         # before the checksum runs: it fails
+            Job.Wait([entry], 10)
+            Job.Flush(killRunning=False)
+            self.assertEqual(broken.state, FileState.ERROR)
+
+            waiting: File = self._source(tmp, b"data", E_Mode.NONE)
+            waiting.Validate()                  # no scheduler in these tests: it waits
+            Job.Flush()                         # unfinished: it never ends and says nothing
+            self.assertEqual(waiting.state, FileState.IDLE)
+        print("BI_KEPT_AFTER_THE_REGISTRY_FORGOT")
 
     def test_BB_nothingToDoPassesOn(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

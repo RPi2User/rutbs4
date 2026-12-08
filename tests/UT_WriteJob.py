@@ -128,8 +128,8 @@ class UT_WriteJob(unittest.TestCase):
             Job.limit = 1
             job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, eject=True)
             job.queue()
-            write2: str = [e for phase, e in job.folder.files[1].entries if phase is FileState.WRITE][0]
-            Job.Get(write2).prepare = lambda: os.remove(job.folder.files[1].path.path)     # the file vanishes after its checksum, before the drive takes it
+            write2 = [e for phase, e in job.folder.files[1].entries if phase is FileState.WRITE][0]
+            write2.prepare = lambda: os.remove(job.folder.files[1].path.path)     # the file vanishes after its checksum, before the drive takes it
             self.assertTrue(job.wait(60))
 
             self.assertEqual(job.state, "FAILED")
@@ -178,7 +178,7 @@ class UT_WriteJob(unittest.TestCase):
             job.queue()
 
             tape: list = [Job.Get(e) for e in job.entries if Job.Get(e).tape]
-            checksums: list = [e for f in job.folder.files for phase, e in f.entries if phase is FileState.CKSUM_CALC]
+            checksums: list = [e.id for f in job.folder.files for phase, e in f.entries if phase is FileState.CKSUM_CALC]
             self.assertEqual(len(checksums), 3)
             self.assertEqual((tape[0].state.name, tape[0].parents), ("READY4EXEC", []))     # the drive starts at once: rewind
             self.assertEqual(tape[1].parents, [])                                           # the first TOC waits for no checksum (the drive keeps the order)

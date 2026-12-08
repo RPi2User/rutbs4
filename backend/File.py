@@ -7,7 +7,7 @@ from typing import List, Set, Tuple, TYPE_CHECKING
 from backend.Checksum import Checksum, ChecksumState, ChecksumType
 from backend.Command import Command
 from backend.Encryption import E_Mode, Encryption, Key, KeyLength
-from backend.Job import EntryState, Job
+from backend.Job import Entry, EntryState, Job
 
 if TYPE_CHECKING:       # TapeDrive imports File
     from backend.TapeDrive import TapeDrive
@@ -68,7 +68,7 @@ class File:
 
     """
     One file on disk. Each phase (`Validate`, `Write`, `Read`) queues one Job entry and returns its id; the state and
-    the results are derived from those entries. See docs/backend/File.md.
+    the results are derived from those entries, which the file keeps: the registry may forget them. See docs/backend/File.md.
     """
 
     SIZE_DEADLINE_MS: int = 60000   # the first look at the inode: a slow disk is not a reason to refuse the file
@@ -77,7 +77,7 @@ class File:
         self._state: FileState = FileState.INIT
         self.state_msg: List[str] = []
         self.cmd: Command = Command("")
-        self.entries: List[Tuple[FileState, str]] = []     # (phase, Job entry id), in the order added
+        self.entries: List[Tuple[FileState, Entry]] = []   # (phase, its Job entry), in the order added
         self._taken: Set[str] = set()                      # entries whose result is already taken over
         self._settled: int = 0                             # number of entries, when all of them were finished
 
@@ -274,7 +274,8 @@ class File:
                                            action=phase.name, affects=self.path.relPath))
 
     def _record(self, phase: FileState, entry: str) -> str:
-        self.entries.append((phase, entry))
+        with Job.lock:          # kept: a finished entry may leave the registry before the file looked
+            self.entries.append((phase, Job.Get(entry)))
         return entry
 
     def refresh(self) -> None:
@@ -288,14 +289,12 @@ class File:
         queued: bool = False
         pending: bool = False
 
-        for phase, entryId in self.entries:
-            try:
-                entry = Job.Get(entryId)
-            except LookupError:
-                continue    # Job was flushed
+        for phase, entry in self.entries:
+            if Job.Flushed(entry):
+                continue    # it never ends, and says nothing
 
             if entry.state in Job.FINISHED:
-                result: bool = self._takeOver(phase, entryId, entry.state is EntryState.COMPLETED)
+                result: bool = self._takeOver(phase, entry.id, entry.state is EntryState.COMPLETED)
                 failed = failed or entry.state is EntryState.FAILED or not result
                 mismatch = mismatch or (phase in {FileState.CKSUM_CALC, FileState.VALIDATING}
                                         and self._cksum.state is ChecksumState.MISMATCH)
