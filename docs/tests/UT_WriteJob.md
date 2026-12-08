@@ -15,7 +15,7 @@ The fake tape is truncated by every write, so only the last tape file (the trail
 | `G_passphraseRules` | no passphrase needs `unencrypted=True`, which excludes a passphrase | encryption is the default |
 | `H_unencrypted` | plain files on the tape, a plain TOC without keys | |
 | `I_noEncryptedCopy` | no copy and no other file anywhere, whatever the number of files | |
-| `J_fingerprintFromTheLeadingToc` | the fingerprint is that of the leading TOC; without a readable one nothing is written | |
+| `J_fingerprintFromTheLeadingToc` | the fingerprint is that of the leading TOC; without a readable one nothing is written; one handed in from a look that is done is taken without reading the tape | the REST path `write` follows `toc` and does not wait for the drive |
 | `K_noCopyIsNoFailure` | a library that cannot be written costs only the copies; the job is good and says what is missing | |
 | `L_noCopyOfWhatIsNotOnTheTape` | a leading TOC that failed is not put into the library | the library holds only what is on a tape |
 | `M_everyFileIsInTheTOC` | an independent walk of the source finds every file in the TOC on tape, once, with its size, and nothing else | all or nothing |
