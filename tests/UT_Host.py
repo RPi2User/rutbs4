@@ -19,7 +19,9 @@ from backend.TableOfContent import TableOfContent
 from backend.Tape import E_Tape, Tape
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
+from backend.WriteJob import WriteJob
 from tests.fixtures import FakeTapeDrive, blankToc
+from tests.UT_ReadJob import FakeTape
 
 try:
     from backend.Host import Host
@@ -739,6 +741,71 @@ class UT_Host(unittest.TestCase):
         drive._tape = Tape()                        # another tape: what was found belongs to the one before
         self.assertIsNone(toc())
         print(".BA_HEARTBEAT_LOOKS")
+
+    def test_BB_restore(self) -> None:
+        """
+        restore continues the look of the drive and reads nothing first: 400 for the body, a passphrase the tape does not
+        take, a wrong one; 409 without a look, for a file in the target; nothing of it queued. Else queued at once, the
+        job of the tape; the look stays for the next one. validate=false is taken as asked.
+        """
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        host.drive(0)                               # the first beat; no other one: the pool keeps the tape below
+        os.makedirs(os.path.join(self.tmp, "tape"))
+        drive = FakeTape(os.path.join(self.tmp, "tape"))
+        host.pool.drives[0] = drive
+        with open(os.path.join(drive.directory, "0"), "w") as f:
+            f.write(blankToc(drive))
+        source: str = os.path.join(self.tmp, "in")
+        os.makedirs(source)
+        for name in ("a.bin", "b.bin"):
+            with open(os.path.join(source, name), "wb") as f:
+                f.write(os.urandom(5000))
+        write = WriteJob(source, drive, "secret")
+        write.queue()
+        self.assertTrue(write.wait(60))
+        target: str = os.path.join(self.tmp, "out")
+        body: dict = {"target": target, "passphrase": "secret"}
+
+        said = lambda response: (response.status_code, response.get_data(as_text=True))
+        self.assertEqual(host.restore(1, body).status_code, 404)
+        for wrong, why in ((None, "the body is no JSON object"), ({}, "no target"), ({"target": target, "validate": "no"}, "validate must be true or false")):
+            self.assertEqual(said(host.restore(0, wrong)), (400, "Restore refused: " + why))
+        self.assertEqual(said(host.restore(0, body)), (409, "Restore refused: the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"))
+
+        self.assertEqual(host.toc(0).status_code, 202)
+        self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
+        look = host.looks[drive.id]
+        looked: list = list(Job.queue)
+        self.assertEqual(said(host.restore(0, {"target": target})), (400, "Restore refused: the tape is encrypted (AES256CTR), it needs a passphrase"))
+        self.assertEqual(said(host.restore(0, {"target": target, "passphrase": "wrong"})), (400, "Restore refused: wrong passphrase"))
+        with mock.patch.dict(look.header, body_cipher="NONE"):
+            self.assertEqual(said(host.restore(0, body)), (400, "Restore refused: the tape is not encrypted, it takes no passphrase"))
+        os.makedirs(target)
+        open(os.path.join(target, "a.bin"), "w").close()
+        self.assertEqual(said(host.restore(0, body)), (409, "Restore refused: 'a.bin' exists already in " + target))
+        os.remove(os.path.join(target, "a.bin"))
+        self.assertEqual((Job.queue, host.requests[drive.id][0]), (looked, "toc"))     # nothing of all that was queued
+
+        response = host.restore(0, body)
+        self.assertEqual(said(response), (202, "Restore queued"))
+        self.assertIs(host.response, response)
+        data = json.loads(host.job(0).get_data(as_text=True))
+        self.assertEqual((data["request"], data["job"]["state"], data["job"]["target"], data["job"]["validate"]), ("restore", "RUNNING", target, True))
+        self.assertTrue(host.requests[drive.id][1].wait(60))
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((job["state"], [f["state"] for f in job["files"]], job["messages"]), ("COMPLETED", ["IDLE", "IDLE"], []))
+        for name in ("a.bin", "b.bin"):
+            with open(os.path.join(source, name), "rb") as a, open(os.path.join(target, name), "rb") as b:
+                self.assertEqual(a.read(), b.read())
+        self.assertEqual(look.state, "OPEN")                     # the look stays for the next request
+
+        self.assertEqual(host.restore(0, {"target": os.path.join(self.tmp, "again"), "passphrase": "secret", "validate": False}).status_code, 202)
+        self.assertTrue(host.requests[drive.id][1].wait(60))
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((job["state"], job["validate"], job["messages"]), ("COMPLETED", False, [ReadJob.UNCHECKED]))
+        print(".BB_RESTORE")
 
 if __name__ == '__main__':
     unittest.main()

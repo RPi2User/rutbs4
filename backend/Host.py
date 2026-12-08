@@ -17,6 +17,7 @@ from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.ReadJob import ReadJob
 from backend.Response import Response
+from backend.TableOfContent import TOC_WrongPassphrase
 from backend.Tape import E_Tape
 from backend.TapeDrive import TapeDrive
 from backend.TD_Pool import TD_Pool
@@ -270,6 +271,38 @@ class Host:
             except ValueError as ex:
                 refusal = str(ex)
         return self._queued("Write", refusal)
+
+    def restore(self, index: int, body: dict | None) -> Response:
+        """
+        The whole tape into a directory, from the look of the drive: the passphrase opens the TOC the look kept, nothing
+        is read from the tape before the job runs. The job of the tape, answered at once.
+        """
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        wrong: str = self._wrongBody(body, {"target": str, "passphrase": str, "validate": bool}, "target")
+        if wrong:
+            return self._answer(self._text(400, "Restore refused: " + wrong))
+        passphrase: str = body.get("passphrase") or ""
+        with Job.lock:          # nothing is queued for the drive between the check and the job; the target files are made here
+            refusal, look = self._looked(drive)
+            if look is not None:
+                cipher: str = look.header.get("body_cipher", "NONE")
+                if (cipher == "NONE") == bool(passphrase):
+                    return self._answer(self._text(400, "Restore refused: " + (
+                        "the tape is not encrypted, it takes no passphrase" if passphrase else
+                        "the tape is encrypted (" + cipher + "), it needs a passphrase")))
+                job: ReadJob = ReadJob.after(look, body["target"])
+                try:
+                    job.queue(passphrase, validate=body.get("validate") is not False)     # also the one who knows better
+                    self.requests[drive.id] = ("restore", job)
+                except TOC_WrongPassphrase:
+                    return self._answer(self._text(400, "Restore refused: wrong passphrase"))
+                except JobBusy:
+                    refusal = "a job of the tape runs"
+                except (ValueError, OSError) as ex:     # the target: a file exists, too small, cannot be made
+                    refusal = str(ex)
+        return self._queued("Restore", refusal)
 
     def job(self, index: int) -> Response:
         "The last request of the drive and how it went, kept by its job: the registry may have forgotten the entries."
