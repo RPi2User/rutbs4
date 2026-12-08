@@ -126,7 +126,8 @@ sequenceDiagram
 | `POST .../toc` | `toc()` | reads | yes | status, ready | rewind, read, rewind, check; the chip read anew | yes |
 | `GET .../job` | `job()` | reads | | | | 404 |
 | `POST .../write` | `write()` | reads | yes, twice; not while the source is scanned | status, ready | rewind, first TOC, per file checksum and write, last TOC, rewind, eject; the chip read anew | yes |
-| `POST .../restore`, `format`, `benchmark`, `cancel`, `abort` | `planned()` | reads | | | | yes |
+| `POST .../restore` | `restore()` | reads | yes | | rewind, read past the first TOC, per file read and checksum, last TOC, check, compare, rewind, close | yes |
+| `POST .../format`, `benchmark`, `cancel`, `abort` | `planned()` | reads | | | | yes |
 | `GET /host/mounts` | `mounts()` | reads | | | | yes |
 | `GET /host/jobs` | `jobs()` | | yes | | | |
 | `GET /host/errors` | `errors()` | | yes | | | |
@@ -1460,7 +1461,7 @@ sequenceDiagram
                     activate R
                         R->>R: state from the entries it keeps: the registry may have forgotten them
                         R->>R: files, of a restore or a write: each File keeps its entries as well
-                        R->>H: runlist, state, drive, messages, files; of a look or restore target and header, of a write source and fingerprint
+                        R->>H: runlist, state, drive, messages, files; of a look or restore target, validate and header, of a write source, encryption, checksum and fingerprint
                     deactivate R
     end
     rect rgba(128,128,128,0.12)
@@ -1626,9 +1627,146 @@ sequenceDiagram
     end
 ```
 
+## `POST /host/drives/{drive}/restore`
+
+The restore continues the look of the drive, as the [write](#post-hostdrivesdrivewrite) does, and needs only the
+target and the passphrase: the rest is in the TOC the look kept. A new job starts from it, so the look stays open for
+the next request. Everything it refuses is answered at once and queues nothing.
+
+```mermaid
+sequenceDiagram
+    actor C as Client
+    box transparent Entry point
+        participant T as tbkd.py
+    end
+    box transparent Requests
+        participant H as Host
+    end
+    box transparent Objects
+        participant LK as ReadJob (the look)
+        participant R as ReadJob (the restore)
+        participant F as File
+        participant D as TapeDrive
+        participant TOC as TableOfContent
+    end
+    box transparent Execution
+        participant J as Job
+        participant S as JobScheduler
+        participant IO as TD_Ioctl
+        participant L as Log
+    end
+    box transparent Kernel
+        participant K as st driver and drive
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 1. The request, find the drive, the body
+        rect rgba(80,170,80,0.25)
+            activate C
+            C->>T: POST /host/drives/{drive}/restore {target, passphrase, validate}
+            activate T
+                T->>H: restore(drive, the JSON or None)
+                activate H
+                    H->>H: _drive(drive): _seen()
+                    opt no snapshot yet
+                        H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
+                    end
+                    H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
+                    H->>H: _wrongBody(): an object, a target, each field of its type
+                    H-->>T: 400 Restore refused: the body is no JSON object, no target, validate must be true or false (kept)
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,J: 2. The look, the passphrase, the target, and the job queued, under the lock
+        rect rgba(250,150,50,0.25)
+                    H->>+J: Occupied(drive id)
+                    J-->>H: true: the drive has orders
+                    J->>-H: false
+                    H->>H: _running(): the job of the last request of the drive is still running
+                    H->>LK: the look of the drive (looks): its tape, its state, header.body_cipher
+                    LK-->>H: none, or of another tape object: the leading TOC of this tape is not read yet
+                    LK-->>H: FAILED: its reason, change the tape or format it
+                    LK->>H: OPEN
+                    H-->>T: 400 Restore refused: the tape is encrypted (cipher), it needs a passphrase; or it is plain and takes none (kept)
+                    H->>R: ReadJob.after(look, target): the TOC, header and fingerprint the look kept
+                    H->>R: queue(passphrase, validate)
+                    activate R
+                        R->>TOC: open(the kept leading TOC, passphrase)
+                        TOC-->>R: TOC_WrongPassphrase
+                        R-->>H: 400 Restore refused: wrong passphrase
+                        TOC->>R: the plan: header, every file with its key
+                        R-->>H: ValueError: the write of this tape failed, the tape is blank
+                        R->>R: _check(): every key, no file in the target yet
+                        R->>J: Run(findmnt -T target): free space
+                        R-->>H: ValueError: a file exists in the target, the target is too small
+                        R->>F: File.Restore(entry, target) per file: inside the target, made empty
+                        F-->>H: ValueError, OSError: outside the target, cannot be made
+                        opt validate is false
+                            R->>F: checksum type NONE: nothing in the pipe, nothing to compare
+                        end
+                        R->>+J: NewList(fingerprint): the job of the tape
+                        J-->>R: JobBusy: a job of the tape runs
+                        J->>-R: runlist
+                        R->>D: Rewind(), Read(/dev/null, first TOC): known already, read past it
+                        R->>F: Read(drive, target, checksum) per file
+                        F->>D: Read(): dd | openssl -d | tee target | openssl sha256
+                        R->>D: Read(last TOC)
+                        R->>J: Add(true, after the read, prepare _lastToc): CHECK
+                        R->>F: Validate(after the CHECK, the value comes from the last TOC) per file
+                        R->>D: Rewind(always)
+                        R->>J: Add(true, always, prepare _closing): CLOSE
+                        activate D
+                            D->>J: Add() each, tape = drive id; the drive keeps the entries
+                            D->>L: TAPE REWIND QUEUED (INFO)
+                        deactivate D
+                        R->>R: keeps its entries, the files keep theirs; validate false: a message
+                    deactivate R
+                    H->>H: requests[drive id] = (restore, the job); the look stays OPEN
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 3. The answer, the restore is not waited for
+        rect rgba(80,170,80,0.25)
+                    H-->>T: 409 Restore refused: the reason (kept)
+                    H->>T: 202 Restore queued (kept)
+                deactivate H
+                T->>L: REST POST status elapsed_ms (INFO)
+                T->>C: the answer
+            deactivate T
+            deactivate C
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over R,K: 4. Later: the scheduler runs the steps of the drive in order
+        rect rgba(10,140,210,0.22)
+            activate S
+            S->>J: Refresh() every 500 ms under Job.lock
+            activate J
+                rect rgba(130,100,160,0.3)
+                    J->>IO: rewind(nst), in a CallCommand thread
+                    IO->>K: MTREW
+                    J->>K: dd if=nst: past the leading TOC
+                    J->>K: dd if=nst | openssl -d > target, the checksum in the same pipe: per file
+                    J->>K: dd if=nst: the trailing TOC
+                end
+                J->>R: prepare: _lastToc(): a TOC, same passphrase, same plan, COMPLETE; the checksums of the files
+                R-->>J: RuntimeError: the tape is not valid, the files must not be trusted
+                J->>F: per file: the checksum made in the pipe against that of the last TOC: IDLE or MISMATCH
+                rect rgba(130,100,160,0.3)
+                    J->>IO: rewind(nst), always
+                    IO->>K: MTREW
+                end
+                J->>R: prepare: _closing(): the passphrase is dropped
+                J->>R: then: both TOCs, opened, into the library
+                J->>L: JOB START and END of each step (INFO)
+            deactivate J
+            deactivate S
+        end
+    end
+```
+
 ## The planned paths of a drive
 
-`POST /host/drives/{drive}/restore`, `format`, `benchmark`, `cancel` and `abort`. One method,
+`POST /host/drives/{drive}/format`, `benchmark`, `cancel` and `abort`. One method,
 `planned(drive, name)`; the body of a request is not read.
 
 ```mermaid
@@ -1647,7 +1785,7 @@ sequenceDiagram
         Note over C,H: 1. Not built yet
         rect rgba(80,170,80,0.25)
             activate C
-            C->>T: POST .../restore, format, benchmark, cancel, abort
+            C->>T: POST .../format, benchmark, cancel, abort
             activate T
                 T->>H: planned(drive, name)
                 activate H
