@@ -23,6 +23,10 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
 - **The leading TOC must be read cleanly**, or the tape is not used: the job is `FAILED` with the reason (`open()`
   raises `RuntimeError` with it). That is no failure of a step, so it is not in the error archive; the tape needs a
   format. A cartridge memory with another fingerprint is reported in `messages` and the log, and stops nothing.
+- **The look says which tape it was**: `fingerprint` (that of the chip if it has one, else of the leading TOC, as
+  [Fingerprint](Fingerprint.md) `of()` decides) and `tape`, the object the drive described. The drive replaces that
+  object when it finds another tape (eject, load, a change the heartbeat sees), so a write after the look can tell
+  that the tape is still the one looked at ([Host](Host.md)).
 - **The job keeps its entries** and what it found, so `state` and `_asdict()` do not depend on the registry: the next
   job of the host forgets the entries of the look, `GET /host/drives/<drive>/job` still shows it. The files of a
   restore keep theirs as well ([File](File.md)).

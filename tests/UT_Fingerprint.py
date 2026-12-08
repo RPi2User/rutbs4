@@ -59,6 +59,7 @@ class UT_Fingerprint(unittest.TestCase):
                 job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))
                 self.assertEqual(job.open()["fingerprint"], "toc-fingerprint")
                 self.assertEqual((job.state, len(job.messages)), ("OPEN", said), job.messages)
+                self.assertEqual(job.fingerprint, expected)         # what a write after the look takes
             Job.Flush()
         print("A_THE_TOC_DECIDES")
 
