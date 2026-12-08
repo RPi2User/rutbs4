@@ -83,11 +83,15 @@ class WriteJob:
             self.messages.append(message)
             Log.get("TOC").error(LogEntry("KEEP", kind + " TOC", state="FAILED", details=(message,)))
 
-    def queue(self) -> List[str]:
+    def queue(self, fingerprint: str = "") -> List[str]:
+        """
+        Checks and queues everything. `fingerprint` is that of a look that is done (ReadJob, the REST path `toc`);
+        without one the leading TOC is read first and waited for (`Fingerprint.of()`).
+        """
         if self.entries:
             raise RuntimeError("This job is queued already")
         self._check()
-        self.toc.header.fingerprint = Fingerprint.of(self.drive)
+        self.toc.header.fingerprint = fingerprint or Fingerprint.of(self.drive)
 
         with Job.lock:      # a job of the tape: it replaces the results of the last one, JobBusy while that one runs
             r: str = Job.NewList(self.toc.header.fingerprint, self.runlist)
@@ -122,6 +126,7 @@ class WriteJob:
         return {
             "runlist": self.runlist,
             "state": self.state,
+            "source": self.folder.path,
             "fingerprint": self.toc.header.fingerprint,
             "drive": self.drive.id,
             "messages": self.messages,

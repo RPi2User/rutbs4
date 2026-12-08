@@ -296,6 +296,15 @@ class UT_WriteJob(unittest.TestCase):
             with open(td.path) as f:
                 self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "toc-fingerprint")
 
+            looked: WriteJob = WriteJob(src, td, self.PASSPHRASE)
+            rewinds: int = len(self._log(tmp))
+            looked.queue("seen-before")                         # from a look that is done: the tape is not read first
+            self.assertEqual((looked.toc.header.fingerprint, looked._asdict()["source"]), ("seen-before", src))
+            self.assertTrue(looked.wait(60))
+            self.assertEqual(len(self._log(tmp)) - rewinds, 2)  # its own rewinds, none of a look
+            with open(td.path) as f:
+                self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "seen-before")
+
             for content in ("", "what was on the tape", '{"header": {"format": "tbkd"}}'):
                 with open(td.path, "w") as f:
                     f.write(content)
