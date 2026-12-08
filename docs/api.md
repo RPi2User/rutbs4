@@ -113,7 +113,7 @@ sequenceDiagram
 
 | Path | Host | Snapshot | Job.lock | Asks the drive | Queues | Kept |
 |------|------|----------|----------|----------------|--------|------|
-| heartbeat, every 30 s | `beat()` | makes it | yes | every idle drive | chip read of a new tape | |
+| heartbeat, every 30 s | `beat()` | makes it | yes | every idle drive | chip read of a new tape; the look at its TOC | |
 | `GET /` | `greeter()` | | | | | yes |
 | `GET /host` | `heartbeat()` | | | | | |
 | `POST /host/threadlimit/{count}` | `setThreadlimit()` | | | | | yes |
@@ -193,7 +193,8 @@ sequenceDiagram
 
 ## The heartbeat
 
-Not a path, but `status`, `drives` and `mounts` answer from what it saw, and the first request may make it.
+Not a path, but `status`, `drives` and `mounts` answer from what it saw, and the first request may make it. It also
+reads the TOC of every tape it has not looked at, so `write` and `restore` need no `toc`.
 
 ```mermaid
 sequenceDiagram
@@ -203,6 +204,7 @@ sequenceDiagram
     box transparent Objects
         participant P as TD_Pool
         participant D as TapeDrive (each)
+        participant R as ReadJob
         participant TP as Tape
         participant CM as CartridgeMemory
     end
@@ -287,7 +289,7 @@ sequenceDiagram
         end
         loop each drive, a gone one (None) is skipped
             rect rgba(128,128,128,0.12)
-                Note over H,K: 3. Ask every idle drive (_poll), describe it (_describe)
+                Note over H,K: 3. Ask every idle drive (_poll), read the TOC of a new tape (_lookAt), describe it (_describe)
                 rect rgba(250,150,50,0.25)
                     H->>D: poll()
                     activate D
@@ -343,6 +345,29 @@ sequenceDiagram
                         D-->>H: an exception
                         H-->>L: TAPE ASK FAILED (ERROR), once per drive
                     deactivate D
+                    H->>H: _lookAt(drive): is there a look of this tape object in looks?
+                    opt no look of this tape yet, not released, no orders, its job does not run, ONLINE or WRITE_PROTECT
+                        H->>R: ReadJob(drive, tocDir), look()
+                        activate R
+                            R->>D: requireTape()
+                            activate D
+                                rect rgba(130,100,160,0.3)
+                                    D->>+IO: ask status(), maybe ready()
+                                    IO->>+K: MTIOCGET, TEST UNIT READY
+                                    K->>-IO: gstat, dsreg, sense
+                                    IO->>-D: the tape
+                                end
+                                D->>TP: Tape.of(status, sense), always anew
+                                D->>CM: read(), queued again: the chip is read before the TOC
+                                D-->>R: ValueError: not usable after all, the next beat asks again
+                            deactivate D
+                            R->>+J: NewList(host/drive id): a list of the drive, the drives look side by side
+                            J-->>R: JobBusy: a look of the drive runs, the next beat asks again
+                            J->>-R: runlist
+                            R->>J: Add() rewind, read of the first TOC, rewind (always), CHECK (prepare _firstToc): tape = drive id
+                        deactivate R
+                        H->>H: looks[drive id] = the job: OPEN or FAILED later, as for toc (phases 4 and 5); once per tape
+                    end
                     H->>D: _asdict()
                     activate D
                         D->>D: state: refresh(), tape: refresh()
@@ -351,6 +376,8 @@ sequenceDiagram
                         CM->>-D: app_name, version, fingerprint, error
                         D->>H: the drive as a dict
                     deactivate D
+                    H->>R: the look of this tape object, if there is one
+                    R->>H: toc: state, fingerprint, header, messages; null without a look of this tape
                 end
             end
         end
@@ -599,6 +626,7 @@ sequenceDiagram
     end
     box transparent Objects
         participant D as TapeDrive
+        participant R as ReadJob
         participant TP as Tape
         participant CM as CartridgeMemory
     end
@@ -667,6 +695,8 @@ sequenceDiagram
                         D-->>H: an exception: the drive stays in the answer with its path and the error
                         D->>H: environment, drive_info, state, error, blocksize, reservation, tape, command
                     deactivate D
+                    H->>R: the look of this tape object (looks), if there is one
+                    R->>H: toc: state, fingerprint, header, messages; null without a look of this tape
         end
     end
     rect rgba(128,128,128,0.12)
@@ -1256,6 +1286,9 @@ sequenceDiagram
 
 ## `POST /host/drives/{drive}/toc`
 
+The heartbeat makes the same look for every new tape ([the heartbeat](#the-heartbeat), phase 3); `toc` reads the
+TOC again on request.
+
 ```mermaid
 sequenceDiagram
     actor C as Client
@@ -1318,8 +1351,8 @@ sequenceDiagram
                             D-->>L: TAPE JOB REFUSED (WARNING)
                             D-->>R: ValueError: no tape, not loaded, loading or unloading
                         deactivate D
-                        R->>+J: NewList(host): a job of the host, the fingerprint is not known yet
-                        J-->>R: JobBusy: another job of the host runs
+                        R->>+J: NewList(host/drive id): a list of the drive, the fingerprint is not known yet
+                        J-->>R: JobBusy: another look of the drive runs
                         J->>-R: runlist
                         R->>D: Rewind(), Read(count 4096, first TOC), Rewind(always)
                         activate D
@@ -1329,13 +1362,13 @@ sequenceDiagram
                         R->>J: Add(true, waits for read and rewind, always, prepare _firstToc): CHECK
                         R->>R: keeps the four entries
                     deactivate R
-                    H->>H: requests[drive id] = (toc, the job)
+                    H->>H: requests[drive id] = (toc, the job), looks[drive id] = the job
         end
     end
     rect rgba(128,128,128,0.12)
         Note over C,H: 3. The answer, the look is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 TOC refused: the drive has orders, its job is still running, another job of the host runs, no tape, not loaded, loading or unloading (kept)
+                    H-->>T: 409 TOC refused: the drive has orders, its job is still running, another look of the drive runs, no tape, not loaded, loading or unloading (kept)
                     H->>T: 202 TOC queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1445,8 +1478,8 @@ sequenceDiagram
 
 ## `POST /host/drives/{drive}/write`
 
-The write continues the look of [toc](#post-hostdrivesdrivetoc): it takes the fingerprint that look found and reads
-nothing first. The source is scanned during the request, without the lock, so what it refuses comes back at once.
+The write continues the look of the drive, the heartbeat's ([the heartbeat](#the-heartbeat), phase 3) or
+[toc](#post-hostdrivesdrivetoc)'s: it takes the fingerprint that look found and reads nothing first. The source is scanned during the request, without the lock, so what it refuses comes back at once.
 
 ```mermaid
 sequenceDiagram
@@ -1497,11 +1530,10 @@ sequenceDiagram
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders
                     J->>-H: false
-                    H->>R: the last request of the drive (requests): toc, its state, its tape
-                    R-->>H: RUNNING: its job is still running
-                    R-->>H: no toc since the last job of the drive
+                    H->>H: _running(): the job of the last request of the drive is still running
+                    H->>R: the look of the drive (looks): its tape, its state
+                    R-->>H: none, or of another tape object: the leading TOC of this tape is not read yet
                     R-->>H: FAILED: its reason, change the tape or format it
-                    R-->>H: another tape object than the drive's: the tape changed since its toc
                     R->>H: OPEN, the fingerprint (of the chip if it has one, else of the leading TOC)
         end
                     H-->>T: 409 Write refused: the reason (kept)
@@ -1553,7 +1585,7 @@ sequenceDiagram
                         deactivate D
                         W->>W: keeps its entries, the files keep theirs
                     deactivate W
-                    H->>H: requests[drive id] = (write, the job)
+                    H->>H: requests[drive id] = (write, the job); the look is dropped: the write replaces the TOC
         end
     end
     rect rgba(128,128,128,0.12)
