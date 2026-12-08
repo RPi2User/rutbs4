@@ -18,6 +18,7 @@ from backend.Tape import E_Tape
 from backend.TapeDrive import TapeDrive
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
+from backend.WriteJob import WriteJob
 
 
 class Host:
@@ -48,7 +49,7 @@ class Host:
         self.problem: str = ""          # why the last search for drives failed, "" if it did not
         self.snapshot: dict = {}        # what the last heartbeat saw
         self._silent: set = set()       # drives whose heartbeat failed, in the log already
-        self.requests: Dict[str, Tuple[str, ReadJob]] = {}     # drive id -> the last request of the drive and its job
+        self.requests: Dict[str, Tuple[str, ReadJob | WriteJob]] = {}     # drive id -> the last request of the drive and its job
         self._beating: threading.Lock = threading.Lock()
         self._stopped: threading.Event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -223,6 +224,38 @@ class Host:
                 refusal = str(ex)
         return self._queued("TOC", refusal)
 
+    def write(self, index: int, body: dict | None) -> Response:
+        """
+        A directory onto the tape that `toc` looked at, from its begin: the job of the tape, answered at once. The source
+        is scanned during the request, so what it refuses comes back at once.
+        """
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        wrong: str = self._wrongBody(body, {"source": str, "passphrase": str, "unencrypted": bool, "eject": bool}, "source")
+        if wrong:
+            return self._answer(self._text(400, "Write refused: " + wrong))
+        with Job.lock:
+            refusal, look = self._looked(drive)
+        if refusal:
+            return self._queued("Write", refusal)
+        try:            # scans the source, makes the keys: no lock meanwhile, the drives go on
+            job: WriteJob = WriteJob(body["source"], drive, body.get("passphrase", ""), tocDir=self.tocDir,
+                                     eject=body.get("eject", False), unencrypted=body.get("unencrypted", False))
+        except (ValueError, SystemError) as ex:
+            return self._answer(self._text(400, "Write refused: " + str(ex)))
+        with Job.lock:          # asked again after the scan; nothing is queued for the drive between the check and the job
+            refusal, look = self._looked(drive)
+            try:
+                if look is not None:
+                    job.queue(look.fingerprint)         # the tape is asked first: refused without a usable one
+                    self.requests[drive.id] = ("write", job)
+            except JobBusy:
+                refusal = "a job of the tape runs"
+            except ValueError as ex:
+                refusal = str(ex)
+        return self._queued("Write", refusal)
+
     def job(self, index: int) -> Response:
         "The last request of the drive and how it went, kept by its job: the registry may have forgotten the entries."
         drive: TapeDrive | None = self._drive(index)
@@ -371,8 +404,33 @@ class Host:
 
     def _running(self, drive: TapeDrive) -> str:
         "Why the drive takes no new request now, \"\" if it does: its job still runs (a check after the tape steps), `job` would lose it."
-        last: Tuple[str, ReadJob] | None = self.requests.get(drive.id)
+        last: Tuple[str, ReadJob | WriteJob] | None = self.requests.get(drive.id)
         return "the job of the drive is still running" if last is not None and last[1].state == "RUNNING" else ""
+
+    def _looked(self, drive: TapeDrive) -> Tuple[str, ReadJob | None]:
+        "The look of `toc` that a write continues, or why there is none: the drive takes the request, its last one was that look, it found a TOC, the tape is still the same."
+        refusal: str = self._orders(drive) or self._running(drive)
+        last: Tuple[str, ReadJob | WriteJob] | None = self.requests.get(drive.id)
+        if not refusal and (last is None or last[0] != "toc"):
+            refusal = "the leading TOC was not read since the last job of the drive (toc)"
+        elif not refusal and last[1].state != "OPEN":
+            refusal = ((last[1].messages or ["the leading TOC was not read"])[0] +
+                       ". Change the tape, or format it (this destroys what is on it)")
+        elif not refusal and last[1].tape is not drive.tape:
+            refusal = "the tape changed since its toc"
+        return (refusal, None) if refusal else ("", last[1])
+
+    @staticmethod
+    def _wrongBody(body: dict | None, fields: Dict[str, type], required: str) -> str:
+        "What is wrong with the JSON of a request, \"\" if nothing: an object, the required field, each field of its type."
+        if not isinstance(body, dict):
+            return "the body is no JSON object"
+        if not body.get(required):
+            return "no " + required
+        for name, kind in fields.items():
+            if name in body and type(body[name]) is not kind:       # bool is no int, and no string either
+                return name + " must be " + ("true or false" if kind is bool else "a string")
+        return ""
 
     @staticmethod
     def _tapeNow(drive: TapeDrive) -> E_Tape:

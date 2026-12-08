@@ -15,7 +15,8 @@ from backend.Command import Command
 from backend.Job import EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
-from backend.Tape import E_Tape
+from backend.TableOfContent import TableOfContent
+from backend.Tape import E_Tape, Tape
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
 from tests.fixtures import FakeTapeDrive, blankToc
@@ -494,10 +495,10 @@ class UT_Host(unittest.TestCase):
         Log.setup("", io.StringIO())
         host = self._host()
         self._plug("nst0")
-        response = host.planned(0, "write")
-        self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: write"))
+        response = host.planned(0, "restore")
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: restore"))
         self.assertIs(host.response, response)
-        self.assertEqual(host.planned(1, "write").status_code, 404)
+        self.assertEqual(host.planned(1, "restore").status_code, 404)
         self.assertEqual(Job.queue, [])
         print(".V_PLANNED")
 
@@ -590,6 +591,76 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(json.loads(host.drive(0).get_data(as_text=True))["tape_drive"]["state"], "QUEUED")
         self.assertEqual(host.rewind(0).get_data(as_text=True), "Rewind refused: the drive has orders")
         print(".Y_ORDERS_ARE_THE_STATE")
+
+    def test_AZ_write(self) -> None:
+        """
+        write continues the look of toc: refused without one, after a failed one, for another tape, a wrong body, a
+        source that cannot be written; else queued and answered at once with the fingerprint the look found.
+        """
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        source: str = os.path.join(self.tmp, "in")
+        os.makedirs(source)
+        with open(os.path.join(source, "a.bin"), "wb") as f:
+            f.write(os.urandom(5000))
+        body: dict = {"source": source, "passphrase": "secret"}
+        host.drive(0)
+        drive = host.pool.drives[0]
+        drive.rewindCommand = Command("true")
+        drive._tape.state = E_Tape.ONLINE
+        with open(drive.path, "w") as f:            # the device is a file: a formatted tape
+            f.write(blankToc(drive, "tape-1"))
+
+        said = lambda response: (response.status_code, response.get_data(as_text=True))
+        self.assertEqual(host.write(1, body).status_code, 404)
+        for wrong, why in ((None, "the body is no JSON object"), ({}, "no source"), ({"source": source, "eject": "yes"}, "eject must be true or false"),
+                           ({"source": source, "passphrase": 7}, "passphrase must be a string")):
+            self.assertEqual(said(host.write(0, wrong)), (400, "Write refused: " + why))
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC was not read since the last job of the drive (toc)"))
+
+        self.assertEqual(host.toc(0).status_code, 202)
+        self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
+        look = host.requests[drive.id][1]
+        looked: list = list(Job.queue)
+        self.assertEqual(said(host.write(0, {"source": source})), (400, "Write refused: Passphrase for encryption required"))
+        self.assertTrue(said(host.write(0, {"source": os.path.join(self.tmp, "none"), "passphrase": "x"}))[1].startswith("Write refused: [ERROR] Scanning"))
+        drive._tape = Tape()                        # the drive found another tape since
+        drive._tape.state = E_Tape.ONLINE
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the tape changed since its toc"))
+        drive._tape = look.tape
+        self.assertEqual(Job.queue, looked)         # nothing of all that was queued
+
+        response = host.write(0, body)
+        self.assertEqual(said(response), (202, "Write queued"))
+        self.assertIs(host.response, response)
+        self.assertEqual({e.caller for e in Job.queue if e not in looked}, {"tape-1"})     # the job of the tape, the fingerprint from the look
+        data = json.loads(host.job(0).get_data(as_text=True))
+        self.assertEqual((data["request"], data["job"]["state"], data["job"]["source"], data["job"]["fingerprint"]),
+                         ("write", "RUNNING", source, "tape-1"))
+        self.assertEqual(host.toc(0).get_data(as_text=True), "TOC refused: the drive has orders")
+        self.assertTrue(host.requests[drive.id][1].wait(30))
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((job["state"], [f["state"] for f in job["files"]]), ("COMPLETED", ["IDLE"]))
+        with open(drive.path) as f:                 # the trailing TOC is what is left on the fake tape
+            self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "tape-1")
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC was not read since the last job of the drive (toc)"))
+
+        with open(drive.path, "w") as f:
+            f.write(blankToc(drive, "tape-1"))
+        self.assertEqual(host.toc(0).status_code, 202)
+        self.assertTrue(Job.Wait([e.id for e in Job.queue if e.caller == Job.host], 10))
+        Job.Add(Command("true"), runlist=Job.NewList("tape-1"))         # the same tape in another drive, its job not started
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: a job of the tape runs"))
+        Job.Flush()
+
+        with open(drive.path, "w") as f:
+            f.write("no TOC")
+        self.assertEqual(host.toc(0).status_code, 202)
+        self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: Cannot read the first TOC: the first tape file is not a tbkd TOC. "
+                                                          "Change the tape, or format it (this destroys what is on it)"))
+        print(".Z_WRITE")
 
 if __name__ == '__main__':
     unittest.main()
