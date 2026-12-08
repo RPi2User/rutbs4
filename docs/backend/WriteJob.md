@@ -63,7 +63,6 @@ same duration; only the other checksums finish at a different time, long before 
 
 ## TODO
 
-- A REST path for the write; `JobBusy` becomes 409.
 - Invalidate the tape when it is full (see [TapeDrive](TapeDrive.md)).
 - Optional read-back verification after a write.
 - Measure with a large live VM disk (about 1 TiB) as source; its checksum changes while it is read, so only the

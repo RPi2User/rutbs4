@@ -61,8 +61,19 @@ end.
   drive: `JobBusy`), and without a usable tape (`NO_TAPE`, `UNLOADED`, `NOT_READY`; the drive is asked right before,
   `requireTape()`). A tape without a cleanly read leading TOC is no refusal: the job is `FAILED` and says why, the
   tape needs a format.
+- **`write` continues the look of `toc`** and takes the fingerprint it found ([ReadJob](ReadJob.md)
+  `fingerprint`): it reads nothing first and answers 202 at once, a job of the tape ([WriteJob](WriteJob.md)
+  `queue(fingerprint)`). The last request of the drive must be a `toc` that is `OPEN`, on the tape object the look
+  described: the drive replaces it when it finds another tape (eject, load, a change the heartbeat sees). Otherwise
+  409: no `toc` since the last job of the drive (also after a write: the next one looks again), the reason of a
+  failed one, or "the tape changed since its toc". The source is scanned during the request, without the lock, so
+  the drives go on and what it refuses comes back at once; then the rule is asked again under the lock and the job
+  queued. 400 for the request itself: the body (a JSON object, `source`, each field of its type), the passphrase
+  rules, a source that cannot be scanned or holds what is no regular file. 409 for what the tape or the drive says:
+  the rule of `toc` (orders, its job runs), no usable tape, write protected, no files, they do not fit, a job of the
+  tape runs (`JobBusy`).
 - **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
-  `write`, `restore`, `format`, `benchmark`, `cancel` and `abort`; until each is built it answers 501.
+  `restore`, `format`, `benchmark`, `cancel` and `abort`; until each is built it answers 501.
 
 ## How it works
 
@@ -77,8 +88,9 @@ end.
 | `rewind(index)`, `eject(index)`, `load(index)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 with the reason |
 | `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
 | `toc(index)` | `POST /host/drives/<drive>/toc` | 202, queued; 409 with the reason |
-| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `header`, `messages`, `files`); 204 without a request |
-| `planned(index, request)` | `POST /host/drives/<drive>/write`, `restore`, `format`, `benchmark`, `cancel`, `abort` | 501, not built yet |
+| `write(index, body)` | `POST /host/drives/<drive>/write` `{source, passphrase, unencrypted, eject}` | 202, queued; 400 for the request, 409 with the reason |
+| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `fingerprint`, `drive`, `messages`, `files`); 204 without a request |
+| `planned(index, request)` | `POST /host/drives/<drive>/restore`, `format`, `benchmark`, `cancel`, `abort` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
@@ -94,24 +106,25 @@ the TOC library, which `start()` creates. `beat()` is one heartbeat; `start()` /
 
 The rest of the drive control through the API:
 
-1. `write`, then `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject, load
-   and toc (which tape state it takes, what it refuses). `restore` continues the `OPEN` job of `toc` with the
-   passphrase and the target. The jobs and their files keep their entries, so `job` answers after the registry
-   forgot them.
+1. `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject, load, toc and
+   write (which tape state it takes, what it refuses). `restore` continues the `OPEN` job of `toc` with the
+   passphrase and the target, as `write` does (`_looked()`). The jobs and their files keep their entries, so `job`
+   answers after the registry forgot them.
 2. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
    entries were flushed unfinished stays `RUNNING`, and `toc` is refused behind it.
 3. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
 4. A released drive: it still takes rewind, eject, load and toc, and the heartbeat still asks it. Leave it alone
    until `reserve`, so a `dd` by hand works while tbkd runs.
 5. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc` through the API.
+6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc` and `write` through the API.
 7. When 1 and 2 are built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:
 
 - Decrypting and importing a TOC through the API.
 - The machine id file as a command line argument; the heartbeat interval through the API.
-- A tape swapped between two beats that looks the same keeps the old chip data until a job asks.
+- A tape swapped between two beats that looks the same keeps the old chip data until a job asks. A `write` after
+  the `toc` of the tape before it would give it that fingerprint: the write does not read the leading TOC again.
 - Only one job of the host at a time: the `toc` of one drive is refused while another drive reads its TOC or a
   format runs. The caller of the look could be the host and the drive.
 - From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,
