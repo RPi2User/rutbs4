@@ -29,7 +29,7 @@ or a changer checks. `Fingerprint` reads it and writes it.
 
 | Member | Effect |
 |--------|--------|
-| `of(drive)` | reads the leading TOC (`ReadJob.open()`), returns the fingerprint of the chip, else that of the TOC (the job's `fingerprint`); `ValueError` with the reason; `JobBusy` while another job of the host runs |
+| `of(drive)` | reads the leading TOC (`ReadJob.open()`), returns the fingerprint of the chip, else that of the TOC (the job's `fingerprint`); `ValueError` with the reason; `JobBusy` while another look of the drive runs |
 | `format(drive, tocDir="")` | refuses a missing or write protected tape; waits for the queued read of the chip; gives an empty chip a new fingerprint; writes the `BLANK` TOC (rewind, write, rewind, as a job of the host); keeps it in the library; returns the fingerprint. `RuntimeError` if the TOC could not be written |
 
 ## Research results

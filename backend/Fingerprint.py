@@ -19,7 +19,7 @@ class Fingerprint:
 
     @staticmethod
     def of(drive: TapeDrive) -> str:
-        "Reads the leading TOC from the tape. `JobBusy` while another job of the host runs: that says nothing about the tape."
+        "Reads the leading TOC from the tape. `JobBusy` while another look of the drive runs: that says nothing about the tape."
         with tempfile.TemporaryDirectory() as target:
             try:
                 job: ReadJob = ReadJob(drive, os.path.join(target, "none"))

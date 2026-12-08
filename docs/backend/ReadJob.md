@@ -28,7 +28,7 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
   object when it finds another tape (eject, load, a change the heartbeat sees), so a write after the look can tell
   that the tape is still the one looked at ([Host](Host.md)).
 - **The job keeps its entries** and what it found, so `state` and `_asdict()` do not depend on the registry: the next
-  job of the host forgets the entries of the look, `GET /host/drives/<drive>/job` still shows it. The files of a
+  look of the drive forgets the entries of this one, `GET /host/drives/<drive>/job` still shows it. The files of a
   restore keep theirs as well ([File](File.md)).
 - **The trailing TOC decides.** It must be a TOC, open with the same passphrase, describe the same plan
   (`TableOfContent.differences()`) and say `COMPLETE`. Otherwise the job is `FAILED`: "The tape is not valid", and
@@ -42,8 +42,9 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
   file that already exists in the target, a target mount that is too small. `File.Restore()` keeps every path inside
   the target directory.
 - **The passphrase is held only until the trailing TOC is checked** or the job closes.
-- The first look at a tape is a job of the host (its fingerprint is not known yet); the restore belongs to the
-  fingerprint of the tape. The target is needed by `queue()` only; without one it refuses.
+- The look at a tape is a list of its drive (`Job.DriveCaller()`: the fingerprint is not known yet, and the drives
+  look side by side); the restore belongs to the fingerprint of the tape. The heartbeat of tbkd looks at every new
+  tape by itself ([Host](Host.md)). The target is needed by `queue()` only; without one it refuses.
 - With a library, both TOCs are kept opened after a good restore (`leading.plain`, `trailing.plain`, mode 0600).
   **They contain every key.** A copy that cannot be kept is a message; the restore is still good.
 
