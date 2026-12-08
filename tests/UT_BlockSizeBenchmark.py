@@ -166,6 +166,23 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
         self.assertEqual(BlockSizeBenchmark.pick({64 * KiB: good}, self.IDEAL), (64 * KiB, BlockSizeBenchmark.ONLY_FALLBACK))     # nothing bigger worked
         print(".I_FALLBACK")
 
+    def test_J_keptAfterTheRegistryForgot(self) -> None:
+        """the next job of the host recycles the finished entries: the results stay"""
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            bench: BlockSizeBenchmark = BlockSizeBenchmark(td, size=MiB, candidates=[256 * KiB, 64 * KiB])
+            bench.queue()
+            self.assertTrue(bench.wait(60))
+            measured: dict = bench.results
+
+            Job.NewList(Job.host)
+            self.assertFalse(set(bench.entries) & set(Job.Registry(td.id)))
+            self.assertEqual(bench.state, "COMPLETED")
+            self.assertEqual(bench.results, measured)
+            self.assertEqual(sorted(measured), [64 * KiB, 256 * KiB])
+            self.assertEqual([r["state"] for r in bench._asdict()["results"]], ["COMPLETED", "COMPLETED"])
+        print(".J_KEPT")
+
 
 if __name__ == "__main__":
     unittest.main()

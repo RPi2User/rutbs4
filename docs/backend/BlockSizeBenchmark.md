@@ -22,6 +22,8 @@ where 256K was right. The benchmark measures it per tape. It is meant to be part
   the last 5 s (flush, file mark). A run with fewer than 10 reports in the middle counts as a whole.
 - **Candidates**: 128K (the reference and default; HP asks for at least 128 KiB per transfer), 64K, 256K, 384K, 512K,
   1M, 4M (for SAS drives from LTO-8 on; also the limit of an `aic79xx` HBA).
+- **The benchmark keeps its entries** (`steps`, the block size and its `Entry`): `results` and `state` stay when the
+  next job of the host recycles them.
 - **A candidate that fails stops nothing.** Every step is a closing step and a write depends only on the rewind
   before it. The driver or HBA refusing a block size leaves that size out.
 - **The rule** (`pick()`):

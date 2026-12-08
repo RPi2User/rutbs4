@@ -3,7 +3,7 @@ import re
 import uuid
 from typing import Dict, List, Tuple
 
-from backend.Job import EntryState, Job
+from backend.Job import Entry, EntryState, Job
 from backend.TapeDrive import TapeDrive
 
 class BlockSizeBenchmark:
@@ -80,7 +80,8 @@ class BlockSizeBenchmark:
         self.candidates: List[int] = list(candidates or self.CANDIDATES)
         self.runlist: str = str(uuid.uuid4())
         self.entries: List[str] = []
-        self.steps: List[Tuple[int, str]] = []      # (block size, entry id of its write)
+        self.steps: List[Tuple[int, Entry]] = []    # (block size, the entry of its write), kept: the registry may forget them
+        self._steps: List[Entry] = []               # those of `entries`
 
     def queue(self) -> List[str]:
         if self.entries:
@@ -94,9 +95,10 @@ class BlockSizeBenchmark:
             r: str = Job.NewList(Job.host, self.runlist)
             for bs in self.candidates:
                 rewound: str = self.drive.Rewind(runlist=r, always=True)     # without a tape dd would wait for one
-                self.steps.append((bs, self.drive.WriteRandom(self.size, bs, runlist=r, dependsOn=rewound, always=True)))
+                self.steps.append((bs, Job.Get(self.drive.WriteRandom(self.size, bs, runlist=r, dependsOn=rewound, always=True))))
             self.drive.Rewind(runlist=r, always=True)
-            self.entries = [e.id for e in Job.queue if e.runlist == r]
+            self._steps = [e for e in Job.queue if e.runlist == r]
+            self.entries = [e.id for e in self._steps]
         return self.entries
 
     def wait(self, timeoutSec: float = 0) -> bool:
@@ -104,15 +106,14 @@ class BlockSizeBenchmark:
 
     @property
     def state(self) -> str:
-        if not self.entries:
+        if not self._steps:
             return "NEW"
-        return "RUNNING" if any(Job.Get(e).state not in Job.FINISHED for e in self.entries) else "COMPLETED"
+        return "RUNNING" if any(e.state not in Job.FINISHED for e in self._steps) else "COMPLETED"
 
     @property
     def results(self) -> Dict[int, float]:
         out: Dict[int, float] = {}
-        for bs, entryId in self.steps:
-            entry = Job.Get(entryId)
+        for bs, entry in self.steps:
             if entry.state is not EntryState.COMPLETED:
                 continue
             measured: float = self.rate(entry.command.stderr)
@@ -132,8 +133,8 @@ class BlockSizeBenchmark:
         ideal: int = self.drive.tape.type.native_rate
         results: Dict[int, float] = self.results
         table: List[dict] = []
-        for bs, entryId in self.steps:
-            row: dict = {"blocksize": self.label(bs), "state": Job.Get(entryId).state.name}
+        for bs, entry in self.steps:
+            row: dict = {"blocksize": self.label(bs), "state": entry.state.name}
             if bs in results:
                 row["mib_s"] = round(results[bs] / 2**20, 1)
                 if ideal:
