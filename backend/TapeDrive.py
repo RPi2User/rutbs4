@@ -361,6 +361,11 @@ class TapeDrive:
         self._released = True
         return self._reservation(TD_Ioctl.release)
 
+    @property
+    def released(self) -> bool:
+        "The operator gave the drive back: the heartbeat neither reserves it again nor reads the TOC of its tape."
+        return self._released
+
     def _reservation(self, operation) -> bool:
         @wraps(operation)       # the call keeps the name of the operation
         def call(path: str) -> bool:

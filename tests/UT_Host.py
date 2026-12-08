@@ -622,7 +622,7 @@ class UT_Host(unittest.TestCase):
                            ({"source": source, "encryption": "aes256cbc"}, "encryption AES256CBC needs a passphrase"),
                            ({"source": source, "passphrase": "x", "encryption": "none"}, "encryption NONE takes no passphrase")):
             self.assertEqual(said(host.write(0, wrong)), (400, "Write refused: " + why))
-        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC was not read since the last job of the drive (toc)"))
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"))
 
         self.assertEqual(host.toc(0).status_code, 202)
         self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
@@ -631,7 +631,7 @@ class UT_Host(unittest.TestCase):
         self.assertTrue(said(host.write(0, {"source": os.path.join(self.tmp, "none"), "passphrase": "x"}))[1].startswith("Write refused: [ERROR] Scanning"))
         drive._tape = Tape()                        # the drive found another tape since
         drive._tape.state = E_Tape.ONLINE
-        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the tape changed since its toc"))
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"))
         drive._tape = look.tape
         self.assertEqual(Job.queue, looked)         # nothing of all that was queued
 
@@ -649,7 +649,7 @@ class UT_Host(unittest.TestCase):
         self.assertEqual((job["state"], [f["state"] for f in job["files"]]), ("COMPLETED", ["IDLE"]))
         with open(drive.path) as f:                 # the trailing TOC is what is left on the fake tape
             self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "tape-1")
-        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC was not read since the last job of the drive (toc)"))
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"))
 
         with open(drive.path, "w") as f:
             f.write(blankToc(drive, "tape-1"))
@@ -674,6 +674,62 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(said(host.write(0, body)), (409, "Write refused: Cannot read the first TOC: the first tape file is not a tbkd TOC. "
                                                           "Change the tape, or format it (this destroys what is on it)"))
         print(".Z_WRITE")
+
+    def test_BA_heartbeatLooks(self) -> None:
+        """
+        the heartbeat reads the TOC of a tape it has not looked at, once, however it went: not for a released drive, not
+        while the drive has orders. A write continues that look without toc, and the heartbeat looks again after it.
+        """
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        host.beat()
+        drive = host.pool.drives[0]
+        drive.rewindCommand = Command("true")
+        with open(drive.path, "w") as f:            # the device is a file: a formatted tape
+            f.write(blankToc(drive, "tape-1"))
+        self.assertEqual((Job.queue, host.looks), ([], {}))        # no tape: nothing to look at
+
+        drive._tape.state = E_Tape.ONLINE
+        host.reservation(0, reserve=False)
+        host.beat()
+        self.assertEqual((Job.queue, host.looks), ([], {}))        # released: left alone
+        host.reservation(0, reserve=True)
+        host.beat()
+        look = host.looks[drive.id]
+        self.assertEqual([(e.action, e.caller) for e in Job.queue],
+                         [(a, Job.DriveCaller(drive.id)) for a in ("REWIND", "READ", "REWIND", "CHECK")])
+        self.assertEqual(host.job(0).status_code, 204)             # no request of a client
+        self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
+        host.beat()
+        self.assertIs(host.looks[drive.id], look)                   # once per tape
+        self.assertEqual((look.state, look.fingerprint), ("OPEN", "tape-1"))
+
+        source: str = os.path.join(self.tmp, "in")
+        os.makedirs(source)
+        with open(os.path.join(source, "a.bin"), "wb") as f:
+            f.write(os.urandom(5000))
+        self.assertEqual(host.write(0, {"source": source}).status_code, 202)       # no toc needed
+        self.assertNotIn(drive.id, host.looks)                     # the write replaces the TOC
+        host.beat()
+        self.assertNotIn(drive.id, host.looks)                     # not while the drive has orders
+        self.assertTrue(host.requests[drive.id][1].wait(30))
+        host.beat()
+        again = host.looks[drive.id]
+        self.assertTrue(Job.Wait([e.id for e in again._look], 10))
+        self.assertEqual((again.state, again.header["state"]), ("OPEN", "COMPLETE"))     # what the write left
+
+        drive._tape = Tape()                        # another tape, without a TOC
+        drive._tape.state = E_Tape.ONLINE
+        with open(drive.path, "w") as f:
+            f.write("no TOC")
+        host.beat()
+        failed = host.looks[drive.id]
+        self.assertTrue(Job.Wait([e.id for e in failed._look], 10))
+        host.beat()
+        self.assertIs(host.looks[drive.id], failed)                 # not asked again and again
+        self.assertEqual(failed.state, "FAILED")
+        print(".BA_HEARTBEAT_LOOKS")
 
 if __name__ == '__main__':
     unittest.main()

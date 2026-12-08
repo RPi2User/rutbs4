@@ -53,6 +53,7 @@ class Host:
         self.snapshot: dict = {}        # what the last heartbeat saw
         self._silent: set = set()       # drives whose heartbeat failed, in the log already
         self.requests: Dict[str, Tuple[str, ReadJob | WriteJob]] = {}     # drive id -> the last request of the drive and its job
+        self.looks: Dict[str, ReadJob] = {}         # drive id -> the last look at the TOC of its tape, by the heartbeat or toc
         self._beating: threading.Lock = threading.Lock()
         self._stopped: threading.Event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -221,8 +222,9 @@ class Host:
                 if not refusal:
                     job.look()      # the tape is asked first: refused without a usable one
                     self.requests[drive.id] = ("toc", job)
+                    self.looks[drive.id] = job
             except JobBusy:
-                refusal = "another job of the host runs"
+                refusal = "another look of the drive runs"
             except ValueError as ex:
                 refusal = str(ex)
         return self._queued("TOC", refusal)
@@ -262,6 +264,7 @@ class Host:
                 if look is not None:
                     job.queue(look.fingerprint)         # the tape is asked first: refused without a usable one
                     self.requests[drive.id] = ("write", job)
+                    del self.looks[drive.id]            # the write replaces the TOC: the heartbeat looks again after it
             except JobBusy:
                 refusal = "a job of the tape runs"
             except ValueError as ex:
@@ -397,6 +400,7 @@ class Host:
                 continue
             with Job.lock:  # nor does it start a dd while the drive is asked, that would find the device busy
                 self._poll(drive)
+                self._lookAt(drive)
                 seen.append(self._describe(drive))
         return seen
 
@@ -420,17 +424,29 @@ class Host:
         return "the job of the drive is still running" if last is not None and last[1].state == "RUNNING" else ""
 
     def _looked(self, drive: TapeDrive) -> Tuple[str, ReadJob | None]:
-        "The look of `toc` that a write continues, or why there is none: the drive takes the request, its last one was that look, it found a TOC, the tape is still the same."
+        "The look at the TOC that a write continues, or why there is none: the drive takes the request, the look is of this tape and found a TOC."
         refusal: str = self._orders(drive) or self._running(drive)
-        last: Tuple[str, ReadJob | WriteJob] | None = self.requests.get(drive.id)
-        if not refusal and (last is None or last[0] != "toc"):
-            refusal = "the leading TOC was not read since the last job of the drive (toc)"
-        elif not refusal and last[1].state != "OPEN":
-            refusal = ((last[1].messages or ["the leading TOC was not read"])[0] +
+        look: ReadJob | None = self.looks.get(drive.id)
+        if not refusal and (look is None or look.tape is not drive.tape):
+            refusal = "the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"
+        elif not refusal and look.state != "OPEN":
+            refusal = ((look.messages or ["the leading TOC was not read"])[0] +
                        ". Change the tape, or format it (this destroys what is on it)")
-        elif not refusal and last[1].tape is not drive.tape:
-            refusal = "the tape changed since its toc"
-        return (refusal, None) if refusal else ("", last[1])
+        return (refusal, None) if refusal else ("", look)
+
+    def _lookAt(self, drive: TapeDrive) -> None:
+        "The heartbeat reads the TOC of a tape it has not looked at yet, once, however it goes. A write or restore continues that look."
+        look: ReadJob | None = self.looks.get(drive.id)
+        if drive.released or self._orders(drive) or self._running(drive) or (look is not None and look.tape is drive.tape):
+            return
+        if drive.tape.state not in {E_Tape.ONLINE, E_Tape.WRITE_PROTECT}:
+            return
+        job: ReadJob = ReadJob(drive, tocDir=self.tocDir)
+        try:
+            job.look()
+            self.looks[drive.id] = job
+        except (ValueError, JobBusy):       # not usable after all, or a look runs: the next beat asks again
+            pass
 
     @staticmethod
     def _wrongBody(body: dict | None, fields: Dict[str, type], required: str) -> str:
