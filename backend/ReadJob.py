@@ -66,7 +66,7 @@ class ReadJob:
     def look(self) -> List[str]:
         """
         Queues the look at the leading TOC and returns at once: `state` is RUNNING, then OPEN with `header`, or FAILED
-        with the reason in `messages`. ValueError without a usable tape, JobBusy while another job of the host runs.
+        with the reason in `messages`. ValueError without a usable tape, JobBusy while another look of the drive runs.
         """
         if self._look:
             raise RuntimeError("This job has looked at the tape already")
@@ -74,8 +74,8 @@ class ReadJob:
         self.tape = self.drive.tape
 
         d: TapeDrive = self.drive
-        with Job.lock:      # the fingerprint is not known yet, there is no tape job without one: this one is the host's
-            r: str = Job.NewList(Job.host)
+        with Job.lock:      # the fingerprint is not known yet, there is no tape job without one: this one is the drive's
+            r: str = Job.NewList(Job.DriveCaller(d.id))
             ids: List[str] = [
                 d.Rewind(runlist=r),
                 d.Read(runlist=r, count=self.TOC_BLOCKS, affects="first TOC"),

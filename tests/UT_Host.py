@@ -523,7 +523,7 @@ class UT_Host(unittest.TestCase):
 
     def test_AX_toc(self) -> None:
         """
-        toc is refused without a usable tape, while the drive has orders, its job runs or another job of the host runs;
+        toc is refused without a usable tape, while the drive has orders or its job runs, not for another job of the host;
         else queued and answered at once. job says how it went, from what the job kept.
         """
         Log.setup("", io.StringIO())
@@ -547,7 +547,7 @@ class UT_Host(unittest.TestCase):
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (202, "TOC queued"))
         self.assertIs(host.response, response)
         self.assertEqual([(e.action, e.caller, e.drive) for e in Job.queue],
-                         [(a, Job.host, "naa.5005") for a in ("REWIND", "READ", "REWIND", "CHECK")])      # a job of the host
+                         [(a, Job.DriveCaller("naa.5005"), "naa.5005") for a in ("REWIND", "READ", "REWIND", "CHECK")])      # a job of the drive
         data = json.loads(host.job(0).get_data(as_text=True))
         self.assertEqual(sorted(data), ["job", "request", "timestamp"])
         self.assertEqual((data["request"], data["job"]["state"], data["job"]["header"]), ("toc", "RUNNING", {}))
@@ -558,7 +558,7 @@ class UT_Host(unittest.TestCase):
         job = json.loads(host.job(0).get_data(as_text=True))["job"]
         self.assertEqual((job["state"], job["header"]["fingerprint"], job["header"]["state"], job["messages"], job["files"]),
                          ("OPEN", "tape-1", "BLANK", [], []))
-        Job.NewList(Job.host)                       # the next job of the host: the registry forgets the look
+        Job.NewList(Job.DriveCaller(drive.id))      # the next look of the drive: the registry forgets this one
         self.assertEqual(Job.queue, [])
         self.assertEqual(json.loads(host.job(0).get_data(as_text=True))["job"], job)
 
@@ -571,8 +571,8 @@ class UT_Host(unittest.TestCase):
                          ("FAILED", {}, ["Cannot read the first TOC: the first tape file is not a tbkd TOC"]))
         self.assertEqual(Job.Errors(), [])          # the tape needs a format, no step failed
 
-        Job.Add(Command("true"), runlist=Job.NewList(Job.host))     # another job of the host, not started
-        self.assertEqual(host.toc(0).get_data(as_text=True), "TOC refused: another job of the host runs")
+        Job.Add(Command("true"), runlist=Job.NewList(Job.host))     # a job of the host, a format of another drive: no reason
+        self.assertEqual(host.toc(0).get_data(as_text=True), "TOC queued")
         Job.Flush()
         with mock.patch.object(ReadJob, "state", new_callable=mock.PropertyMock, return_value="RUNNING"):
             self.assertEqual(host.toc(0).get_data(as_text=True), "TOC refused: the job of the drive is still running")
@@ -654,7 +654,7 @@ class UT_Host(unittest.TestCase):
         with open(drive.path, "w") as f:
             f.write(blankToc(drive, "tape-1"))
         self.assertEqual(host.toc(0).status_code, 202)
-        self.assertTrue(Job.Wait([e.id for e in Job.queue if e.caller == Job.host], 10))
+        self.assertTrue(Job.Wait([e.id for e in Job.queue if e.caller == Job.DriveCaller(drive.id)], 10))
         Job.Add(Command("true"), runlist=Job.NewList("tape-1"))         # the same tape in another drive, its job not started
         self.assertEqual(said(host.write(0, body)), (409, "Write refused: a job of the tape runs"))
         Job.Flush()                                 # the look had ended: the write still continues it

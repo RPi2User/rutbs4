@@ -361,7 +361,7 @@ class UT_ReadJob(unittest.TestCase):
             self.assertIs(job.tape, td.tape)
             seen: dict = job._asdict()
             self.assertEqual((seen["runlist"], seen["target"], seen["messages"], seen["files"]), (Job.Get(ids[0]).runlist, "", [], []))
-            Job.NewList(Job.host)                   # the next job of the host
+            Job.NewList(Job.DriveCaller(td.id))     # the next look of the drive
             self.assertRaises(LookupError, Job.Get, ids[0])
             self.assertEqual((job.state, job._asdict()), ("OPEN", seen))
             with self.assertRaisesRegex(RuntimeError, "looked at the tape already"):
