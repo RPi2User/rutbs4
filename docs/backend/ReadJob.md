@@ -57,7 +57,11 @@ job.queue("passphrase")      # TOC_WrongPassphrase: nothing was queued, ask agai
 job.wait()                   # job.state: NEW, OPEN, RUNNING, COMPLETED, FAILED
 ```
 
-Without waiting, as tbkd does: `job = ReadJob(drive, tocDir=...)`, `job.look()` returns the entry ids at once.
+Without waiting, as tbkd does: `look = ReadJob(drive, tocDir=...)`, `look.look()` returns the entry ids at once.
+A restore starts from a look that is done: `job = ReadJob.after(look, "/data/restore")`, then `job.queue(passphrase)`.
+It reads nothing of the look again, and the look stays `OPEN` for the next request ([Host](Host.md)).
+`queue(passphrase, validate=False)` compares no file with its checksum: each file is read as if the tape had none, the
+job says so in `messages` (`ReadJob.UNCHECKED`) and `validate`. A request may ask for it; the trailing TOC still decides.
 
 ```mermaid
 stateDiagram-v2
@@ -70,9 +74,10 @@ stateDiagram-v2
     RUNNING --> FAILED: a step failed, or the trailing TOC says no
 ```
 
-`COMPLETED` means every entry completed and every file is `IDLE` (checksum matched); `MISMATCH` marks a file whose
-checksum differs. `_asdict()`: `runlist` (of the look until a restore is queued), `state`, `drive`, `target`,
-`header` (of the leading TOC, `{}` before), `messages`, `files` (id, path, state, messages).
+`COMPLETED` means every entry completed and every file is `IDLE` (checksum matched, unless `validate` was false);
+`MISMATCH` marks a file whose checksum differs. `_asdict()`: `runlist` (of the look until a restore is queued),
+`state`, `drive`, `target`, `validate`, `header` (of the leading TOC, `{}` before), `messages`, `files` (id, path,
+state, messages).
 
 ## Research results
 
@@ -82,9 +87,9 @@ checksum differs. `_asdict()`: `runlist` (of the look until a restore is queued)
 ## TODO
 
 - Restore modification time and permissions (not in the TOC yet), and a single file.
-- `queue()` creates every target file empty. A cancel has to delete these as well, not only the file being written.
+- `queue()` creates every target file empty. A cancel has to delete these as well, not only the file being written,
+  and so does a `JobBusy` after they were made (the same tape busy in another drive).
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
-- A REST path for the restore (`toc` is the look).
 - A job whose entries were flushed unfinished stays `RUNNING` (cancel and abort, [Job](Job.md)).
 
 ## Tests

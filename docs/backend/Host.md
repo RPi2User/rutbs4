@@ -84,8 +84,17 @@ end.
   named; `NONE` is allowed and leaves the files of a restore unchecked. Nothing is required by law: a host with a weak
   CPU may skip both. A mode without a passphrase or `NONE` with one is 400; names count in any case, `null` is a
   field not given. The command line keeps its own default, AES256CBC ([WriteJob](WriteJob.md)).
+- **`restore` continues the look of the drive as well** and needs only the target and the passphrase: the rest is in
+  the TOC the look kept. A new job starts from it ([ReadJob](ReadJob.md) `after()`), so the look stays `OPEN` for the
+  next request; nothing is read from the tape before the job runs. The header says whether the tape is encrypted
+  (`body_cipher`): 400 without a passphrase for an encrypted tape, with one for a plain tape, and for a wrong one (it
+  does not open the kept TOC). 409 for the rule of `write` (no look of this tape, a failed one, orders, its job
+  runs), a blank tape or one whose write failed, the target (a file exists, too small, cannot be made), a job of the
+  tape. All of it is answered at once and queues nothing. `validate: false` restores without comparing a checksum,
+  as asked: a request that knows better is taken; the trailing TOC still decides, and the job says so. The target
+  files are made empty under the lock, before the job is queued.
 - **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
-  `restore`, `format`, `benchmark`, `cancel` and `abort`; until each is built it answers 501.
+  `format`, `benchmark`, `cancel` and `abort`; until each is built it answers 501.
 
 ## How it works
 
@@ -101,8 +110,9 @@ end.
 | `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
 | `toc(index)` | `POST /host/drives/<drive>/toc` | 202, queued; 409 with the reason |
 | `write(index, body)` | `POST /host/drives/<drive>/write` `{source, passphrase, encryption, checksum, eject}` | 202, queued; 400 for the request, 409 with the reason |
-| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`); 204 without a request |
-| `planned(index, request)` | `POST /host/drives/<drive>/restore`, `format`, `benchmark`, `cancel`, `abort` | 501, not built yet |
+| `restore(index, body)` | `POST /host/drives/<drive>/restore` `{target, passphrase, validate}` | 202, queued; 400 for the request and the passphrase, 409 with the reason |
+| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`, `restore`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `validate`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`); 204 without a request |
+| `planned(index, request)` | `POST /host/drives/<drive>/format`, `benchmark`, `cancel`, `abort` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
@@ -119,17 +129,16 @@ its tape, both by the id of the drive.
 
 The rest of the drive control through the API:
 
-1. `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject, load, toc and
-   write (which tape state it takes, what it refuses). `restore` continues the `OPEN` look of the drive with the
-   passphrase and the target, as `write` does (`_looked()`). The jobs and their files keep their entries, so `job`
-   answers after the registry forgot them.
+1. `format` and `benchmark`, one at a time, each with its own rule like the steps, toc, write and restore (which
+   tape state it takes, what it refuses). Both destroy what is on the tape; afterwards the heartbeat looks again.
 2. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
    entries were flushed unfinished stays `RUNNING`, and `toc` is refused behind it.
 3. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
 4. A released drive: it still takes rewind, eject, load and toc, and the heartbeat still asks it (it does not read
    its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
 5. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look and `write` through the API.
+6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look, `write` and `restore` through
+   the API.
 7. When 1 and 2 are built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:
