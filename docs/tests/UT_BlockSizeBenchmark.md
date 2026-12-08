@@ -14,3 +14,4 @@ function, and the run list on a fake drive. Needs `openssl`, `dd`.
 | `G_refused` | no tape, write protected: refused up front | |
 | `H_middleOfTheRun` | the rate is that of the middle; spin up and spin down do not count | short runs misled before |
 | `I_fallback` | 64K is measured but only picked if nothing bigger works | |
+| `J_keptAfterTheRegistryForgot` | results and state stay after the next list of the host recycled the entries | the benchmark is read when it is done, not while |

@@ -37,3 +37,4 @@
 | `BE_errorsOfTheHostAndTheLimit` | a failed system command is an error of the poll caller; the archive is limited | a drive that fails every 30 s is one error |
 | `BF_then` | `then` runs once after a completed step, never otherwise, and cannot fail it | a TOC copy that fails must not fail the tape |
 | `BG_flushCountsWhatRuns` | `Flush()` logs a kill only if something still ran | |
+| `BH_flushed` | a kept entry that ended and was forgotten is not `Flushed()`; one removed unfinished is | who keeps an entry must tell a result from one that never comes |
