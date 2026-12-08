@@ -804,6 +804,23 @@ class UT_Job(unittest.TestCase):
         self.assertIn("1 running entries killed", out.getvalue())
         print(".BG_FLUSH_COUNTS")
 
+    def test_BH_flushed(self) -> None:
+        """who keeps an Entry sees whether it was flushed unfinished, or only forgotten after its end"""
+        ended: Entry = Job.Get(Job.Add(Command("true")))
+        waiting: Entry = Job.Get(Job.Add(Command("sleep 5")))
+        self.assertTrue(Job.Wait([ended.id], 10))
+        self.assertFalse(Job.Flushed(ended))
+        self.assertFalse(Job.Flushed(waiting))          # still in the registry
+
+        Job.Flush(killRunning=False)                    # forgets the finished ones only
+        self.assertFalse(Job.Flushed(ended))            # gone, but it ended: its result counts
+        self.assertFalse(Job.Flushed(waiting))
+
+        Job.Flush()
+        self.assertTrue(Job.Flushed(waiting))           # gone unfinished: it never ends
+        self.assertNotIn(waiting.state, Job.FINISHED)
+        print(".BH_FLUSHED")
+
 if __name__ == '__main__':
     print("UT_Job:")
     unittest.main()

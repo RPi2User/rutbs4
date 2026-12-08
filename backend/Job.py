@@ -242,6 +242,12 @@ class Job():
             return [e for e in Job.queue if e.tape == tape and e.state not in Job.FINISHED]
 
     @staticmethod
+    def Flushed(entry: Entry) -> bool:
+        "True if a kept Entry left the registry unfinished: it was flushed and never ends. A finished one may leave."
+        with Job.lock:
+            return entry.state not in Job.FINISHED and Job.index.get(entry.id) is not entry
+
+    @staticmethod
     def Failed(runlist: str) -> bool:
         """True if an Entry of the runlist failed. Closing steps (always=True) do not count."""
         with Job.lock:
