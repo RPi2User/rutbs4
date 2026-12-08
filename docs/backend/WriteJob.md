@@ -35,8 +35,10 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
   with `JobBusy` while the first runs.
 - **The job keeps its entries**, and so do its files ([File](File.md)): `state` and `_asdict()` do not depend on the
   registry, which recycles them with the next job of the tape.
-- **Encryption is the default.** Without a passphrase the request is refused ("Passphrase for encryption required")
-  unless `unencrypted=True`; then the TOC removes all encryption and a passphrase is refused as well.
+- **No encryption needs saying so.** Without a passphrase the job is refused ("Passphrase for encryption required")
+  unless `unencrypted=True`; then the TOC removes all encryption and a passphrase is refused as well. The command
+  line encrypts by default (`--encryption none` to skip it); the REST path writes unencrypted unless a passphrase is
+  given and says so to the job ([Host](Host.md)).
 - **Nothing is spread over tapes.** The files must fit the native capacity of the tape, if that is known.
 - **The TOC library** gets each TOC once it is on the tape, exactly those bytes (`then` hook). A copy that cannot be
   kept is a message and an ERROR in the log; it never fails the job.

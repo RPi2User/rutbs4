@@ -1477,7 +1477,7 @@ sequenceDiagram
         Note over C,H: 1. The request, find the drive, the body
         rect rgba(80,170,80,0.25)
             activate C
-            C->>T: POST /host/drives/{drive}/write {source, passphrase, unencrypted, eject}
+            C->>T: POST /host/drives/{drive}/write {source, passphrase, encryption, checksum, eject}
             activate T
                 T->>H: write(drive, the JSON or None)
                 activate H
@@ -1486,8 +1486,9 @@ sequenceDiagram
                         H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
                     end
                     H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
-                    H->>H: _wrongBody(): an object, a source, each field of its type
-                    H-->>T: 400 Write refused: the body is no JSON object, no source, eject must be true or false (kept)
+                    H->>H: _wrongBody(): an object, a source, each field of its type, encryption and checksum one of their names
+                    H->>H: unencrypted unless a passphrase is given, then AES256CBC unless named; SHA256 unless named
+                    H-->>T: 400 Write refused: the body is no JSON object, no source, encryption must be one of ..., encryption AES256CBC needs a passphrase, encryption NONE takes no passphrase (kept)
         end
     end
     rect rgba(128,128,128,0.12)
@@ -1507,9 +1508,8 @@ sequenceDiagram
     end
     rect rgba(128,128,128,0.12)
         Note over H,J: 3. The source scanned, without the lock: the drives go on
-                    H->>W: WriteJob(source, drive, passphrase, tocDir, eject, unencrypted)
+                    H->>W: WriteJob(source, drive, passphrase, tocDir, checksum, encryption, eject, unencrypted for NONE)
                     activate W
-                        W-->>H: ValueError: no passphrase, passphrase and unencrypted
                         W->>F: Folder(source)
                         activate F
                             F->>J: Run(find source ! -type f ! -type d), then (find source -type f): urgent

@@ -69,7 +69,12 @@ end.
   failed one, or "the tape changed since its toc". The source is scanned during the request, without the lock, so
   the drives go on and what it refuses comes back at once; then the rule is asked again under the lock and the job
   queued. 400 for the request itself: the body (a JSON object, `source`, each field of its type), the passphrase
-  rules, a source that cannot be scanned or holds what is no regular file. 409 for what the tape or the drive says:
+  rules, a source that cannot be scanned or holds what is no regular file.
+- **`write` encrypts only with a passphrase, and checksums unless told not to.** Without a passphrase the tape is
+  written unencrypted; with one in AES256CBC unless `encryption` names another mode. `checksum` is SHA256 unless
+  named; `NONE` is allowed and leaves the files of a restore unchecked. Nothing is required by law: a host with a weak
+  CPU may skip both. A mode without a passphrase or `NONE` with one is 400; names count in any case, `null` is a
+  field not given. The command line keeps its own default, AES256CBC ([WriteJob](WriteJob.md)). 409 for what the tape or the drive says:
   the rule of `toc` (orders, its job runs), no usable tape, write protected, no files, they do not fit, a job of the
   tape runs (`JobBusy`).
 - **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
@@ -88,8 +93,8 @@ end.
 | `rewind(index)`, `eject(index)`, `load(index)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 with the reason |
 | `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
 | `toc(index)` | `POST /host/drives/<drive>/toc` | 202, queued; 409 with the reason |
-| `write(index, body)` | `POST /host/drives/<drive>/write` `{source, passphrase, unencrypted, eject}` | 202, queued; 400 for the request, 409 with the reason |
-| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `fingerprint`, `drive`, `messages`, `files`); 204 without a request |
+| `write(index, body)` | `POST /host/drives/<drive>/write` `{source, passphrase, encryption, checksum, eject}` | 202, queued; 400 for the request, 409 with the reason |
+| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`); 204 without a request |
 | `planned(index, request)` | `POST /host/drives/<drive>/restore`, `format`, `benchmark`, `cancel`, `abort` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
