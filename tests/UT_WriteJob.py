@@ -363,5 +363,23 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(listed, there)
         print("M_EVERY_FILE_IN_THE_TOC")
 
+    def test_N_keptAfterTheRegistryForgot(self) -> None:
+        """the next job of the tape recycles the finished entries: the job and its files still know how they ended"""
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            Job.limit = 1
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE)
+            job.queue()
+            write2 = [e for phase, e in job.folder.files[1].entries if phase is FileState.WRITE][0]
+            write2.prepare = lambda: os.remove(job.folder.files[1].path.path)
+            self.assertTrue(job.wait(60))
+
+            Job.NewList(job.toc.header.fingerprint)
+            self.assertFalse(set(job.entries) & set(Job.Registry(td.id)))
+            self.assertEqual(job.state, "FAILED")
+            self.assertEqual([f.state for f in job.folder.files], [FileState.IDLE, FileState.ERROR, FileState.ERROR])
+            self.assertEqual(job._asdict()["state"], "FAILED")
+        print("N_KEPT_AFTER_THE_REGISTRY_FORGOT")
+
 if __name__ == "__main__":
     unittest.main()

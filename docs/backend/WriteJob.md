@@ -33,6 +33,8 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
   write protect switch set.
 - **A tape job belongs to the fingerprint of its tape** (`Job.NewList()`): a second job of the same tape is refused
   with `JobBusy` while the first runs.
+- **The job keeps its entries**, and so do its files ([File](File.md)): `state` and `_asdict()` do not depend on the
+  registry, which recycles them with the next job of the tape.
 - **Encryption is the default.** Without a passphrase the request is refused ("Passphrase for encryption required")
   unless `unencrypted=True`; then the TOC removes all encryption and a passphrase is refused as well.
 - **Nothing is spread over tapes.** The files must fit the native capacity of the tape, if that is known.

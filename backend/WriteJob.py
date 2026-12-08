@@ -7,7 +7,7 @@ from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
 from backend.Fingerprint import Fingerprint
 from backend.Folder import Folder
-from backend.Job import EntryState, Job
+from backend.Job import Entry, EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
 from backend.TapeDrive import TapeDrive
@@ -36,6 +36,7 @@ class WriteJob:
         self.eject: bool = eject
         self.runlist: str = str(uuid.uuid4())
         self.entries: List[str] = []
+        self._steps: List[Entry] = []   # those of `entries`, kept: the registry may forget them
         self.firstToc: str = ""         # entry id of the write of the first TOC
         self.lastToc: str = ""          # and of the last one
         self.messages: List[str] = []
@@ -101,7 +102,8 @@ class WriteJob:
             if self.eject:
                 self.drive.Eject(runlist=r)                 # only after success: a failed job aborts it
 
-            self.entries = [e.id for e in Job.queue if e.runlist == r]
+            self._steps = [e for e in Job.queue if e.runlist == r]
+            self.entries = [e.id for e in self._steps]
         return self.entries
 
     def wait(self, timeoutSec: float = 0) -> bool:
@@ -109,9 +111,9 @@ class WriteJob:
 
     @property
     def state(self) -> str:
-        if not self.entries:
+        if not self._steps:
             return "NEW"
-        states = [Job.Get(e).state for e in self.entries]
+        states = [e.state for e in self._steps]
         if any(s not in Job.FINISHED for s in states):
             return "RUNNING"
         return "COMPLETED" if all(s is EntryState.COMPLETED for s in states) else "FAILED"
