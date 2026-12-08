@@ -178,6 +178,11 @@ class Job():
         return Job.host + "/poll"
 
     @staticmethod
+    def DriveCaller(drive: str) -> str:
+        "The caller of the look at the TOC of the tape in one drive: its fingerprint is not known yet, the other drives look as well"
+        return Job.host + "/" + drive
+
+    @staticmethod
     def NewList(caller: str, runlist: str = "") -> str:
         """
         The next job list of `caller`: removes the finished Entries of its last one and returns the runlist id.

@@ -37,7 +37,8 @@ has asked for them. The objects above it (`File`, `TapeDrive`, the jobs) only bu
   | Caller | Lists |
   |--------|-------|
   | the fingerprint of a tape | write and restore of that tape. There is no tape job without a fingerprint |
-  | `Job.host` (the machine id) | batch jobs of the host: format, benchmark, the first look at a tape |
+  | `Job.host` (the machine id) | batch jobs of the host: format, benchmark |
+  | `Job.DriveCaller(drive)` (`<host>/<drive id>`) | the look at the TOC of the tape in that drive: its fingerprint is not known yet, and the drives look side by side |
   | `Job.PollCaller()` (`<host>/poll`) | what the host asks on its own: entries without runlist, every urgent entry |
 
   `NewList(caller)` removes the finished entries of that caller and returns a new runlist id; while an entry of the

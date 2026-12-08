@@ -668,6 +668,8 @@ class UT_Job(unittest.TestCase):
         self.assertEqual(Job.NewList("tape-A", "given"), "given")
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             Job.NewList("")
+        callers: set = {Job.DriveCaller("naa.1"), Job.DriveCaller("naa.2"), Job.PollCaller(), Job.host}
+        self.assertEqual(len(callers), 4)                                           # the look of each drive is a list of its own
         print(".BA_NEW_LIST")
 
     def test_BB_recycleKeepsWhatIsNeeded(self) -> None:
