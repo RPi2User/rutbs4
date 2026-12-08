@@ -321,7 +321,8 @@ def post_host_drive_write(drive: int) -> Response:
       The job of the tape: rewind, leading TOC, per file checksum and write, trailing TOC, rewind, eject if asked. It
       continues the look of toc: the last request of the drive must be a toc that found a leading TOC, on the tape that
       is still in the drive; the fingerprint is the one that look found. The source is scanned during the request. The
-      block size comes from the drive, the capacity from the tape.
+      block size comes from the drive, the capacity from the tape. Unencrypted unless a passphrase is given, then
+      AES256CBC unless encryption names another mode; a weak CPU may skip encryption and checksum.
     tags:
       - Drives
     parameters:
@@ -332,16 +333,23 @@ def post_host_drive_write(drive: int) -> Response:
         schema:
           type: object
           required: [source]
+          example: {"source": "/mnt/to_tape", "passphrase": "secret", "encryption": "AES256CBC"}
           properties:
             source:
               type: string
               description: the directory to write, sub directories included
             passphrase:
               type: string
-              description: the passphrase of the tape, required unless unencrypted
-            unencrypted:
-              type: boolean
-              default: false
+              description: the passphrase of the tape; without one the tape is written unencrypted
+            encryption:
+              type: string
+              enum: [NONE, AES128CBC, AES256CBC, AES128CTR, AES256CTR]
+              description: in any case; AES256CBC with a passphrase, NONE without one. A mode needs a passphrase, NONE takes none
+            checksum:
+              type: string
+              enum: [MD5, SHA256, SHA512, NONE]
+              default: SHA256
+              description: in any case; NONE leaves the files of a restore unchecked
             eject:
               type: boolean
               default: false
@@ -350,7 +358,7 @@ def post_host_drive_write(drive: int) -> Response:
       202:
         description: queued
       400:
-        description: refused, the answer says why (the body, no passphrase, passphrase and unencrypted, a source that cannot be scanned or holds what is no regular file)
+        description: refused, the answer says why (the body, an unknown encryption or checksum, a mode without a passphrase, NONE with one, a source that cannot be scanned or holds what is no regular file)
       404:
         description: no such drive, or it is gone
       409:
