@@ -491,10 +491,14 @@ class Host:
                 Log.get("TAPE").error(LogEntry("ASK", drive.path, state="FAILED", details=(f"{type(ex).__name__}: {ex}",)),
                                       exc_info=True)
 
-    @staticmethod
-    def _describe(drive: TapeDrive) -> dict:
+    def _describe(self, drive: TapeDrive) -> dict:
+        "The drive, and what the look at the TOC of its tape found: `toc` is null until there is a look of this tape."
         try:
-            return drive._asdict()
+            data: dict = drive._asdict()
+            look: ReadJob | None = self.looks.get(drive.id)
+            data["toc"] = None if look is None or look.tape is not drive.tape else {
+                "state": look.state, "fingerprint": look.fingerprint, "header": look.header, "messages": look._asdict()["messages"]}
+            return data
         except Exception as ex:     # it stays in the list, with what is wrong with it
             return {"environment": {"path": drive.path}, "error": type(ex).__name__ + ": " + str(ex)}
 

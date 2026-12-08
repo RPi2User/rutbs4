@@ -689,6 +689,8 @@ class UT_Host(unittest.TestCase):
         with open(drive.path, "w") as f:            # the device is a file: a formatted tape
             f.write(blankToc(drive, "tape-1"))
         self.assertEqual((Job.queue, host.looks), ([], {}))        # no tape: nothing to look at
+        toc = lambda: json.loads(host.drive(0).get_data(as_text=True))["tape_drive"]["toc"]
+        self.assertIsNone(toc())
 
         drive._tape.state = E_Tape.ONLINE
         host.reservation(0, reserve=False)
@@ -700,10 +702,14 @@ class UT_Host(unittest.TestCase):
         self.assertEqual([(e.action, e.caller) for e in Job.queue],
                          [(a, Job.DriveCaller(drive.id)) for a in ("REWIND", "READ", "REWIND", "CHECK")])
         self.assertEqual(host.job(0).status_code, 204)             # no request of a client
+        self.assertEqual(toc()["state"], "RUNNING")
         self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
         host.beat()
         self.assertIs(host.looks[drive.id], look)                   # once per tape
         self.assertEqual((look.state, look.fingerprint), ("OPEN", "tape-1"))
+        seen: dict = json.loads(host.drives().get_data(as_text=True))["tape_drives"][0]["toc"]
+        self.assertEqual((seen["state"], seen["fingerprint"], seen["header"]["state"], seen["messages"]), ("OPEN", "tape-1", "BLANK", []))
+        self.assertEqual(toc(), seen)                                # the drive in the snapshot and as it is now
 
         source: str = os.path.join(self.tmp, "in")
         os.makedirs(source)
@@ -728,7 +734,10 @@ class UT_Host(unittest.TestCase):
         self.assertTrue(Job.Wait([e.id for e in failed._look], 10))
         host.beat()
         self.assertIs(host.looks[drive.id], failed)                 # not asked again and again
-        self.assertEqual(failed.state, "FAILED")
+        self.assertEqual((toc()["state"], toc()["fingerprint"]), ("FAILED", ""))
+        self.assertEqual(toc()["messages"], ["Cannot read the first TOC: the first tape file is not a tbkd TOC"])
+        drive._tape = Tape()                        # another tape: what was found belongs to the one before
+        self.assertIsNone(toc())
         print(".BA_HEARTBEAT_LOOKS")
 
 if __name__ == '__main__':
