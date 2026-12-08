@@ -47,7 +47,7 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
 job = WriteJob("/data/in", drive, "passphrase", tocDir="/var/lib/tbkd/tocs")   # scans the folder, makes the keys
 job.queue()        # checks, reads the leading TOC, queues everything; ValueError or JobBusy if refused
 job.wait()         # or poll job.state: NEW, RUNNING, COMPLETED, FAILED
-print(job)         # state, source, fingerprint, messages, per file id, path and state
+print(job)         # state, source, encryption, checksum, fingerprint, messages, per file id, path and state
 ```
 
 `WriteJob(inputDir, tapeDrive, passphrase, tocDir="", checksum=SHA256, encryption=AES256CBC, eject=False, unencrypted=False)`.

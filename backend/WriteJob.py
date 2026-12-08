@@ -127,6 +127,8 @@ class WriteJob:
             "runlist": self.runlist,
             "state": self.state,
             "source": self.folder.path,
+            "encryption": self.folder.encMode.name,
+            "checksum": self.folder.checksumType.name,
             "fingerprint": self.toc.header.fingerprint,
             "drive": self.drive.id,
             "messages": self.messages,

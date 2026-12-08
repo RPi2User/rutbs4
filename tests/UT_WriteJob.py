@@ -244,6 +244,7 @@ class UT_WriteJob(unittest.TestCase):
             job.queue()
             self.assertTrue(job.wait(60))
             self.assertEqual(job.state, "COMPLETED", str(job))
+            self.assertEqual(job._asdict()["encryption"], "NONE")                    # what the TOC says, not the mode asked for
 
             commands: list = self._tapeCommands(job)
             self.assertEqual(len(commands), 7)
@@ -300,6 +301,7 @@ class UT_WriteJob(unittest.TestCase):
             rewinds: int = len(self._log(tmp))
             looked.queue("seen-before")                         # from a look that is done: the tape is not read first
             self.assertEqual((looked.toc.header.fingerprint, looked._asdict()["source"]), ("seen-before", src))
+            self.assertEqual((looked._asdict()["encryption"], looked._asdict()["checksum"]), ("AES256CBC", "SHA256"))
             self.assertTrue(looked.wait(60))
             self.assertEqual(len(self._log(tmp)) - rewinds, 2)  # its own rewinds, none of a look
             with open(td.path) as f:
