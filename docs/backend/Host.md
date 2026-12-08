@@ -96,8 +96,8 @@ The rest of the drive control through the API:
 
 1. `write`, then `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject, load
    and toc (which tape state it takes, what it refuses). `restore` continues the `OPEN` job of `toc` with the
-   passphrase and the target; it and `write` must keep their entries as `ReadJob` does for the look, and so must
-   `File` ([ReadJob](ReadJob.md)), or `job` loses them with the registry.
+   passphrase and the target. The jobs and their files keep their entries, so `job` answers after the registry
+   forgot them.
 2. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
    entries were flushed unfinished stays `RUNNING`, and `toc` is refused behind it.
 3. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
