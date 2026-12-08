@@ -135,7 +135,10 @@ class UT_Tbkd(unittest.TestCase):
         self.assertEqual(self.client.post("/host/drives/0/write", json={}).get_data(as_text=True), "Write refused: no source")
         response = self.client.post("/host/drives/0/write", json={"source": self.tmp, "passphrase": "x"})
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "Write refused: the job of the drive is still running"))
-        for method, path in (("post", "restore"), ("post", "format"), ("post", "benchmark"),
+        self.assertEqual(self.client.post("/host/drives/0/restore", data="no JSON").get_data(as_text=True), "Restore refused: the body is no JSON object")
+        response = self.client.post("/host/drives/0/restore", json={"target": self.tmp})
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "Restore refused: the job of the drive is still running"))
+        for method, path in (("post", "format"), ("post", "benchmark"),
                              ("post", "cancel"), ("post", "abort")):
             response = getattr(self.client, method)("/host/drives/0/" + path, json={})
             self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: " + path))

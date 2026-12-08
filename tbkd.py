@@ -292,7 +292,7 @@ def post_host_drive_toc(drive: int) -> Response:
 @app.get("/host/drives/<int:drive>/job")
 def get_host_drive_job(drive: int) -> Response:
     """
-    The last request of the drive (toc, write; later restore, format, benchmark) and how it went
+    The last request of the drive (toc, write, restore; later format, benchmark) and how it went
     ---
     description: >-
       The job keeps what it did, also after its entries left /host/jobs. state is NEW, RUNNING, OPEN (the leading TOC
@@ -367,20 +367,16 @@ def post_host_drive_write(drive: int) -> Response:
     return host.write(drive, request.get_json(silent=True))
 
 
-# Not built yet: the paths below describe what is planned and answer 501 until then.
-
-
-
-
 @app.post("/host/drives/<int:drive>/restore")
 def post_host_drive_restore(drive: int) -> Response:
     """
-    Restore the whole tape into a directory, after toc. Not built yet
+    Restore the whole tape into a directory; queued, not waited for: job shows how it went
     ---
     description: >-
-      Planned: 202, the job of the tape: every file is read, decrypted and checked; the trailing TOC decides whether the
-      result can be trusted. 400 for a wrong passphrase (nothing is queued, ask again); 409 while a job of the tape runs,
-      if a file exists in the target or the target is too small.
+      The job of the tape: every file is read, decrypted and compared with its checksum; the trailing TOC decides
+      whether the result can be trusted. It continues the look of the drive (the heartbeat reads the TOC of every new
+      tape, or toc): the passphrase opens the TOC that look kept, nothing is read from the tape before the job runs, and
+      a wrong passphrase queues nothing. The look stays for the next request.
     tags:
       - Drives
     parameters:
@@ -391,20 +387,32 @@ def post_host_drive_restore(drive: int) -> Response:
         schema:
           type: object
           required: [target]
+          example: {"target": "/mnt/restore", "passphrase": "secret"}
           properties:
             target:
               type: string
               description: the directory to restore into, it must not hold the files yet
             passphrase:
               type: string
-              description: the passphrase of the tape, not needed for an unencrypted one
+              description: the passphrase of an encrypted tape; an unencrypted one takes none
+            validate:
+              type: boolean
+              default: true
+              description: false compares no file with its checksum, at the request's own risk; the trailing TOC still decides
     responses:
+      202:
+        description: queued
+      400:
+        description: refused, the answer says why (the body, an encrypted tape without a passphrase, a plain one with one, a wrong passphrase)
       404:
         description: no such drive, or it is gone
-      501:
-        description: not built yet
+      409:
+        description: refused, the answer says why (the leading TOC of this tape is not read yet or was not found, the drive has orders, its job is still running, a job of the tape runs, the tape is blank or its write failed, a file exists in the target, the target is too small or cannot be made)
     """
-    return host.planned(drive, "restore")
+    return host.restore(drive, request.get_json(silent=True))
+
+
+# Not built yet: the paths below describe what is planned and answer 501 until then.
 
 
 @app.post("/host/drives/<int:drive>/format")
