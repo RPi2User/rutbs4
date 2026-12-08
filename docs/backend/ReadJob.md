@@ -25,7 +25,7 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
   format. A cartridge memory with another fingerprint is reported in `messages` and the log, and stops nothing.
 - **The job keeps its entries** and what it found, so `state` and `_asdict()` do not depend on the registry: the next
   job of the host forgets the entries of the look, `GET /host/drives/<drive>/job` still shows it. The files of a
-  restore still read theirs from the registry ([File](File.md)).
+  restore keep theirs as well ([File](File.md)).
 - **The trailing TOC decides.** It must be a TOC, open with the same passphrase, describe the same plan
   (`TableOfContent.differences()`) and say `COMPLETE`. Otherwise the job is `FAILED`: "The tape is not valid", and
   "The files in the target must not be trusted", whatever the files look like. There is no fallback to a copy in the
@@ -79,8 +79,7 @@ checksum differs. `_asdict()`: `runlist` (of the look until a restore is queued)
 - Restore modification time and permissions (not in the TOC yet), and a single file.
 - `queue()` creates every target file empty. A cancel has to delete these as well, not only the file being written.
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
-- A REST path for the restore (`toc` is the look). Before it: `File` keeps its entries as the job does, or the files
-  of a restore lose their results when the registry forgets them.
+- A REST path for the restore (`toc` is the look).
 - A job whose entries were flushed unfinished stays `RUNNING` (cancel and abort, [Job](Job.md)).
 
 ## Tests

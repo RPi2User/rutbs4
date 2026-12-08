@@ -5,7 +5,7 @@
 ## Purpose
 
 A file goes through every phase itself: its checksum is made, it is written to tape encrypted, it is read back
-decrypted and its checksum is compared. `File` builds each phase as one job entry, keeps the ids, and derives its
+decrypted and its checksum is compared. `File` builds each phase as one job entry, keeps the entry, and derives its
 state and results from them. Its JSON is the entry of the file in the TOC.
 
 ## Design
@@ -14,6 +14,9 @@ state and results from them. Its JSON is the entry of the file in the TOC.
   entry id; the next phase passes it as `dependsOn`. There is no second, blocking way to run a phase.
 - **The state is derived, never set.** Reading `state`, `cksum` or `encryption_scheme` takes over the results of
   finished entries first, so nothing is stale.
+- **The file keeps its entries** (`entries`, the phase and its `Entry`), not their ids: the registry may forget a
+  finished entry before anybody read the file (the next job of the tape or host recycles it), and its result still
+  counts. An entry flushed unfinished never ends and says nothing (`Job.Flushed()`).
 - **No encrypted copy.** Encryption and decryption are part of the tape step (see [Encryption](Encryption.md)); the
   original is never touched.
 - **A phase with nothing to do returns `dependsOn`** (checksum `NONE`, and `Write`/`Read` of an empty plain file), so

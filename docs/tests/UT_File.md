@@ -9,6 +9,7 @@
 | `AD_Delete` | `remove()` deletes and marks the file `REMOVED` | |
 | `AE_ReadSize` | a file that grew is measured again | |
 | `BA_stateIsDerived` | the state follows the job entries, nothing is set by hand | |
+| `BI_keptAfterTheRegistryForgot` | a checksum made and one failed still count after the registry forgot them; one flushed unfinished says nothing | the next job recycles the entries before anybody read the file |
 | `BB_nothingToDoPassesOn` | a phase without work returns `dependsOn` and queues nothing | the chain stays intact |
 | `BC_tapeAndBack` | write, read back, checksum matches, per mode | |
 | `BD_damagedTape` | a byte changed on tape: `MISMATCH` (plain and CTR) | damage must be noticed |
