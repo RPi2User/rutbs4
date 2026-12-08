@@ -12,8 +12,8 @@ end.
 
 - **The heartbeat looks, the requests read.** Every 30 s (`HEARTBEAT`) a beat clears what the previous one asked
   from the job registry (`Job.Recycle(PollCaller)`; rewind, eject and load belong to it), searches the drives (a new
-  one is reserved at once), polls every idle drive (`TapeDrive.poll()`), and takes load, memory, mounts and the job
-  summary. `status`, `drives` and `mounts` answer from that snapshot with its timestamp; nobody is asked during a
+  one is reserved at once), polls every idle drive (`TapeDrive.poll()`), reads the TOC of every tape it has not
+  looked at (below), and takes load, memory, mounts and the job summary. `status`, `drives` and `mounts` answer from that snapshot with its timestamp; nobody is asked during a
   request. A drive with orders is never asked. The drives keep their steps until they have taken them over
   ([TapeDrive](TapeDrive.md)), so the beat may forget them in any order.
 - **The host is online whatever its drives do.** A search that fails, a drive that cannot be set up or described:
@@ -50,33 +50,40 @@ end.
 - Configuration (thread limit, later paths) is set at run time through the API and held in memory; the frontend
   provides it. Clients (GUI, CLI) live outside this repository.
 - Long operations will not block a request: a `POST` returns the job, its progress is polled (`GET /host/jobs`).
-- **A request of a drive is a job, and the drive keeps the last one.** `toc` queues the look at the leading TOC
-  ([ReadJob](ReadJob.md) `look()`, a job of the host) and answers 202 at once. `job` shows the last request of the
+- **The heartbeat reads the TOC of every tape it has not looked at**, so the tape is known when a client asks:
+  rewind, read, rewind, check ([ReadJob](ReadJob.md) `look()`, a list of the drive, `Job.DriveCaller()`, so the
+  drives look side by side). Once per tape, however it went: a tape without a TOC is `FAILED` and not read again
+  until the drive finds another tape. Not for a released drive, not while the drive has orders or its job runs.
+  A tape that was just found has its chip read first, so the look comes with the next beat, within about a minute.
+  The look of each drive is kept in `looks`, apart from the last request of a client: `job` keeps showing a write
+  while the heartbeat looks again after it. The drive is described with what the look found (`toc`: `state`,
+  `fingerprint`, `header`, `messages`; `null` until there is a look of this tape), in the snapshot and as it is now.
+- **A request of a drive is a job, and the drive keeps the last one.** `toc` reads the TOC again on request, the
+  same look as the heartbeat's, and answers 202 at once. `job` shows the last request of the
   drive and its job: `RUNNING`, then `OPEN` with the header of the leading TOC, or `FAILED` with the reason. The job
-  keeps its entries and what it found, so the answer stays when the registry forgets the entries (the next job of
-  the host does). The requests are kept by the id of the drive while tbkd runs; `job` answers 204 for a drive that
+  keeps its entries and what it found, so the answer stays when the registry forgets the entries (the next look of
+  the drive does). The requests are kept by the id of the drive while tbkd runs; `job` answers 204 for a drive that
   had none.
 - **`toc` has its own rule, like the steps:** refused (409, with the reason) while the drive has orders, while its
-  last job still runs (`job` would lose it), while another job of the host runs (a format, or the TOC of another
-  drive: `JobBusy`), and without a usable tape (`NO_TAPE`, `UNLOADED`, `NOT_READY`; the drive is asked right before,
+  last job still runs (`job` would lose it), and without a usable tape (`NO_TAPE`, `UNLOADED`, `NOT_READY`; the drive is asked right before,
   `requireTape()`). A tape without a cleanly read leading TOC is no refusal: the job is `FAILED` and says why, the
   tape needs a format.
-- **`write` continues the look of `toc`** and takes the fingerprint it found ([ReadJob](ReadJob.md)
-  `fingerprint`): it reads nothing first and answers 202 at once, a job of the tape ([WriteJob](WriteJob.md)
-  `queue(fingerprint)`). The last request of the drive must be a `toc` that is `OPEN`, on the tape object the look
-  described: the drive replaces it when it finds another tape (eject, load, a change the heartbeat sees). Otherwise
-  409: no `toc` since the last job of the drive (also after a write: the next one looks again), the reason of a
-  failed one, or "the tape changed since its toc". The source is scanned during the request, without the lock, so
-  the drives go on and what it refuses comes back at once; then the rule is asked again under the lock and the job
-  queued. 400 for the request itself: the body (a JSON object, `source`, each field of its type), the passphrase
-  rules, a source that cannot be scanned or holds what is no regular file.
+- **`write` continues the look of the drive** (the heartbeat's or `toc`'s) and takes the fingerprint it found
+  ([ReadJob](ReadJob.md) `fingerprint`): it reads nothing first and answers 202 at once, a job of the tape
+  ([WriteJob](WriteJob.md) `queue(fingerprint)`). The look must be `OPEN` and of the tape object in the drive: the
+  drive replaces it when it finds another tape (eject, load, a change the heartbeat sees). Otherwise 409: "the
+  leading TOC of this tape is not read yet" (the heartbeat reads it, or `toc`), or the reason of a failed look. A
+  write replaces the TOC, so its look is dropped and the heartbeat looks again after it. The source is scanned during
+  the request, without the lock, so the drives go on and what it refuses comes back at once; then the rule is asked
+  again under the lock and the job queued. 400 for the request itself: the body (a JSON object, `source`, each field
+  of its type), the passphrase rules, a source that cannot be scanned or holds what is no regular file. 409 for what
+  the tape or the drive says: the rule of `toc` (orders, its job runs), no usable tape, write protected, no files,
+  they do not fit, a job of the tape runs (`JobBusy`).
 - **`write` encrypts only with a passphrase, and checksums unless told not to.** Without a passphrase the tape is
   written unencrypted; with one in AES256CBC unless `encryption` names another mode. `checksum` is SHA256 unless
   named; `NONE` is allowed and leaves the files of a restore unchecked. Nothing is required by law: a host with a weak
   CPU may skip both. A mode without a passphrase or `NONE` with one is 400; names count in any case, `null` is a
-  field not given. The command line keeps its own default, AES256CBC ([WriteJob](WriteJob.md)). 409 for what the tape or the drive says:
-  the rule of `toc` (orders, its job runs), no usable tape, write protected, no files, they do not fit, a job of the
-  tape runs (`JobBusy`).
+  field not given. The command line keeps its own default, AES256CBC ([WriteJob](WriteJob.md)).
 - **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
   `restore`, `format`, `benchmark`, `cancel` and `abort`; until each is built it answers 501.
 
@@ -89,7 +96,7 @@ end.
 | `version()` | `GET /host/version` | `{"name": "tbkd", "version": "4.0.0", "word": 16384}` |
 | `status()` | `GET /host/status` | `timestamp`, `hostname`, `host_uuid`, `ip_addr`, `uptime`, `cpu_by_core`, `thread_count`, `thread_limit`, `mem`, `load`, `tape_drives`, `mounts`, `jobs`, `errors`, `last_response` |
 | `drives()` | `GET /host/drives` | `timestamp`, `tape_drives` (`null` where a drive is gone), `messages`; 204 without drives and without errors |
-| `drive(index)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown or gone drive |
+| `drive(index)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now, with `toc`; 404 for an unknown or gone drive |
 | `rewind(index)`, `eject(index)`, `load(index)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 with the reason |
 | `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
 | `toc(index)` | `POST /host/drives/<drive>/toc` | 202, queued; 409 with the reason |
@@ -105,33 +112,35 @@ end.
 
 `Host(machine_id, pool, tocDir)`: the machine id file, what finds the drives (the tests hand in a fake pool), and
 the TOC library, which `start()` creates. `beat()` is one heartbeat; `start()` / `stop()` run them in a thread.
-`requests` holds the last request of each drive and its job, by the id of the drive.
+`requests` holds the last request of a client for each drive and its job, `looks` the last look at the TOC of
+its tape, both by the id of the drive.
 
 ## TODO
 
 The rest of the drive control through the API:
 
 1. `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject, load, toc and
-   write (which tape state it takes, what it refuses). `restore` continues the `OPEN` job of `toc` with the
+   write (which tape state it takes, what it refuses). `restore` continues the `OPEN` look of the drive with the
    passphrase and the target, as `write` does (`_looked()`). The jobs and their files keep their entries, so `job`
    answers after the registry forgot them.
 2. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
    entries were flushed unfinished stays `RUNNING`, and `toc` is refused behind it.
 3. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
-4. A released drive: it still takes rewind, eject, load and toc, and the heartbeat still asks it. Leave it alone
-   until `reserve`, so a `dd` by hand works while tbkd runs.
+4. A released drive: it still takes rewind, eject, load and toc, and the heartbeat still asks it (it does not read
+   its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
 5. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc` and `write` through the API.
+6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look and `write` through the API.
 7. When 1 and 2 are built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:
 
 - Decrypting and importing a TOC through the API.
 - The machine id file as a command line argument; the heartbeat interval through the API.
-- A tape swapped between two beats that looks the same keeps the old chip data until a job asks. A `write` after
-  the `toc` of the tape before it would give it that fingerprint: the write does not read the leading TOC again.
-- Only one job of the host at a time: the `toc` of one drive is refused while another drive reads its TOC or a
-  format runs. The caller of the look could be the host and the drive.
+- A tape swapped between two beats that looks the same keeps the old chip data and the old look until a job asks.
+  A `write` after the look at the tape before it would give it that fingerprint: the write does not read the
+  leading TOC again.
+- Format and benchmark are still lists of the host (`Job.host`): one at a time on the host. As lists of their drive
+  (`Job.DriveCaller()`) they could run side by side, as the looks do.
 - From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,
   eject and load as one method (toc is a fourth with its own rule); 6, `Occupied()` checked once; 10, the name of
   `heartbeat()`.
