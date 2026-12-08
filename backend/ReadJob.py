@@ -22,6 +22,7 @@ class ReadJob:
     """
 
     TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (256 MiB of 64K blocks)
+    UNCHECKED: str = "The files were not compared with their checksums: validate was false"
 
     def __init__(self, tapeDrive: TapeDrive, targetDir: str = "", tocDir: str = ""):
         self.drive: TapeDrive = tapeDrive
@@ -42,6 +43,7 @@ class ReadJob:
         self._plan: dict = {}       # the same one, opened
         self._passphrase: str = ""  # needed again for the last TOC, dropped afterwards
         self._opened: bool = False
+        self.validate: bool = True          # compare every file with its checksum; false only if the request says so
 
     # === STEP 1: THE TOCS ====================================================
 
@@ -102,6 +104,16 @@ class ReadJob:
         else:
             self._first, self.header, self._opened = text, header, True
             self._compare(header["fingerprint"])
+
+    @classmethod
+    def after(cls, look: "ReadJob", targetDir: str) -> "ReadJob":
+        "A restore that starts from a look that is done: what it found is not read again, and the look stays open for the next request."
+        if look.state != "OPEN":
+            raise RuntimeError("The look found no leading TOC")
+        job: ReadJob = cls(look.drive, targetDir, look.tocDir)
+        job._look, job._lookList, job._first, job._opened = look._look, look._lookList, look._first, True
+        job.header, job.fingerprint, job.tape, job.messages = look.header, look.fingerprint, look.tape, list(look.messages)
+        return job
 
     def open(self) -> dict:
         "The look, waited for: the header of the leading TOC. RuntimeError with the reason if there is none."
@@ -169,7 +181,8 @@ class ReadJob:
                 self.messages.append(message)
                 Log.get("TOC").error(LogEntry("KEEP", "TOCs", state="FAILED", details=(message,)))
 
-    def queue(self, passphrase: str = "") -> List[str]:
+    def queue(self, passphrase: str = "", validate: bool = True) -> List[str]:
+        "Restores every file. `validate=False` compares no checksum, which the request may ask for; the trailing TOC still decides."
         if self.entries:
             raise RuntimeError("This job is queued already")
         if not self._opened:
@@ -188,10 +201,16 @@ class ReadJob:
         entries: List[dict] = plan["body"]["folder"]["files"]
         self._check(entries)
         files: List[File] = [File.Restore(e, self.targetDir) for e in entries]     # ValueError: nothing is created before this
+        if not validate:
+            for f in files:
+                f.cksum.setType(ChecksumType.NONE)      # no checksum in the pipe, nothing to compare
 
         with Job.lock:      # a job of the tape: it replaces the results of the last one, JobBusy while that one runs
             r: str = Job.NewList(plan["header"]["fingerprint"], self.runlist)
             d: TapeDrive = self.drive
+            self.validate = validate
+            if not validate:
+                self.messages.append(self.UNCHECKED)
             self._plan = plan
             self._passphrase = passphrase
             self.files = files
@@ -245,6 +264,7 @@ class ReadJob:
             "state": state,
             "drive": self.drive.id,
             "target": self.targetDir,
+            "validate": self.validate,
             "header": self.header,
             "messages": self.messages + why,
             "files": [{"id": f.id, "path": f.path.relPath, "state": f.state.name, "messages": f.state_msg} for f in self.files],

@@ -383,6 +383,45 @@ class UT_ReadJob(unittest.TestCase):
                 self.assertTrue(data["messages"][0].startswith("Cannot read the first TOC: " + why), data["messages"])
         print("DI_LOOK")
 
+    def test_DJ_afterTheLook(self) -> None:
+        """
+        A restore starts from a look that is done and reads it not again; the look stays open for the next one.
+        validate=False compares no checksum: a damaged file is not noticed, as asked. The trailing TOC still decides.
+        """
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, write = self._written(tmp, unencrypted=True)
+            with open(os.path.join(td.directory, "1"), "r+b") as f:     # the largest file, plain on the tape
+                f.seek(100)
+                f.write(b"\xff\xff\xff\xff")
+            look: ReadJob = ReadJob(td)
+            self.assertTrue(Job.Wait(look.look(), 60))
+            td.reads = []
+
+            blind: ReadJob = ReadJob.after(look, os.path.join(tmp, "blind"))
+            self.assertEqual((blind.state, blind.fingerprint, blind.header, blind.tape), ("OPEN", look.fingerprint, look.header, look.tape))
+            blind.queue("", validate=False)
+            self.assertTrue(blind.wait(60))
+            self.assertEqual(blind.state, "COMPLETED", str(blind))
+            self.assertEqual((blind.messages, blind._asdict()["validate"]), ([ReadJob.UNCHECKED], False))
+            self.assertFalse(any("sha256" in e.command.cmd for e in blind._steps))            # no checksum made
+            self.assertEqual(td.reads[0:2], ["0", "1"])                                         # past the first TOC once: not looked at again
+            self.assertEqual(look.state, "OPEN")                                                 # the look stays for the next one
+
+            checked: ReadJob = ReadJob.after(look, os.path.join(tmp, "checked"))
+            checked.queue("")
+            self.assertTrue(checked.wait(60))
+            self.assertEqual(checked.state, "FAILED")                                            # the same damage, now found
+            self.assertIn(FileState.MISMATCH, [f.state for f in checked.files])
+            self.assertTrue(checked._asdict()["validate"])
+
+            with open(os.path.join(td.directory, "0"), "w") as f:
+                f.write("no TOC")
+            failed: ReadJob = ReadJob(td)
+            self.assertTrue(Job.Wait(failed.look(), 60))
+            with self.assertRaisesRegex(RuntimeError, "no leading TOC"):
+                ReadJob.after(failed, os.path.join(tmp, "none"))
+        print("DJ_AFTER_THE_LOOK")
+
     def test_DF_wrongPassphraseAndBlocksize(self) -> None:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
             td, _ = self._written(tmp)
