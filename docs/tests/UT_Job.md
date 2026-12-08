@@ -30,7 +30,7 @@
 | `AX_deadlineOfQueuedWork` | a queued entry past its deadline is `KILLED`, its runlist aborted, the next entry of the drive runs | a hung rewind must not hold the drive's queue |
 | `AY_idleDriveIsFedFirst` | a waiting drive gets only what it needs; a running drive holds nothing back | later checksums must not take the disk from the file the drive waits for |
 | `AZ_journal`, `BA_urgent_is_debug` | start and end of every entry in the domain `JOB`; urgent ones only with DEBUG | concurrency can be read from the log |
-| `BA_newListReplacesTheResultsOfACaller` | results stay until the caller's next list; a running job refuses a new one (`JobBusy`); other callers are untouched | two requests for one tape must not interleave |
+| `BA_newListReplacesTheResultsOfACaller` | results stay until the caller's next list; a running job refuses a new one (`JobBusy`); other callers are untouched; the look of each drive has a caller of its own | two requests for one tape must not interleave |
 | `BB_recycleKeepsWhatIsNeeded` | only finished entries go, none that another one waits for | |
 | `BC_waitAndRunSurviveRecycling` | `Run()` and `Wait()` get their result while the heartbeat recycles | the heartbeat runs at any time |
 | `BD_errorArchive` | a failed list is archived once when it ended; the same failure counts up; deleted by hand | |
