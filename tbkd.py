@@ -265,27 +265,54 @@ def post_host_drive_reserve(drive: int) -> Response:
     return host.reservation(drive, reserve=True)
 
 
-# Not built yet: the paths below describe what is planned and answer 501 until then.
-
 @app.post("/host/drives/<int:drive>/toc")
 def post_host_drive_toc(drive: int) -> Response:
     """
-    Read the leading TOC, to see which tape it is before a restore asks for the passphrase. Not built yet
+    Read the leading TOC, to see which tape it is before a restore asks for the passphrase; queued, not waited for: job shows how it went
     ---
     description: >-
-      Planned: 202, a job of the host (rewind, read the leading TOC, rewind); then job holds the header: fingerprint,
-      created, hostname, body_cipher. A tape without a cleanly read leading TOC needs a format.
+      A job of the host: rewind, read the leading TOC, rewind, check. Then job is OPEN and holds the header
+      (fingerprint, created, hostname, body_cipher, ...), or FAILED and says why: a tape without a cleanly read
+      leading TOC needs a format.
     tags:
       - Drives
     parameters:
       - $ref: '#/parameters/drive'
     responses:
+      202:
+        description: queued
       404:
         description: no such drive, or it is gone
-      501:
-        description: not built yet
+      409:
+        description: refused, the answer says why (the drive has orders, its job is still running, another job of the host runs, no tape, the cartridge is not loaded, the drive is loading or unloading)
     """
-    return host.planned(drive, "toc")
+    return host.toc(drive)
+
+
+@app.get("/host/drives/<int:drive>/job")
+def get_host_drive_job(drive: int) -> Response:
+    """
+    The last request of the drive (toc; later write, restore, format, benchmark) and how it went
+    ---
+    description: >-
+      The job keeps what it did, also after its entries left /host/jobs. state is NEW, RUNNING, OPEN (the leading TOC
+      is read, a restore may follow), COMPLETED or FAILED; messages say why; files are those of a restore.
+    tags:
+      - Drives
+    parameters:
+      - $ref: '#/parameters/drive'
+    responses:
+      200:
+        description: timestamp, request (toc) and job with runlist, state, drive, target, header (of the leading TOC), messages and files (id, path, state, messages)
+      204:
+        description: the drive had no request since tbkd started
+      404:
+        description: no such drive, or it is gone
+    """
+    return host.job(drive)
+
+
+# Not built yet: the paths below describe what is planned and answer 501 until then.
 
 
 @app.post("/host/drives/<int:drive>/write")
@@ -430,27 +457,6 @@ def post_host_drive_benchmark(drive: int) -> Response:
         description: not built yet
     """
     return host.planned(drive, "benchmark")
-
-
-@app.get("/host/drives/<int:drive>/job")
-def get_host_drive_job(drive: int) -> Response:
-    """
-    The last request of the drive (toc, write, restore, format, benchmark) with its state and result. Not built yet
-    ---
-    description: >-
-      Planned: 200 with state (NEW, OPEN, RUNNING, COMPLETED, FAILED), messages and per file id, path and state; 204 if
-      the drive had no request since tbkd started. The entries are in /host/jobs.
-    tags:
-      - Drives
-    parameters:
-      - $ref: '#/parameters/drive'
-    responses:
-      404:
-        description: no such drive, or it is gone
-      501:
-        description: not built yet
-    """
-    return host.planned(drive, "job")
 
 
 @app.post("/host/drives/<int:drive>/cancel")

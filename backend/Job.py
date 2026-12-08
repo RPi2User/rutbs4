@@ -236,6 +236,12 @@ class Job():
             return any(e.tape == tape and e.state not in Job.FINISHED for e in Job.queue)
 
     @staticmethod
+    def Orders(tape: str) -> List[Entry]:
+        "The Entries of this drive that wait or run, in queue order, whoever queued them: what `Occupied()` sees."
+        with Job.lock:
+            return [e for e in Job.queue if e.tape == tape and e.state not in Job.FINISHED]
+
+    @staticmethod
     def Failed(runlist: str) -> bool:
         """True if an Entry of the runlist failed. Closing steps (always=True) do not count."""
         with Job.lock:

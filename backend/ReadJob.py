@@ -6,7 +6,7 @@ from typing import List
 from backend.Command import Command
 from backend.Checksum import ChecksumType
 from backend.File import File, FileState
-from backend.Job import EntryState, Job
+from backend.Job import Entry, EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.TableOfContent import TableOfContent, TOC_State
@@ -15,21 +15,26 @@ from backend.TapeDrive import TapeDrive
 class ReadJob:
 
     """
-    The restore of a whole tape, in two steps: `open()` reads the leading TOC (no passphrase), `queue(passphrase)`
-    restores every file and lets the trailing TOC decide. See docs/backend/ReadJob.md.
+    The restore of a whole tape, in two steps: `look()` reads the leading TOC (no passphrase; `open()` waits for it),
+    `queue(passphrase)` restores every file and lets the trailing TOC decide. The job keeps its entries: what it says
+    does not depend on the registry. See docs/backend/ReadJob.md.
     """
 
     TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (256 MiB of 64K blocks)
 
-    def __init__(self, tapeDrive: TapeDrive, targetDir: str, tocDir: str = ""):
+    def __init__(self, tapeDrive: TapeDrive, targetDir: str = "", tocDir: str = ""):
         self.drive: TapeDrive = tapeDrive
-        self.targetDir: str = targetDir
+        self.targetDir: str = targetDir     # needed by `queue()` only: a look at the tape has none
         self.tocDir: str = tocDir
         self.runlist: str = str(uuid.uuid4())
         self.entries: List[str] = []
         self.messages: List[str] = []
         self.files: List[File] = []
+        self.header: dict = {}              # of the leading TOC, once it is read
 
+        self._look: List[Entry] = []        # rewind, read, rewind, check of the leading TOC
+        self._lookList: str = ""            # their runlist, a job of the host
+        self._steps: List[Entry] = []       # those of `entries`
         self._first: str = ""       # the first TOC as read from the tape
         self._plan: dict = {}       # the same one, opened
         self._passphrase: str = ""  # needed again for the last TOC, dropped afterwards
@@ -37,10 +42,10 @@ class ReadJob:
 
     # === STEP 1: THE TOCS ====================================================
 
-    def _failure(self, entries: List[str]) -> str:
+    @staticmethod
+    def _failure(entries: List[Entry]) -> str:
         "Why the job failed: the first step that ran and failed. A step that never started only follows (the failure aborts the runlist)."
-        failed: List = [Job.Get(e) for e in entries]
-        failed = [e for e in failed if e.state is EntryState.FAILED and not e.always]
+        failed: List[Entry] = [e for e in entries if e.state is EntryState.FAILED and not e.always]
         for entry in sorted(failed, key=lambda e: not e.command.didRun):       # stable: queue order within each group
             return entry.error or " ".join(entry.command.errorLines()) or ("exit code " + str(entry.command.exitCode) + ": " + entry.command.cmd)
         return "unknown"
@@ -55,9 +60,13 @@ class ReadJob:
         except (LookupError, ValueError):      # not read, not text, not JSON, not a tbkd TOC
             return ""
 
-    def open(self) -> dict:
-        if self._opened:
-            raise RuntimeError("This job is opened already")
+    def look(self) -> List[str]:
+        """
+        Queues the look at the leading TOC and returns at once: `state` is RUNNING, then OPEN with `header`, or FAILED
+        with the reason in `messages`. ValueError without a usable tape, JobBusy while another job of the host runs.
+        """
+        if self._look:
+            raise RuntimeError("This job has looked at the tape already")
         self.drive.requireTape()
 
         d: TapeDrive = self.drive
@@ -68,18 +77,34 @@ class ReadJob:
                 d.Read(runlist=r, count=self.TOC_BLOCKS, affects="first TOC"),
                 d.Rewind(runlist=r, always=True),
             ]
-        Job.Wait(ids)
-        self._first = "" if Job.Failed(r) else self._text(ids[1])     # only a cleanly read one counts
+            ids.append(Job.Add(Command("true"), runlist=r, waitFor=ids[1:], always=True, prepare=self._firstToc, drive=d.id,
+                               action="CHECK", affects="first TOC"))
+            self._lookList = r
+            self._look = [Job.Get(i) for i in ids]
+        return ids
 
-        if not self._first:
-            why: str = self._failure(ids) if Job.Failed(r) else "the first tape file is not a tbkd TOC"
-            raise RuntimeError("Cannot read the first TOC: " + why)
-        header: dict = TableOfContent.readHeader(self._first)
-        if not header.get("fingerprint"):
-            raise RuntimeError("The first TOC has no fingerprint")
-        self._compare(header["fingerprint"])
-        self._opened = True
-        return header
+    def _firstToc(self) -> None:
+        """
+        Runs when the look is over, however it went: the leading TOC, or why there is none. Only a cleanly read one
+        counts. A tape without one is not a failure of the job, it needs a format.
+        """
+        failed: bool = Job.Failed(self._lookList)
+        text: str = "" if failed else self._text(self._look[1].id)
+        header: dict = TableOfContent.readHeader(text) if text else {}
+        if not text:
+            self.messages.append("Cannot read the first TOC: " + (self._failure(self._look) if failed else "the first tape file is not a tbkd TOC"))
+        elif not header.get("fingerprint"):
+            self.messages.append("The first TOC has no fingerprint")
+        else:
+            self._first, self.header, self._opened = text, header, True
+            self._compare(header["fingerprint"])
+
+    def open(self) -> dict:
+        "The look, waited for: the header of the leading TOC. RuntimeError with the reason if there is none."
+        Job.Wait(self.look())
+        if not self._opened:
+            raise RuntimeError(self.messages[0] if self.messages else "The first TOC was not checked: " + self._look[-1].error)
+        return self.header
 
     def _compare(self, fingerprint: str) -> None:
         "The TOC counts. A chip that holds another fingerprint is said, in `messages` and the log, it stops nothing."
@@ -144,6 +169,8 @@ class ReadJob:
             raise RuntimeError("This job is queued already")
         if not self._opened:
             raise RuntimeError("open() the tape first")
+        if not self.targetDir:
+            raise ValueError("No target directory")
 
         plan: dict = TableOfContent.open(self._first, passphrase)       # TOC_WrongPassphrase: nothing is queued
         if plan["header"]["state"] == TOC_State.FAILED.name:
@@ -179,7 +206,8 @@ class ReadJob:
             Job.Add(Command("true"), runlist=r, waitFor=[rewound, self.lastToc], always=True, prepare=self._closing, drive=d.id,
                     action="CLOSE", affects="restore")
 
-            self.entries = [e.id for e in Job.queue if e.runlist == r]
+            self._steps = [e for e in Job.queue if e.runlist == r]
+            self.entries = [e.id for e in self._steps]
         return self.entries
 
     def wait(self, timeoutSec: float = 0) -> bool:
@@ -187,23 +215,32 @@ class ReadJob:
 
     @property
     def state(self) -> str:
-        if not self.entries:
-            return "OPEN" if self._opened else "NEW"
-        if any(Job.Get(e).state not in Job.FINISHED for e in self.entries):
+        "NEW; the look: RUNNING, then OPEN, or FAILED without a leading TOC; the restore: RUNNING, COMPLETED or FAILED"
+        if not self._steps:
+            if not self._look:
+                return "NEW"
+            if self._look[-1].state not in Job.FINISHED:
+                return "RUNNING"
+            return "OPEN" if self._opened else "FAILED"
+        if any(e.state not in Job.FINISHED for e in self._steps):
             return "RUNNING"
-        good: bool = all(Job.Get(e).state is EntryState.COMPLETED for e in self.entries)
+        good: bool = all(e.state is EntryState.COMPLETED for e in self._steps)
         return "COMPLETED" if good and all(f.state is FileState.IDLE for f in self.files) else "FAILED"
 
     def _asdict(self) -> dict:
         state: str = self.state
-        why: List[str] = [self._failure(self.entries)] if state == "FAILED" and Job.Failed(self.runlist) else []
-        if state == "FAILED":
-            why.append("The files in the target must not be trusted")
+        why: List[str] = []
+        if state == "FAILED" and self._steps:
+            failed: bool = any(e.state is EntryState.FAILED and not e.always for e in self._steps)
+            why = ([self._failure(self._steps)] if failed else []) + ["The files in the target must not be trusted"]
+        elif state == "FAILED" and not self.messages:       # the check of the leading TOC broke itself
+            why = ["The first TOC was not checked: " + self._look[-1].error]
         return {
-            "runlist": self.runlist,
+            "runlist": self.runlist if self._steps else self._lookList,
             "state": state,
             "drive": self.drive.id,
             "target": self.targetDir,
+            "header": self.header,
             "messages": self.messages + why,
             "files": [{"id": f.id, "path": f.path.relPath, "state": f.state.name, "messages": f.state_msg} for f in self.files],
         }

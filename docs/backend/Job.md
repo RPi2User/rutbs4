@@ -91,6 +91,7 @@ it works with or without the thread. `Run(cmd)` adds an urgent entry and waits f
 | `Get(id)` | the entry; also enforces the deadline of an urgent one |
 | `Failed(runlist)` | an entry of the runlist failed (closing steps do not count) |
 | `Occupied(drive)` | an entry of the drive waits or runs; then nobody may open the device (one open at a time) |
+| `Orders(drive)` | those entries, in queue order, whoever queued them: the state of the drive ([TapeDrive](TapeDrive.md)) |
 | `Lists()`, `Summary()` | the registry by caller, with or without the entries (`GET /host/jobs`, status) |
 | `Errors()`, `Forget(id)` | the error archive |
 | `Flush(killRunning, drive)` | kill and remove everything, or remove what is finished; optionally one drive only |

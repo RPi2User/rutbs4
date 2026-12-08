@@ -9,7 +9,7 @@ relative path, check every checksum, and in the end say whether the result can b
 steps.
 
 ```
-open():   rewind → read the leading TOC → rewind                                  (no passphrase)
+look():   rewind → read the leading TOC → rewind → check                          (no passphrase; open() waits for it)
 queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pipe → trailing TOC → check → compare → rewind
 ```
 
@@ -17,8 +17,15 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
 
 - **From the begin to the end, nothing skipped or seeked.** The leading TOC says how many files follow, so nothing is
   read behind the trailing TOC (a read at the end of the data latches the `st` driver).
-- **The leading TOC must be read cleanly**, or the tape is not used (`open()` raises `RuntimeError` with the reason).
-  A cartridge memory with another fingerprint is reported in `messages` and the log, and stops nothing.
+- **The look is queued and answered at once** (`look()`, the REST path `toc`): a closing check runs when the look is
+  over, however it went, and keeps the leading TOC and its `header`, or the reason in `messages`. `open()` is the
+  look waited for (the command line programs, [Fingerprint](Fingerprint.md)).
+- **The leading TOC must be read cleanly**, or the tape is not used: the job is `FAILED` with the reason (`open()`
+  raises `RuntimeError` with it). That is no failure of a step, so it is not in the error archive; the tape needs a
+  format. A cartridge memory with another fingerprint is reported in `messages` and the log, and stops nothing.
+- **The job keeps its entries** and what it found, so `state` and `_asdict()` do not depend on the registry: the next
+  job of the host forgets the entries of the look, `GET /host/drives/<drive>/job` still shows it. The files of a
+  restore still read theirs from the registry ([File](File.md)).
 - **The trailing TOC decides.** It must be a TOC, open with the same passphrase, describe the same plan
   (`TableOfContent.differences()`) and say `COMPLETE`. Otherwise the job is `FAILED`: "The tape is not valid", and
   "The files in the target must not be trusted", whatever the files look like. There is no fallback to a copy in the
@@ -32,7 +39,7 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
   the target directory.
 - **The passphrase is held only until the trailing TOC is checked** or the job closes.
 - The first look at a tape is a job of the host (its fingerprint is not known yet); the restore belongs to the
-  fingerprint of the tape.
+  fingerprint of the tape. The target is needed by `queue()` only; without one it refuses.
 - With a library, both TOCs are kept opened after a good restore (`leading.plain`, `trailing.plain`, mode 0600).
   **They contain every key.** A copy that cannot be kept is a message; the restore is still good.
 
@@ -45,8 +52,22 @@ job.queue("passphrase")      # TOC_WrongPassphrase: nothing was queued, ask agai
 job.wait()                   # job.state: NEW, OPEN, RUNNING, COMPLETED, FAILED
 ```
 
+Without waiting, as tbkd does: `job = ReadJob(drive, tocDir=...)`, `job.look()` returns the entry ids at once.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NEW
+    NEW --> RUNNING: look()
+    RUNNING --> OPEN: the leading TOC is read, header
+    RUNNING --> FAILED: no leading TOC, the reason in messages
+    OPEN --> RUNNING: queue(passphrase), with a target
+    RUNNING --> COMPLETED: every entry completed, every checksum matched
+    RUNNING --> FAILED: a step failed, or the trailing TOC says no
+```
+
 `COMPLETED` means every entry completed and every file is `IDLE` (checksum matched); `MISMATCH` marks a file whose
-checksum differs.
+checksum differs. `_asdict()`: `runlist` (of the look until a restore is queued), `state`, `drive`, `target`,
+`header` (of the leading TOC, `{}` before), `messages`, `files` (id, path, state, messages).
 
 ## Research results
 
@@ -58,7 +79,9 @@ checksum differs.
 - Restore modification time and permissions (not in the TOC yet), and a single file.
 - `queue()` creates every target file empty. A cancel has to delete these as well, not only the file being written.
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
-- A REST path for open and restore.
+- A REST path for the restore (`toc` is the look). Before it: `File` keeps its entries as the job does, or the files
+  of a restore lose their results when the registry forgets them.
+- A job whose entries were flushed unfinished stays `RUNNING` (cancel and abort, [Job](Job.md)).
 
 ## Tests
 

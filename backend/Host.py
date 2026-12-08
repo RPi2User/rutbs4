@@ -4,14 +4,15 @@ import socket
 import threading
 import time
 from datetime import datetime
-from typing import Callable, List
+from typing import Callable, Dict, List, Tuple
 
 import psutil  # type: ignore
 
 from backend.CallCommand import CallCommand
-from backend.Job import EntryState, Job
+from backend.Job import EntryState, Job, JobBusy
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
+from backend.ReadJob import ReadJob
 from backend.Response import Response
 from backend.Tape import E_Tape
 from backend.TapeDrive import TapeDrive
@@ -47,6 +48,7 @@ class Host:
         self.problem: str = ""          # why the last search for drives failed, "" if it did not
         self.snapshot: dict = {}        # what the last heartbeat saw
         self._silent: set = set()       # drives whose heartbeat failed, in the log already
+        self.requests: Dict[str, Tuple[str, ReadJob]] = {}     # drive id -> the last request of the drive and its job
         self._beating: threading.Lock = threading.Lock()
         self._stopped: threading.Event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -203,6 +205,34 @@ class Host:
             return self._answer(self._text(409, what + " refused: " + refusal))
         return self._answer(self._text(200, "Drive " + what.lower() + "d"))
 
+    def toc(self, index: int) -> Response:
+        "The leading TOC: which tape it is, before a restore asks for the passphrase. A job of the host, answered at once."
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        job: ReadJob = ReadJob(drive, tocDir=self.tocDir)
+        with Job.lock:          # nothing is queued for the drive between the look and the job
+            refusal: str = self._orders(drive) or self._running(drive)
+            try:
+                if not refusal:
+                    job.look()      # the tape is asked first: refused without a usable one
+                    self.requests[drive.id] = ("toc", job)
+            except JobBusy:
+                refusal = "another job of the host runs"
+            except ValueError as ex:
+                refusal = str(ex)
+        return self._queued("TOC", refusal)
+
+    def job(self, index: int) -> Response:
+        "The last request of the drive and how it went, kept by its job: the registry may have forgotten the entries."
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        if drive.id not in self.requests:
+            return self._text(204, "")
+        request, job = self.requests[drive.id]
+        return self._json({"timestamp": self._now(), "request": request, "job": job._asdict()})
+
     def planned(self, index: int, request: str) -> Response:
         "A path of a drive that the API describes but that is not built yet."
         if self._drive(index) is None:
@@ -270,8 +300,7 @@ class Host:
         return self.snapshot
 
     def _look(self) -> dict:
-        self._takeOver()
-        Job.Recycle(Job.PollCaller())       # what the last beat asked is old now
+        Job.Recycle(Job.PollCaller())       # what the last beat asked is old now; the drives keep their steps
         drives: List[dict] = self._tapeDrives()
         self.snapshot = {                   # replaced as a whole: a request sees one beat or the next
             "timestamp": self._now(),
@@ -290,16 +319,6 @@ class Host:
             "errors": len(Job.Errors()),
         }
         return self.snapshot
-
-    def _takeOver(self) -> None:
-        "The drives take over what their steps did (a rewind puts the tape at its begin) before the registry forgets the steps."
-        with Job.lock:
-            for drive in list(self.pool.drives) if self.pool else []:
-                try:
-                    if drive is not None:
-                        drive.refresh()
-                except Exception:       # the poll of the drive asks again, and reports it
-                    pass
 
     @staticmethod
     def _mounts() -> List[dict]:
@@ -349,6 +368,11 @@ class Host:
     def _orders(drive: TapeDrive) -> str:
         "Why the drive takes no step now, \"\" if it does: a step would wait behind its job, long after it was asked."
         return "the drive has orders" if Job.Occupied(drive.id) else ""
+
+    def _running(self, drive: TapeDrive) -> str:
+        "Why the drive takes no new request now, \"\" if it does: its job still runs (a check after the tape steps), `job` would lose it."
+        last: Tuple[str, ReadJob] | None = self.requests.get(drive.id)
+        return "the job of the drive is still running" if last is not None and last[1].state == "RUNNING" else ""
 
     @staticmethod
     def _tapeNow(drive: TapeDrive) -> E_Tape:

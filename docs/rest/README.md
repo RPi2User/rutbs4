@@ -15,7 +15,7 @@ Ported: the greeting and every path below `/host`. The paths of a drive moved to
 | `GET /drive/<alias>`, `GET /drive/<alias>/status` | `GET /host/drives/<drive>` | the two were the same |
 | `POST /drive/<alias>/eject`, `rewind` | `POST .../eject`, `rewind`, and `load` | 202 at once; the rewind waited for the drive |
 | `POST /drive/<alias>/abort` | `POST .../cancel`, `abort` (planned) | ending a job cleanly and the emergency stop are two requests |
-| `GET /drive/<alias>/toc/read` | `POST .../toc` (planned) | reading the TOC moves the tape and is a job |
+| `GET /drive/<alias>/toc/read` | `POST .../toc`, then `GET .../job` | reading the TOC moves the tape and is a job |
 | `POST /drive/<alias>/read` | `POST .../restore` (planned) | it held the request for the whole restore; the passphrase is asked after `toc` |
 | `POST /drive/<alias>/write` | `POST .../write` (planned) | it held the request for the whole write; block size and LTO generation come from drive and tape, not from the client |
 | `POST /drive/<alias>/toc/create` | none | a plan of a write without the write; it would hold every key |

@@ -343,6 +343,43 @@ class UT_ReadJob(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(tmp, "out")))
         print("DD_FIRST_TOC_FAILED")
 
+    def test_DI_look(self) -> None:
+        """
+        The look at the leading TOC is queued and returns at once: RUNNING, then OPEN with the header, or FAILED with
+        the reason. The job keeps what it found when the registry forgets the entries.
+        """
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, write = self._written(tmp)
+            job: ReadJob = ReadJob(td)
+            self.assertEqual(job.state, "NEW")
+            ids: list = job.look()
+            self.assertEqual([Job.Get(i).action for i in ids], ["REWIND", "READ", "REWIND", "CHECK"])
+            self.assertEqual(job.state, "RUNNING")
+            self.assertTrue(Job.Wait(ids, 60))
+            self.assertEqual((job.state, job.header["fingerprint"]), ("OPEN", write.toc.header.fingerprint))
+            seen: dict = job._asdict()
+            self.assertEqual((seen["runlist"], seen["target"], seen["messages"], seen["files"]), (Job.Get(ids[0]).runlist, "", [], []))
+            Job.NewList(Job.host)                   # the next job of the host
+            self.assertRaises(LookupError, Job.Get, ids[0])
+            self.assertEqual((job.state, job._asdict()), ("OPEN", seen))
+            with self.assertRaisesRegex(RuntimeError, "looked at the tape already"):
+                job.look()
+            with self.assertRaisesRegex(ValueError, "No target directory"):
+                job.queue(self.PASSPHRASE)          # nothing is restored into the working directory
+
+            for content, why in (("not a TOC", "the first tape file is not a tbkd TOC"), (None, "dd: ")):
+                if content is None:
+                    os.remove(os.path.join(td.directory, "0"))          # nothing to read, as on a blank tape
+                else:
+                    with open(os.path.join(td.directory, "0"), "w") as f:
+                        f.write(content)
+                job = ReadJob(td)
+                self.assertTrue(Job.Wait(job.look(), 60))
+                data: dict = job._asdict()
+                self.assertEqual((data["state"], data["header"], len(data["messages"])), ("FAILED", {}, 1), why)
+                self.assertTrue(data["messages"][0].startswith("Cannot read the first TOC: " + why), data["messages"])
+        print("DI_LOOK")
+
     def test_DF_wrongPassphraseAndBlocksize(self) -> None:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
             td, _ = self._written(tmp)

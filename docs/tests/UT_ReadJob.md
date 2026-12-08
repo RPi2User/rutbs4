@@ -17,6 +17,7 @@
 | `DF_wrongPassphraseAndBlocksize` | a wrong passphrase leaves the job `OPEN` to try again; a block size like `1K; touch ...` is refused; nothing is created | the header is clear text |
 | `DG_emptyPlainFile` | an empty plain file has no tape file and is restored empty | |
 | `DG_noCopyIsNoFailure` | a library that cannot be written costs only the copies | |
+| `DI_look` | the look is queued and answers at once (`RUNNING`, then `OPEN` with the header); it keeps both when the registry forgets the entries; it looks once; no restore without a target; a tape file that is no TOC and a tape without one are `FAILED` with the reason | tbkd answers `toc` at once and shows the job later |
 | `DH_checksumsComeFromTheLastToc` | the values come from the trailing TOC; a wrong one is `MISMATCH`, a missing one refuses the tape | |
 | `E_realDriveRoundTrip` | **real drive**: write a folder, read it back, identical files, tape rewound, not ejected | the only end-to-end test on hardware |
 | `F_wrongPassphraseQueuesNothing` | **real drive**: a wrong passphrase queues nothing | |

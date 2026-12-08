@@ -9,7 +9,7 @@ from enum import Enum
 from backend.CallCommand import CallCommand
 from backend.Command import Command
 from backend.Encryption import E_Mode, Encryption
-from backend.Job import EntryState, Job
+from backend.Job import Entry, EntryState, Job
 from backend.Log import Log, LogEntry
 
 from backend.TD_Ioctl import TD_Ioctl
@@ -26,6 +26,8 @@ class TD_State(Enum):
     WRITE = 4
     READ = 5
     LOAD = 6        # a cartridge is loaded
+    READ_ATTRIBUTES = 7     # the chip of the cartridge is read (CartridgeMemory)
+    WRITE_ATTRIBUTES = 8    # and written
     ERROR = -1      # the last finished order failed
     NO_TAPE = -2    # the last rewind / eject found no tape
     BUSY = -3       # the last rewind / eject found the device opened by somebody else
@@ -37,8 +39,8 @@ class TapeDrive:
 
     """
     One tape drive. Its steps (`Rewind`, `Eject`, `Load`, `Write`, `Read`, `WriteRandom`) are Job entries under `id`,
-    run strictly in order; state and tape are derived from them. Every `dd` flag has a reason, see
-    docs/backend/TapeDrive.md.
+    run strictly in order; the drive keeps them until it has taken over their results. Every `dd` flag has a reason,
+    see docs/backend/TapeDrive.md.
     """
 
     SYSFS: str = "/sys/class/scsi_tape"
@@ -49,6 +51,8 @@ class TapeDrive:
     FAILURES: dict = {TD_Ioctl.NO_MEDIUM: TD_State.NO_TAPE, TD_Ioctl.BUSY: TD_State.BUSY,
                       TD_Ioctl.NOT_READY: TD_State.NOT_READY, TD_Ioctl.UNLOADED: TD_State.UNLOADED,
                       TD_Ioctl.RESERVED: TD_State.RESERVED}    # exit code of a rewind, eject or load
+    WORKING: dict = {s.name: s for s in (TD_State.REWIND, TD_State.EJECT, TD_State.WRITE, TD_State.READ, TD_State.LOAD,
+                                         TD_State.READ_ATTRIBUTES, TD_State.WRITE_ATTRIBUTES)}   # the action of a running entry
 
     @staticmethod
     def sysfsRead(path: str, attribute: str, root: str = SYSFS) -> str:
@@ -77,8 +81,8 @@ class TapeDrive:
         self.reservation: dict = {}                     # who holds the drive, see `refreshDrive()`, empty if it does not say
         self._tape: Tape = Tape()
         self.command: Command | None = None             # the last Command of the drive
-        self.entries: List[Tuple[TD_State, str]] = []   # (step, Job entry id), in the order added
-        self._taken: set = set()                        # entries whose result is already taken over
+        self.entries: List[Tuple[TD_State, Entry]] = [] # (step, its Job entry) until the result is taken over, in the order added
+        self._failed: TD_State | None = None            # what the last finished step found, None if it went well
         self._state: TD_State = TD_State.IDLE
         self._gather: bool = False                      # a load finished while orders were waiting: ask what tape it is when the drive is idle
         self.refreshDrive()
@@ -193,65 +197,67 @@ class TapeDrive:
     def _queue(self, step: TD_State, cmd: Command, runlist: str = "", dependsOn: str = "", always: bool = False, prepare=None,
                deadlineMs: int | None = None, affects: str = "", then=None) -> str:
         cmd.expected_ms = cmd.expected_ms or self.EXPECTED_MS.get(step, 0)
-        entry: str = Job.Add(cmd, tape=self.id, dependsOn=dependsOn, runlist=runlist, always=always, prepare=prepare,
-                             deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs,
-                             action=step.name, affects=affects or self.id, then=then)
-        self.entries.append((step, entry))
+        with Job.lock:          # kept: the registry may forget it once it is finished, the drive takes it over later
+            entry: str = Job.Add(cmd, tape=self.id, dependsOn=dependsOn, runlist=runlist, always=always, prepare=prepare,
+                                 deadlineMs=self.DEADLINE_MS.get(step) if deadlineMs is None else deadlineMs,
+                                 action=step.name, affects=affects or self.id, then=then)
+            self.entries.append((step, Job.Get(entry)))
         self.command = cmd
         log.log(logging.INFO if step in {TD_State.REWIND, TD_State.EJECT, TD_State.LOAD} else logging.DEBUG,
                 LogEntry(step.name, self.id, state="QUEUED"))
         return entry
 
     def refresh(self) -> None:
-        """Derives the state from the Job entries and takes over what a finished step changed on the tape."""
-        if not self.entries:
-            return
-
+        """
+        Takes over what its finished steps did to the tape. The state is what the queue holds for the drive, whoever
+        queued it (a chip read too): the same that `Job.Occupied()` sees, so a drive with orders never says IDLE.
+        """
         before: TD_State = self._state
-        active: TD_State | None = None
-        queued: bool = False
-        failure: TD_State | None = None
-
-        for step, entryId in list(self.entries):
-            try:
-                entry = Job.Get(entryId)
-            except LookupError:
-                self.entries.remove((step, entryId))    # its job list was replaced
-                self._taken.discard(entryId)
-                continue
-
-            if entry.state is EntryState.COMPLETED:
-                failure = None
-                if entryId not in self._taken:
-                    self._taken.add(entryId)
-                    self._takeOver(step)
-            elif entry.state in {EntryState.FAILED, EntryState.KILLED}:
-                failure = self._failure(step, entry.command.exitCode)
-                if entryId not in self._taken:
-                    self._taken.add(entryId)
-                    log.error(LogEntry(step.name, self.id, state="FAILED", exit_code=entry.command.exitCode,
-                                       details=(failure.name, *entry.command.status_msg),
-                                       stderr=entry.command.errorLines()[-1].strip() if entry.command.errorLines() else ""))
-                    if failure is TD_State.NO_TAPE:
-                        self._tape = Tape()
-            elif entry.state is EntryState.RUNNING:
-                active = step
-                if step in {TD_State.WRITE, TD_State.READ}:
-                    self._tape.moved()
-            else:
-                queued = True
-
-        if active:
-            self._state = active
-        elif queued:
+        self._takeOverSteps()
+        orders: List[Entry] = Job.Orders(self.id)
+        running: Entry | None = next((e for e in orders if e.state is EntryState.RUNNING), None)
+        if running is not None:
+            self._state = self.WORKING.get(running.action, TD_State.QUEUED)
+            if self._state in {TD_State.WRITE, TD_State.READ}:
+                self._tape.moved()
+        elif orders:
             self._state = TD_State.QUEUED
         else:
-            self._state = failure or TD_State.IDLE
+            self._state = self._failed or TD_State.IDLE
             if self._gather:
                 self.refreshTape()
                 self._tape.loaded()
         if self._state is not before:
             log.debug(LogEntry("DRIVE", self.id, change=(before.name, self._state.name)))
+
+    def _takeOverSteps(self) -> None:
+        """
+        Its finished steps, each once and in order, from the entries it keeps: the registry may have forgotten them
+        (the heartbeat clears what it asked, a new job list what the last one did). A step that was flushed unfinished
+        never ends and is dropped.
+        """
+        with Job.lock:          # the heartbeat and a request may look at once: each step is taken over by one of them
+            done: int = 0
+            for step, entry in self.entries:
+                if entry.state not in Job.FINISHED:
+                    try:
+                        Job.Get(entry.id)
+                        break       # it waits or runs, and the steps behind it run after it
+                    except LookupError:
+                        done += 1
+                        continue
+                done += 1
+                if entry.state is EntryState.COMPLETED:
+                    self._failed = None
+                    self._takeOver(step)
+                    continue
+                self._failed = self._failure(step, entry.command.exitCode)
+                log.error(LogEntry(step.name, self.id, state="FAILED", exit_code=entry.command.exitCode,
+                                   details=(self._failed.name, *entry.command.status_msg),
+                                   stderr=entry.command.errorLines()[-1].strip() if entry.command.errorLines() else ""))
+                if self._failed is TD_State.NO_TAPE:
+                    self._tape = Tape()
+            del self.entries[:done]
 
     @staticmethod
     def _failure(step: TD_State, exitCode: int) -> TD_State:
@@ -339,6 +345,7 @@ class TapeDrive:
         if not reread and (found.state, found.type.type, found.write_protect) == (self._tape.state, self._tape.type.type, self._tape.write_protect):
             return
         self._tape = found
+        self._failed = None             # what the last step found belongs to the tape it found it with
         if self._tape.state is not known:
             log.log(logging.DEBUG if known is E_Tape.UNKNOWN else logging.INFO,
                     LogEntry("CHANGE", self.id, change=(known.name, self._tape.state.name)))

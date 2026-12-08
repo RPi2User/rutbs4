@@ -13,7 +13,8 @@ changer can identify a cartridge, and a fixed fingerprint survives a format.
   without it, and the chip never turns a tape into a no go (see [Fingerprint](Fingerprint.md)).
 - **A step of the drive's queue**, like a rewind: `CallCommand` of `TD_Ioctl.readAttributes` (or write plus read
   back). It never interrupts a `dd` of the same drive. Nothing is read by itself; `TapeDrive` queues the read when it
-  finds a tape.
+  finds a tape. The drive shows it in its state (`QUEUED`, `READ_ATTRIBUTES`, `WRITE_ATTRIBUTES`), as it refuses a
+  rewind for it; a failure stays here, the drive is not in error for it.
 - The fields change only when a step finished successfully; a failed write keeps the old values.
 - `known` is true when the chip answered: an empty chip is known, an unreadable one is not.
 
@@ -48,8 +49,7 @@ Details: [research/blank-tape.md](../research/blank-tape.md).
 - Is the fingerprint still in the chip after an eject and a new load? Not verified.
 - Store the result of the block size benchmark in the chip (proposal: `0x080B`, application format version,
   `bs=262144`).
-- From the API diagrams ([findings](../api.md#findings)): 2, a read is queued under the drive but is not one of its
-  steps; 3, every field takes over on read.
+- From the API diagrams ([findings](../api.md#findings)): 3, every field takes over on read.
 
 ## Tests
 

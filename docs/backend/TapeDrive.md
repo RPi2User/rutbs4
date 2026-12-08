@@ -16,9 +16,17 @@ tape from the entries.
   Positioning other than rewind does not exist: a tape is read from its begin to its end.
 - **`id` is the wwid** (else the device path). Both paths of a dual-ported drive have the same id and so one queue;
   the first path is used.
-- **The state is derived from the entries:** the running step, `QUEUED`, or after the last finished step `IDLE` or
-  its failure (`ERROR`, or for rewind, eject and load `NO_TAPE`, `BUSY`, `NOT_READY`, `UNLOADED`, `RESERVED`). The
-  next good step clears a failure.
+- **The state is what the queue holds for the drive** (`Job.Orders(id)`), whoever queued it: the running entry
+  (`REWIND`, `WRITE`, ..., `READ_ATTRIBUTES` and `WRITE_ATTRIBUTES` for the chip, see
+  [CartridgeMemory](CartridgeMemory.md)), else `QUEUED` while an entry waits, else `IDLE` or the failure of its last
+  finished step (`ERROR`, or for rewind, eject and load `NO_TAPE`, `BUSY`, `NOT_READY`, `UNLOADED`, `RESERVED`).
+  `Job.Occupied()` sees the same entries, so a drive that refuses for its orders never says `IDLE`. The next good step
+  clears a failure, and so does another tape: what a step found belongs to the tape it found it with. A failed chip
+  step is the chip's error, not the drive's.
+- **The drive keeps its steps until it has taken them over** (`entries`, the step and its `Entry`): what a finished
+  step did to the tape (a rewind puts it at its begin, an eject takes it away) and how it failed, each once and in
+  order. The registry may forget a finished entry before anybody looked (the heartbeat clears what the host asked, a
+  new job list what the last one did); the result is not lost. A step that was flushed unfinished is dropped.
 - **Nobody asks a drive that has orders.** `st` allows one open at a time; a question between two `dd` of a job
   would make the next one fail with EBUSY. Questions run as urgent calls with a 2 s deadline (`ASK_TIMEOUT`), so a
   hung drive cannot hang the caller; what is known stays.
@@ -53,6 +61,7 @@ tape from the entries.
 |---------------|---|
 | `TapeDrive(path, generic_path, blocksize="128K", paths, wwid, reserve)` | asks vendor and model (sysfs), serial, reservation and tape |
 | `tape` | the current [Tape](Tape.md); finished steps are taken over first |
+| `state` | a `TD_State`, see above; finished steps are taken over first |
 | `refreshTape(reread)` | asks the driver what is in the drive and queues the read of the chip; `reread=False` keeps a tape that looks the same |
 | `poll()` | the heartbeat of an idle drive: serial if unknown, reservation, tape |
 | `requireTape()` | before a job: `ValueError` with the reason if there is no usable tape |
@@ -73,8 +82,8 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
   says exactly that at the end of a real tape is not verified.
 - After a hardware fault the drive is `NOT_READY`, and a job is refused with "loading or unloading", which is misleading.
 - Not tried: a rewind from the end of a full LTO-8 tape; what is left of a reservation after a power cycle.
-- From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 2, a chip read gives the drive
-  orders but no state; 3, `state` and `tape` refresh on every read; 7, `RESERVED` is never reached by a step.
+- From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 3, `state` and `tape` refresh
+  on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step.
 
 ## Tests
 

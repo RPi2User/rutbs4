@@ -20,8 +20,11 @@ asked: `FakeTapeDrive` and faked ioctls.
 | `GE_loadGathersTheTape` | after a load the drive asks what tape it is | |
 | `GF_reservation` | the reservation with the machine key: what is sent, what a conflict says, what the drive reports | |
 | `GG_noQuestionWhileBusy` | a drive with orders is not asked; an idle one is | a question between two `dd` makes the next one fail with EBUSY |
-| `GH_hungDriveIsGivenUp` | a rewind that never returns is `KILLED` at its deadline, the state is an error, the queue goes on | |
+| `GH_hungDriveIsGivenUp` | a rewind that never returns is `KILLED` at its deadline, the queue goes on, then the state is an error | |
 | `GI_poll` | the heartbeat leaves a busy drive alone, reads the chip only for another tape, reserves a free drive again unless it was released | |
+| `GJ_stepsAreKept` | a rewind that the registry forgot before anybody looked is taken over all the same, once; a failure too, and it stays; a step flushed before it ran is dropped | the heartbeat and a new job list clear the registry |
+| `GK_ordersOfTheDrive` | a chip read queued by `CartridgeMemory` is `QUEUED`, then `READ_ATTRIBUTES`; its failure leaves the drive `IDLE` and is the chip's error | the drive refused for orders it did not show; the chip is optional |
+| `GL_anotherTape` | a rewind that found no tape is `NO_TAPE` while the drive finds the same; another tape clears it | the failure belongs to the tape it was found with |
 | `H_ioctlHelper` | exit codes of errno values; rewind also sets variable block mode, eject does not; a file is not a tape | |
 | `I_whatIsInTheDrive` | the answers of `MTIOCGET`; no answer is no reason to refuse | |
 | `J_hungDrive` | a drive that does not answer does not hang the caller; a busy one keeps what is known | |

@@ -139,7 +139,8 @@ classDiagram
 
 How a step reaches the drive. A `TapeDrive` step is a `Command` (a `dd` pipe) or a `CallCommand` (an ioctl of
 `TD_Ioctl`), queued in `Job` under the id of the drive. The drive, the tape and the chip derive their state from the
-entries of their steps.
+entries of their steps; the drive keeps them until it has taken them over, and its state is everything the queue holds
+for it.
 
 ```mermaid
 classDiagram

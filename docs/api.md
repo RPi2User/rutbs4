@@ -123,7 +123,9 @@ sequenceDiagram
 | `GET /host/drives/{drive}` | `drive()` | reads | yes | after a load | chip read after a load | 404 |
 | `POST .../rewind`, `eject`, `load` | `rewind()`, `eject()`, `load()` | reads | yes | status, ready | the step; chip read of a new tape | yes |
 | `POST .../release`, `reserve` | `reservation()` | reads | yes | release or reserve, reservation | | yes |
-| `POST .../toc`, `write`, `restore`, `format`, `benchmark`, `cancel`, `abort`, `GET .../job` | `planned()` | reads | | | | yes |
+| `POST .../toc` | `toc()` | reads | yes | status, ready | rewind, read, rewind, check; the chip read anew | yes |
+| `GET .../job` | `job()` | reads | | | | 404 |
+| `POST .../write`, `restore`, `format`, `benchmark`, `cancel`, `abort` | `planned()` | reads | | | | yes |
 | `GET /host/mounts` | `mounts()` | reads | | | | yes |
 | `GET /host/jobs` | `jobs()` | | yes | | | |
 | `GET /host/errors` | `errors()` | | yes | | | |
@@ -216,22 +218,7 @@ sequenceDiagram
     loop every 30 s (HEARTBEAT) until stop()
         H->>H: beat(): takes _beating, one look at a time
         rect rgba(128,128,128,0.12)
-            Note over H,J: 1. The drives take over their finished steps (_takeOver)
-            rect rgba(250,150,50,0.25)
-                loop each drive
-                    H->>D: refresh()
-                    activate D
-                        D->>+J: Get(entry), for each of its steps
-                        J->>-D: entry states
-                        opt a step finished since the last look
-                            D->>TP: rewound(), loaded(), moved() or a new Tape
-                        end
-                    deactivate D
-                end
-            end
-        end
-        rect rgba(128,128,128,0.12)
-            Note over H,J: 2. Forget what the last beat asked: rewind, eject, load, chip reads, asks
+            Note over H,J: 1. Forget what the last beat asked: rewind, eject, load, chip reads, asks; the drives keep their steps
             rect rgba(250,150,50,0.25)
                 H->>+J: Recycle(host/poll)
                 J->>J: check the urgent entries, archive failed lists
@@ -240,7 +227,7 @@ sequenceDiagram
             end
         end
         rect rgba(128,128,128,0.12)
-            Note over H,K: 3. Search the drives (_gather)
+            Note over H,K: 2. Search the drives (_gather)
             rect rgba(250,150,50,0.25)
                 H->>P: TD_Pool() at the first beat, else gatherDrives()
                 activate P
@@ -299,11 +286,16 @@ sequenceDiagram
         end
         loop each drive, a gone one (None) is skipped
             rect rgba(128,128,128,0.12)
-                Note over H,K: 4. Ask every idle drive (_poll), describe it (_describe)
+                Note over H,K: 3. Ask every idle drive (_poll), describe it (_describe)
                 rect rgba(250,150,50,0.25)
                     H->>D: poll()
                     activate D
-                        D->>D: refresh(), as in 1
+                        D->>D: refresh(): take over its finished steps, from the entries it keeps
+                        opt a step finished since the last look
+                            D->>TP: rewound(), loaded(), moved() or a new Tape
+                        end
+                        D->>+J: Orders(drive id)
+                        J->>-D: what waits or runs for the drive, whoever queued it: the state
                         D->>+J: Occupied(drive id)
                         J-->>D: true: the drive has orders, nothing is asked
                         J->>-D: false
@@ -362,7 +354,7 @@ sequenceDiagram
             end
         end
         rect rgba(128,128,128,0.12)
-            Note over H,OS: 5. The host, without the lock
+            Note over H,OS: 4. The host, without the lock
             H->>+OS: hostname, address (UDP connect, sends nothing), boot time
             OS->>-H: the values
             H->>+OS: cpu_percent (waits 100 ms), memory, load
@@ -637,12 +629,12 @@ sequenceDiagram
         rect rgba(250,150,50,0.25)
                     H->>D: _asdict()
                     activate D
-                        D->>D: state: refresh()
-                        D->>+J: Get(entry), for each of its steps
-                        J->>-D: entry states
+                        D->>D: state: refresh(), take over its finished steps, from the entries it keeps
                         opt a step finished since the last look
                             D->>TP: rewound(), loaded(), moved() or a new Tape
                         end
+                        D->>+J: Orders(drive id)
+                        J->>-D: what waits or runs for the drive, whoever queued it (a chip read too): the state
                         opt a load has finished and the drive is idle
                             D->>D: refreshTape()
                             D->>+J: Occupied(drive id)
@@ -662,8 +654,7 @@ sequenceDiagram
                             D->>TP: Tape.of(status, sense), loaded()
                             opt ONLINE or WRITE_PROTECT
                                 D->>CM: read()
-                                CM->>J: Add(READ_ATTRIBUTES, tape = drive id), queued
-                                Note over CM,J: queued under the drive, but not one of its steps:<br>state says IDLE while Occupied() is true
+                                CM->>J: Add(READ_ATTRIBUTES, tape = drive id), queued: the state says so from now on
                             end
                         end
                         D->>D: tape: refresh() again
@@ -738,8 +729,9 @@ sequenceDiagram
                     J->>-H: false
                     H->>D: refresh()
                     activate D
-                        D->>+J: Get(entry), for each of its steps
-                        J->>-D: entry states
+                        D->>D: take over its finished steps, from the entries it keeps
+                        D->>+J: Orders(drive id)
+                        J->>-D: none, as Occupied() said
                     deactivate D
                     H->>D: refreshTape(reread=False)
                     activate D
@@ -832,15 +824,15 @@ sequenceDiagram
         end
     end
     rect rgba(128,128,128,0.12)
-        Note over H,L: 6. Later: whoever looks first takes it over (GET drive, the heartbeat, the next step)
+        Note over H,L: 6. Later: whoever looks first takes it over (GET drive, the heartbeat, the next step), once
         rect rgba(10,140,210,0.22)
             H->>D: refresh()
             activate D
-                D->>+J: Get(entry)
-                J-->>D: FAILED or KILLED
+                D->>D: the entry of the step, kept: the registry may have forgotten it
+                D-->>D: FAILED or KILLED
                 D-->>D: state NO_TAPE, BUSY, NOT_READY, UNLOADED or ERROR, a new Tape on NO_TAPE
                 D-->>L: TAPE REWIND FAILED (ERROR)
-                J->>-D: COMPLETED
+                D->>D: COMPLETED
                 D->>TP: rewound(): at its begin, ONLINE
                 D->>L: TAPE REWIND COMPLETED (DEBUG)
             deactivate D
@@ -896,8 +888,9 @@ sequenceDiagram
                     J->>-H: false
                     H->>D: refresh()
                     activate D
-                        D->>+J: Get(entry), for each of its steps
-                        J->>-D: entry states
+                        D->>D: take over its finished steps, from the entries it keeps
+                        D->>+J: Orders(drive id)
+                        J->>-D: none, as Occupied() said
                     deactivate D
                     H->>D: refreshTape(reread=False)
                     activate D
@@ -989,15 +982,15 @@ sequenceDiagram
         end
     end
     rect rgba(128,128,128,0.12)
-        Note over H,L: 6. Later: whoever looks first takes it over (GET drive, the heartbeat, the next step)
+        Note over H,L: 6. Later: whoever looks first takes it over (GET drive, the heartbeat, the next step), once
         rect rgba(10,140,210,0.22)
             H->>D: refresh()
             activate D
-                D->>+J: Get(entry)
-                J-->>D: FAILED or KILLED
+                D->>D: the entry of the step, kept: the registry may have forgotten it
+                D-->>D: FAILED or KILLED
                 D-->>D: state NO_TAPE, BUSY or ERROR, a new Tape on NO_TAPE
                 D-->>L: TAPE EJECT FAILED (ERROR)
-                J->>-D: COMPLETED
+                D->>D: COMPLETED
                 D->>L: TAPE EJECT COMPLETED (INFO)
                 D->>TP: a new Tape: no tape
                 Note over H,TP: the next ask of the heartbeat finds the cartridge UNLOADED until it is taken out
@@ -1054,8 +1047,9 @@ sequenceDiagram
                     J->>-H: false
                     H->>D: refresh()
                     activate D
-                        D->>+J: Get(entry), for each of its steps
-                        J->>-D: entry states
+                        D->>D: take over its finished steps, from the entries it keeps
+                        D->>+J: Orders(drive id)
+                        J->>-D: none, as Occupied() said
                     deactivate D
                     H->>D: refreshTape(reread=False)
                     activate D
@@ -1147,15 +1141,15 @@ sequenceDiagram
         end
     end
     rect rgba(128,128,128,0.12)
-        Note over H,K: 6. Later: whoever looks first takes it over (GET drive, the heartbeat, the next step)
+        Note over H,K: 6. Later: whoever looks first takes it over (GET drive, the heartbeat, the next step), once
         rect rgba(10,140,210,0.22)
             H->>D: refresh()
             activate D
-                D->>+J: Get(entry)
-                J-->>D: FAILED or KILLED
+                D->>D: the entry of the step, kept: the registry may have forgotten it
+                D-->>D: FAILED or KILLED
                 D-->>D: state NO_TAPE, BUSY or ERROR, a new Tape on NO_TAPE
                 D-->>L: TAPE LOAD FAILED (ERROR)
-                J->>-D: COMPLETED
+                D->>D: COMPLETED
                 D->>L: TAPE LOAD COMPLETED (INFO)
                 D->>TP: loaded(): ONLINE, not known to be at its begin
                 D->>D: _gather: ask the tape once the drive is idle
@@ -1259,10 +1253,199 @@ sequenceDiagram
     end
 ```
 
+## `POST /host/drives/{drive}/toc`
+
+```mermaid
+sequenceDiagram
+    actor C as Client
+    box transparent Entry point
+        participant T as tbkd.py
+    end
+    box transparent Requests
+        participant H as Host
+    end
+    box transparent Objects
+        participant R as ReadJob
+        participant D as TapeDrive
+        participant TOC as TableOfContent
+    end
+    box transparent Execution
+        participant J as Job
+        participant S as JobScheduler
+        participant IO as TD_Ioctl
+        participant L as Log
+    end
+    box transparent Kernel
+        participant K as st driver and drive
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 1. The request, find the drive
+        rect rgba(80,170,80,0.25)
+            activate C
+            C->>T: POST /host/drives/{drive}/toc
+            activate T
+                T->>H: toc(drive)
+                activate H
+                    H->>H: _drive(drive): _seen()
+                    opt no snapshot yet
+                        H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
+                    end
+                    H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
+                    H->>R: ReadJob(drive, tocDir)
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,K: 2. The rule, and the look queued, under the lock
+        rect rgba(250,150,50,0.25)
+                    H->>+J: Occupied(drive id)
+                    J-->>H: true: the drive has orders, it is not asked
+                    J->>-H: false
+                    H->>R: state of the last job of the drive (requests)
+                    R-->>H: RUNNING: its job is still running
+                    H->>R: look()
+                    activate R
+                        R->>D: requireTape()
+                        activate D
+                            D->>D: refresh(), as for one drive
+                            rect rgba(130,100,160,0.3)
+                                D->>+IO: ask status(), maybe ready()
+                                IO->>+K: MTIOCGET, TEST UNIT READY
+                                K->>-IO: gstat, dsreg, sense
+                                IO->>-D: the tape
+                            end
+                            D->>D: Tape.of(status, sense), always anew; ONLINE or WRITE_PROTECT: chip read queued
+                            D-->>L: TAPE JOB REFUSED (WARNING)
+                            D-->>R: ValueError: no tape, not loaded, loading or unloading
+                        deactivate D
+                        R->>+J: NewList(host): a job of the host, the fingerprint is not known yet
+                        J-->>R: JobBusy: another job of the host runs
+                        J->>-R: runlist
+                        R->>D: Rewind(), Read(count 4096, first TOC), Rewind(always)
+                        activate D
+                            D->>J: Add() each, tape = drive id; the drive keeps the entries
+                            D->>L: TAPE REWIND QUEUED (INFO), twice
+                        deactivate D
+                        R->>J: Add(true, waits for read and rewind, always, prepare _firstToc): CHECK
+                        R->>R: keeps the four entries
+                    deactivate R
+                    H->>H: requests[drive id] = (toc, the job)
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 3. The answer, the look is not waited for
+        rect rgba(80,170,80,0.25)
+                    H-->>T: 409 TOC refused: the drive has orders, its job is still running, another job of the host runs, no tape, not loaded, loading or unloading (kept)
+                    H->>T: 202 TOC queued (kept)
+                deactivate H
+                T->>L: REST POST status elapsed_ms (INFO)
+                T->>C: the answer
+            deactivate T
+            deactivate C
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over S,K: 4. Later: the scheduler runs the steps of the drive in order, as a rewind (phase 5)
+        rect rgba(10,140,210,0.22)
+            activate S
+            S->>J: Refresh() every 500 ms under Job.lock
+            activate J
+                rect rgba(130,100,160,0.3)
+                    J->>IO: rewind(nst), in a CallCommand thread
+                    IO->>K: MTREW
+                    J->>K: dd if=nst status=none bs=64K count=4096: the leading TOC as the output
+                    K-->>J: an error, nothing to read: the runlist is aborted, the closing rewind runs
+                    J->>IO: rewind(nst), always
+                    IO->>K: MTREW
+                end
+                J->>L: JOB REWIND, READ, REWIND START and END (INFO)
+            deactivate J
+            deactivate S
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over S,L: 5. Later: the check, once read and rewind have ended, however they ended
+        rect rgba(10,140,210,0.22)
+            activate S
+            S->>J: Refresh(): _startEntries(), the CHECK
+            activate J
+                J->>R: prepare: _firstToc()
+                activate R
+                    R->>J: Failed(runlist), the output of the read
+                    R->>TOC: readHeader(text)
+                    TOC-->>R: not a tbkd TOC
+                    R-->>R: FAILED: Cannot read the first TOC, and why (the step that failed, or no TOC)
+                    TOC->>R: header
+                    R-->>R: FAILED: The first TOC has no fingerprint
+                    R->>D: tape.cartridgeMemory: the fingerprint of the chip
+                    R-->>L: TAPE COMPARE DIFFERENT (WARNING): another one in the chip, a message
+                    R->>R: OPEN, header
+                deactivate R
+                J->>L: JOB CHECK START, END (INFO)
+            deactivate J
+            deactivate S
+        end
+    end
+```
+
+## `GET /host/drives/{drive}/job`
+
+```mermaid
+sequenceDiagram
+    actor C as Client
+    box transparent Entry point
+        participant T as tbkd.py
+    end
+    box transparent Requests
+        participant H as Host
+    end
+    box transparent Objects
+        participant R as ReadJob
+    end
+    box transparent Execution
+        participant L as Log
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 1. The request, find the drive and its last request
+        rect rgba(80,170,80,0.25)
+            activate C
+            C->>T: GET /host/drives/{drive}/job
+            activate T
+                T->>H: job(drive)
+                activate H
+                    H->>H: _drive(drive): _seen()
+                    opt no snapshot yet
+                        H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
+                    end
+                    H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
+                    H-->>T: 204: no request of the drive since tbkd started
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,R: 2. What the job kept, without the lock
+                    H->>R: _asdict()
+                    activate R
+                        R->>R: state from the entries it keeps: the registry may have forgotten them
+                        R->>R: files, of a restore (each File reads its entries in the registry)
+                        R->>H: runlist, state, drive, target, header, messages, files
+                    deactivate R
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 3. The answer
+        rect rgba(80,170,80,0.25)
+                    H->>T: 200 timestamp, request, job
+                deactivate H
+                T->>L: REST GET status elapsed_ms (DEBUG)
+                T->>C: the answer
+            deactivate T
+            deactivate C
+        end
+    end
+```
+
 ## The planned paths of a drive
 
-`POST /host/drives/{drive}/toc`, `write`, `restore`, `format`, `benchmark`, `cancel`, `abort` and
-`GET /host/drives/{drive}/job`. One method, `planned(drive, name)`; the body of a request is not read.
+`POST /host/drives/{drive}/write`, `restore`, `format`, `benchmark`, `cancel` and `abort`. One method,
+`planned(drive, name)`; the body of a request is not read.
 
 ```mermaid
 sequenceDiagram
@@ -1280,7 +1463,7 @@ sequenceDiagram
         Note over C,H: 1. Not built yet
         rect rgba(80,170,80,0.25)
             activate C
-            C->>T: POST .../toc, write, restore, format, benchmark, cancel, abort, GET .../job
+            C->>T: POST .../write, restore, format, benchmark, cancel, abort
             activate T
                 T->>H: planned(drive, name)
                 activate H
@@ -1622,29 +1805,30 @@ Not drawn: the start and the stop of tbkd ([tbkd](tbkd.md), [Host](backend/Host.
 
 ## Findings
 
-What the diagrams show, the weightiest first. Each finding is a TODO of the module where it would be fixed.
+What the diagrams show, the weightiest first. Each finding is a TODO of the module where it would be fixed; a fixed
+one keeps its number and says how.
 
 1. **Job.lock is held while the drive answers.** The heartbeat (`Host._tapeDrives()`), `rewind()`, `eject()`,
-   `load()` (`_tapeNow()`), `reservation()` and `drive()` after a load ask the drive inside `with Job.lock`, so that
+   `load()` (`_tapeNow()`), `toc()` (`requireTape()`), `reservation()` and `drive()` after a load ask the drive
+   inside `with Job.lock`, so that
    the scheduler starts no `dd` on that drive between the look and the question. The lock is global: while a drive
    answers (milliseconds normally, up to 2 s per question for one that does not), the scheduler starts nothing on any
    drive and takes over no result, and `jobs`, `errors` and the requests of every other drive wait. A write on
-   another drive gets its next file late. Seen in: [the heartbeat](#the-heartbeat), phases 3 and 4;
+   another drive gets its next file late. Seen in: [the heartbeat](#the-heartbeat), phases 2 and 3;
    [rewind](#post-hostdrivesdriverewind), [eject](#post-hostdrivesdriveeject), [load](#post-hostdrivesdriveload),
-   [release, reserve](#post-hostdrivesdriverelease-reserve) and [one drive](#get-hostdrivesdrive), phase 2.
+   [release, reserve](#post-hostdrivesdriverelease-reserve), [toc](#post-hostdrivesdrivetoc) and
+   [one drive](#get-hostdrivesdrive), phase 2.
    Direction: a guard per drive that the scheduler respects, instead of the global lock.
-2. **A chip read gives the drive orders but no state.** `CartridgeMemory._add()` queues READ_ATTRIBUTES under the id
-   of the drive with `Job.Add()`, not through `TapeDrive._queue()`. `Job.Occupied()` is true while `TapeDrive.state`
-   says `IDLE`: a rewind, eject, load, release or reserve is refused with "the drive has orders" while
-   `GET /host/drives/{drive}` shows the drive idle, until the scheduler has run the read (its next tick, 500 ms, and
-   the command). Seen in: [one drive](#get-hostdrivesdrive), phase 2; [rewind](#post-hostdrivesdriverewind),
-   phase 2. Direction: one source for "the drive has orders".
+2. **Fixed: a chip read gave the drive orders but no state.** The drive took its state from its own steps, a chip
+   read is queued by `CartridgeMemory`; it said `IDLE` while it refused with "the drive has orders". Now the state is
+   what the queue holds for the drive, whoever queued it (`Job.Orders()`, the entries `Occupied()` sees): `QUEUED`,
+   then `READ_ATTRIBUTES` ([TapeDrive](backend/TapeDrive.md)).
 3. **The state is taken over on every read.** `TapeDrive.state` and `TapeDrive.tape` call `refresh()`, every field of
    `CartridgeMemory` calls `_refresh()`. A rewind, eject or load refreshes the drive twice, so does describing it,
-   the heartbeat four times per drive; every refresh asks `Job.Get()` for each step of the drive. Seen in:
+   the heartbeat three times per drive; every refresh walks the queue once for the orders of the drive. Seen in:
    [rewind](#post-hostdrivesdriverewind), phase 2; [one drive](#get-hostdrivesdrive), phase 2;
-   [the heartbeat](#the-heartbeat), phases 1 and 4. Direction: take over once per request and per beat; a property
-   only reads.
+   [the heartbeat](#the-heartbeat), phase 3. Direction: take over once per request and per beat; a property only
+   reads.
 4. **Reads that write.** `GET /host/jobs` and `GET /host/errors` take over finished asks, give up those past their
    deadline (`KILLED`, a JOB END entry in the log) and archive failed lists. While tbkd runs, the scheduler does the
    same every 500 ms (`Job.Refresh()`). Seen in: [jobs](#get-hostjobs), [errors](#get-hosterrors), phase 2.
@@ -1662,9 +1846,9 @@ What the diagrams show, the weightiest first. Each finding is a TODO of the modu
 8. **A planned path is an ERROR in the log.** `log_request()` logs every status of 500 or more as ERROR, the 501 of
    the planned paths included. Seen in: [the planned paths](#the-planned-paths-of-a-drive). Direction: 501 below
    ERROR.
-9. **The heartbeat depends on its order.** The result of a rewind, eject or load lives only in the job registry, and
-   `Recycle(host/poll)` removes it; the drives take it over just before (`_takeOver()`). Anything that recycled
-   `host/poll` earlier would lose it. Seen in: [the heartbeat](#the-heartbeat), phases 1 and 2. Direction: a step
-   hands its result to the drive when it ends (`Job.Add(then=...)` exists, for `COMPLETED` only).
+9. **Fixed: the heartbeat depended on its order.** The result of a rewind, eject or load lived only in the job
+   registry, the drives had to take it over before `Recycle(host/poll)` removed it. Now a drive keeps the entries of
+   its steps until it has taken them over, as a job keeps its own (`ReadJob`): the registry may forget them in any
+   order ([TapeDrive](backend/TapeDrive.md)).
 10. **Two heartbeats.** `GET /host` (`Host.heartbeat()`) is a reachability probe; the heartbeat is the thread of
     `beat()`. Seen in: [`GET /host`](#get-host). Direction: another name for the method.

@@ -7,12 +7,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 # Module imports
 import backend.TD_Ioctl
 from backend.TD_Ioctl import SCSI_Refused, TD_Ioctl, TD_Error
 from backend.CallCommand import CallCommand
+from backend.CartridgeMemory import CartridgeMemory
 from backend.Command import Command
 from backend.Job import EntryState, Job
 from backend.Log import Log
@@ -43,7 +45,7 @@ class UT_TapeDrive(unittest.TestCase):
         td: TapeDrive = FakeTapeDrive("/dev/nst0", "/dev/sg12", blocksize="384K")
         td.Rewind(); td.Eject(); td.Write("/in/some file", 11); td.Read("/out/x", 11)
         td.Read("/out/toc", count=4096)
-        commands: list = [Job.Get(e).command.cmd for _, e in td.entries]
+        commands: list = [e.command.cmd for _, e in td.entries]
 
         self.assertEqual(commands[0], "TD_Ioctl.rewind('/dev/nst0')")
         self.assertEqual(commands[1], "TD_Ioctl.eject('/dev/nst0')")
@@ -51,14 +53,14 @@ class UT_TapeDrive(unittest.TestCase):
         self.assertEqual(commands[3], "dd if='/dev/nst0' of='/out/x' status=none bs=64K")                 # no fullblock, see TapeDrive; the TOC block is the default
         self.assertEqual(commands[4], "dd if='/dev/nst0' of='/out/toc' status=none bs=64K count=4096")
         td.Read("/out/x", 11, checksum="openssl sha256 -r")
-        self.assertEqual(Job.Get(td.entries[-1][1]).command.cmd,           # file and checksum in one pipe
+        self.assertEqual(td.entries[-1][1].command.cmd,                    # file and checksum in one pipe
                          "bash -o pipefail -c " + Command.quote("dd if='/dev/nst0' status=none bs=64K | tee '/out/x' | openssl sha256 -r"))
-        self.assertTrue(all(Job.Get(e).tape == td.id for _, e in td.entries))      # one at a time per drive
-        self.assertEqual([Job.Get(e).command.expected_ms for _, e in td.entries[:2]], [90_000, 20_000])     # rewind, eject: a time for the progress
-        self.assertEqual([Job.Get(e).deadlineMs for _, e in td.entries[:2]], [600_000, 600_000])             # a hung drive is given up
-        self.assertEqual(Job.Get(td.entries[2][1]).deadlineMs, 0)                                           # a dd takes as long as the data are big
+        self.assertTrue(all(e.tape == td.id for _, e in td.entries))      # one at a time per drive
+        self.assertEqual([e.command.expected_ms for _, e in td.entries[:2]], [90_000, 20_000])     # rewind, eject: a time for the progress
+        self.assertEqual([e.deadlineMs for _, e in td.entries[:2]], [600_000, 600_000])             # a hung drive is given up
+        self.assertEqual(td.entries[2][1].deadlineMs, 0)                                           # a dd takes as long as the data are big
         self.assertFalse(any(c.startswith("mt ") for c in commands))
-        self.assertTrue(all(Job.Get(e).command.env == {"LC_ALL": "C"} for _, e in td.entries[2:5]))     # dd speaks English
+        self.assertTrue(all(e.command.env == {"LC_ALL": "C"} for _, e in td.entries[2:5]))     # dd speaks English
         self.assertFalse(any("sg_" in c or "/dev/sg" in c for c in commands))
         Job.Flush()      # nothing was started, the drive is a fake
         print(".A_COMMANDS")
@@ -129,7 +131,7 @@ class UT_TapeDrive(unittest.TestCase):
             td: TapeDrive = self._drive(tmp)
             self.assertEqual(td.blocksize, "128K")
             td.Write("/x", blocksize="256K"); td.Read("/y", blocksize="4M")
-            commands: list = [Job.Get(e).command.cmd for _, e in td.entries]
+            commands: list = [e.command.cmd for _, e in td.entries]
             self.assertIn("bs=256K", commands[0])
             self.assertIn("bs=4M", commands[1])
         print("F_BLOCKSIZES")
@@ -480,7 +482,7 @@ class UT_TapeDrive(unittest.TestCase):
         print("GG_NO_QUESTION_WHILE_BUSY")
 
     def test_GH_hungDriveIsGivenUp(self) -> None:
-        "A rewind that never returns is KILLED after its deadline, the state says error, and the queue goes on"
+        "A rewind that never returns is KILLED after its deadline, the queue goes on, and then the state says error"
         import threading
         stuck = threading.Event()
         real = TD_Ioctl.rewind
@@ -490,15 +492,89 @@ class UT_TapeDrive(unittest.TestCase):
             td: TapeDrive = FakeTapeDrive("/dev/null", "")
             td._ioctl = lambda operation: CallCommand(getattr(TD_Ioctl, operation), td.path)     # type: ignore
             hung: str = td.Rewind(deadlineMs=200)
-            Job.Add(Command("true"), tape=td.id)
-            self.assertTrue(Job.Wait([hung], 10))
-            self.assertEqual(Job.Get(hung).state, EntryState.KILLED)
+            after: str = Job.Add(Command("true"), tape=td.id)
+            self.assertTrue(Job.Wait([hung, after], 10))
+            self.assertEqual((Job.Get(hung).state, Job.Get(after).state), (EntryState.KILLED, EntryState.COMPLETED))
             self.assertEqual(td.state, TD_State.ERROR)
         finally:
             stuck.set()
             TD_Ioctl.rewind = real
             Job.Flush()
         print("GH_HUNG_DRIVE_GIVEN_UP")
+
+    def test_GJ_stepsAreKept(self) -> None:
+        "The drive keeps its steps until it has taken them over: the registry may forget them before anybody looked"
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            td.rewindCommand = Command("true")
+            self.assertTrue(Job.Wait([td.Rewind()], 10))
+            Job.Recycle(Job.PollCaller())                       # as the heartbeat does: a step without a runlist is what the host asked
+            self.assertEqual(Job.Registry(), {})
+            self.assertEqual((td.state, td.tape.begin_of_tape, td.entries), (TD_State.IDLE, True, []))     # taken over all the same, once
+
+            td.rewindCommand = Command("sh -c 'exit 1'")
+            self.assertTrue(Job.Wait([td.Rewind()], 10))
+            Job.Recycle(Job.PollCaller())
+            self.assertEqual((td.state, td.state), (TD_State.ERROR, TD_State.ERROR))    # a failure too, and it stays
+
+            td.Rewind()
+            self.assertEqual(td.state, TD_State.QUEUED)
+            Job.Flush()                                         # gone before it ran: it never ends, and says nothing
+            self.assertEqual((td.state, td.entries), (TD_State.ERROR, []))
+        print("GJ_STEPS_ARE_KEPT")
+
+    def test_GK_ordersOfTheDrive(self) -> None:
+        """
+        The state is what the queue holds for the drive, whoever queued it: a chip read is an order like a step, and
+        the drive does not say IDLE while it refuses for its orders. The chip is optional: its failure is not the drive's.
+        """
+        stuck = threading.Event()
+
+        class Chip:
+            @staticmethod
+            def readAttributes(device: str) -> bytes:
+                stuck.wait(10)
+                raise TD_Error(1, "READ ATTRIBUTE refused")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            chip: CartridgeMemory = CartridgeMemory(td.path, td.id, ioctl=Chip)
+            entry: str = chip.read()
+            self.assertEqual((td.state, Job.Occupied(td.id)), (TD_State.QUEUED, True))
+            Job.Refresh()
+            self.assertEqual(td.state, TD_State.READ_ATTRIBUTES)
+            stuck.set()
+            self.assertTrue(Job.Wait([entry], 10))
+            self.assertEqual(Job.Get(entry).state, EntryState.FAILED)
+            self.assertEqual((td.state, Job.Occupied(td.id)), (TD_State.IDLE, False))
+            self.assertIn("READ ATTRIBUTE failed", chip.error)
+        print("GK_ORDERS_OF_THE_DRIVE")
+
+    def test_GL_anotherTape(self) -> None:
+        "What the last step found belongs to the tape it found it with: another tape clears it"
+        status: dict = {"noTape": True, "writeProtect": False, "beginOfTape": False, "online": False, "density": 0, "blocksize": 0}
+        real = (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.rewind, TD_Ioctl.readAttributes)
+        try:
+            TD_Ioctl.status = lambda device: dict(status)                                   # type: ignore
+            TD_Ioctl.serial = lambda device: ""                                             # type: ignore
+            TD_Ioctl.ready = lambda device: {"ready": False, "sense_key": 2, "asc": 0x3A, "ascq": 0}     # type: ignore
+
+            def rewind(device):
+                raise TD_Error(TD_Ioctl.NO_MEDIUM, "rewind " + device + ": ENOMEDIUM")
+            TD_Ioctl.rewind = rewind                                                        # type: ignore
+            TD_Ioctl.readAttributes = lambda device: b""                                    # type: ignore
+            td: TapeDrive = TapeDrive("/dev/null", "")
+            self.assertTrue(Job.Wait([td.Rewind()], 10))
+            self.assertEqual((td.state, td.tape.state), (TD_State.NO_TAPE, E_Tape.NO_TAPE))
+            td.refreshTape(reread=False)
+            self.assertEqual(td.state, TD_State.NO_TAPE)                                    # the same: it stays
+            status.update(noTape=False, online=True, density=0x5E)
+            td.refreshTape(reread=False)                                                    # a tape was inserted
+            self.assertTrue(Job.Wait([td.tape.cartridgeMemory.entry], 10))
+            self.assertEqual((td.state, td.tape.state), (TD_State.IDLE, E_Tape.ONLINE))
+        finally:
+            TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.rewind, TD_Ioctl.readAttributes = real
+        print("GL_ANOTHER_TAPE")
 
     def test_H_ioctlHelper(self) -> None:
         import errno

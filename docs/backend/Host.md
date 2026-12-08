@@ -10,12 +10,12 @@ end.
 
 ## Design
 
-- **The heartbeat looks, the requests read.** Every 30 s (`HEARTBEAT`) a beat lets the drives take over what their
-  finished steps did, then clears what the previous one asked from the job registry (`Job.Recycle(PollCaller)`;
-  rewind, eject and load belong to it), searches the drives (a new one is reserved at once), polls every
-  idle drive (`TapeDrive.poll()`), and takes load, memory, mounts and the job summary. `status`, `drives` and
-  `mounts` answer from that snapshot with its timestamp; nobody is asked during a request. A drive with orders is
-  never asked.
+- **The heartbeat looks, the requests read.** Every 30 s (`HEARTBEAT`) a beat clears what the previous one asked
+  from the job registry (`Job.Recycle(PollCaller)`; rewind, eject and load belong to it), searches the drives (a new
+  one is reserved at once), polls every idle drive (`TapeDrive.poll()`), and takes load, memory, mounts and the job
+  summary. `status`, `drives` and `mounts` answer from that snapshot with its timestamp; nobody is asked during a
+  request. A drive with orders is never asked. The drives keep their steps until they have taken them over
+  ([TapeDrive](TapeDrive.md)), so the beat may forget them in any order.
 - **The host is online whatever its drives do.** A search that fails, a drive that cannot be set up or described:
   part of the answer and logged once, never an exception and never a missing answer.
 - **The drives belong to tbkd while it runs.** `shutdown()` stops the scheduler first (no closing step of a stopped
@@ -45,13 +45,24 @@ end.
   refused and the drive is not asked; queued, the step would run after the job, long after the operator asked. An
   allowed step is queued and answered at once (202); the state of the drive shows how it went.
 - **The last answer is kept** in `response` and shown in the status, except for heartbeat, status, a single drive,
-  jobs, errors and log (polled or big).
+  the job of a drive, jobs, errors and log (polled or big).
 - Nothing is redacted: file names and paths are in the answers (bring your own security).
 - Configuration (thread limit, later paths) is set at run time through the API and held in memory; the frontend
   provides it. Clients (GUI, CLI) live outside this repository.
 - Long operations will not block a request: a `POST` returns the job, its progress is polled (`GET /host/jobs`).
+- **A request of a drive is a job, and the drive keeps the last one.** `toc` queues the look at the leading TOC
+  ([ReadJob](ReadJob.md) `look()`, a job of the host) and answers 202 at once. `job` shows the last request of the
+  drive and its job: `RUNNING`, then `OPEN` with the header of the leading TOC, or `FAILED` with the reason. The job
+  keeps its entries and what it found, so the answer stays when the registry forgets the entries (the next job of
+  the host does). The requests are kept by the id of the drive while tbkd runs; `job` answers 204 for a drive that
+  had none.
+- **`toc` has its own rule, like the steps:** refused (409, with the reason) while the drive has orders, while its
+  last job still runs (`job` would lose it), while another job of the host runs (a format, or the TOC of another
+  drive: `JobBusy`), and without a usable tape (`NO_TAPE`, `UNLOADED`, `NOT_READY`; the drive is asked right before,
+  `requireTape()`). A tape without a cleanly read leading TOC is no refusal: the job is `FAILED` and says why, the
+  tape needs a format.
 - **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
-  `toc`, `write`, `restore`, `format`, `benchmark`, `job`, `cancel` and `abort`; until each is built it answers 501.
+  `write`, `restore`, `format`, `benchmark`, `cancel` and `abort`; until each is built it answers 501.
 
 ## How it works
 
@@ -65,7 +76,9 @@ end.
 | `drive(index)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now; 404 for an unknown or gone drive |
 | `rewind(index)`, `eject(index)`, `load(index)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 with the reason |
 | `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
-| `planned(index, request)` | `POST /host/drives/<drive>/toc`, `write`, `restore`, `format`, `benchmark`, `cancel`, `abort`; `GET .../job` | 501, not built yet |
+| `toc(index)` | `POST /host/drives/<drive>/toc` | 202, queued; 409 with the reason |
+| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `header`, `messages`, `files`); 204 without a request |
+| `planned(index, request)` | `POST /host/drives/<drive>/write`, `restore`, `format`, `benchmark`, `cancel`, `abort` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
@@ -75,30 +88,34 @@ end.
 
 `Host(machine_id, pool, tocDir)`: the machine id file, what finds the drives (the tests hand in a fake pool), and
 the TOC library, which `start()` creates. `beat()` is one heartbeat; `start()` / `stop()` run them in a thread.
+`requests` holds the last request of each drive and its job, by the id of the drive.
 
 ## TODO
 
 The rest of the drive control through the API:
 
-1. `toc` and `job` (a restore needs both): reading the TOC is a job; each request of a drive is kept per drive for
-   `GET .../job`, with its state and messages.
-2. `write`, then `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject and
-   load (which tape state it takes, what it refuses).
-3. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)).
-4. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
-5. A released drive: it still takes rewind, eject and load, and the heartbeat still asks it. Leave it alone until
-   `reserve`, so a `dd` by hand works while tbkd runs.
-6. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-7. Not tried on a drive: an eject of an `UNLOADED` cartridge.
-8. When 1 to 3 are built, `rest/` goes ([rest](../rest/README.md)).
+1. `write`, then `restore`, `format` and `benchmark`, one at a time, each with its own rule like rewind, eject, load
+   and toc (which tape state it takes, what it refuses). `restore` continues the `OPEN` job of `toc` with the
+   passphrase and the target; it and `write` must keep their entries as `ReadJob` does for the look, and so must
+   `File` ([ReadJob](ReadJob.md)), or `job` loses them with the registry.
+2. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
+   entries were flushed unfinished stays `RUNNING`, and `toc` is refused behind it.
+3. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
+4. A released drive: it still takes rewind, eject, load and toc, and the heartbeat still asks it. Leave it alone
+   until `reserve`, so a `dd` by hand works while tbkd runs.
+5. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
+6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc` through the API.
+7. When 1 and 2 are built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:
 
 - Decrypting and importing a TOC through the API.
 - The machine id file as a command line argument; the heartbeat interval through the API.
 - A tape swapped between two beats that looks the same keeps the old chip data until a job asks.
+- Only one job of the host at a time: the `toc` of one drive is refused while another drive reads its TOC or a
+  format runs. The caller of the look could be the host and the drive.
 - From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,
-  eject and load as one method; 6, `Occupied()` checked once; 9, the heartbeat depends on its order; 10, the name of
+  eject and load as one method (toc is a fourth with its own rule); 6, `Occupied()` checked once; 10, the name of
   `heartbeat()`.
 
 ## Tests

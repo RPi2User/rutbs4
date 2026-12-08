@@ -10,6 +10,7 @@ from unittest import mock
 
 # Module imports
 from backend.CallCommand import CallCommand
+from backend.CartridgeMemory import CartridgeMemory
 from backend.Command import Command
 from backend.Job import EntryState, Job
 from backend.Log import Log, LogEntry
@@ -17,10 +18,11 @@ from backend.Mount import Mount
 from backend.Tape import E_Tape
 from backend.TD_Pool import TD_Pool
 from backend.Version import Version
-from tests.fixtures import FakeTapeDrive
+from tests.fixtures import FakeTapeDrive, blankToc
 
 try:
     from backend.Host import Host
+    from backend.ReadJob import ReadJob
     from backend.Response import Response
 except ImportError as ex:       # flask or psutil are not installed here
     Host = None
@@ -500,7 +502,7 @@ class UT_Host(unittest.TestCase):
         print(".V_PLANNED")
 
     def test_AW_takenOver(self) -> None:
-        "a step that finished between two beats is taken over by its drive before the beat forgets it"
+        "a step that finished between two beats is taken over by its drive, also after the registry forgot it"
         out = io.StringIO()
         Log.setup("", out, journal=True)
         host = self._host()
@@ -510,12 +512,84 @@ class UT_Host(unittest.TestCase):
         drive._tape.state = E_Tape.ONLINE
         drive.ejectCommand = Command("true")
         self.assertEqual(host.eject(0).status_code, 202)
-        self.assertTrue(Job.Wait([drive.entries[-1][1]], 10))      # nobody looks at the drive meanwhile
+        self.assertTrue(Job.Wait([drive.entries[-1][1].id], 10))   # nobody looks at the drive meanwhile
+        Job.Recycle(Job.PollCaller())                               # forgotten before the beat: its order does not matter
+        self.assertEqual(Job.queue, [])
         host.beat()
-        self.assertEqual(Job.queue, [])                             # the beat forgot the step
-        self.assertEqual(drive.tape.state, E_Tape.NO_TAPE)          # after the drive took it over
+        self.assertEqual(drive.tape.state, E_Tape.NO_TAPE)          # the drive took it over all the same
         self.assertIn("<6>TAPE  EJECT COMPLETED", out.getvalue())
         print(".W_TAKEN_OVER")
+
+    def test_AX_toc(self) -> None:
+        """
+        toc is refused without a usable tape, while the drive has orders, its job runs or another job of the host runs;
+        else queued and answered at once. job says how it went, from what the job kept.
+        """
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        self.assertEqual((host.job(0).status_code, host.response.status_code), (204, 0))     # no request since the start, not kept
+        self.assertEqual((host.job(1).status_code, host.toc(1).status_code), (404, 404))
+        drive = host.pool.drives[0]
+        drive.rewindCommand = Command("true")
+        with open(drive.path, "w") as f:            # the device is a file: a formatted tape
+            f.write(blankToc(drive, "tape-1"))
+
+        drive._tape.state = E_Tape.NO_TAPE
+        refused = host.toc(0)
+        self.assertEqual((refused.status_code, refused.get_data(as_text=True)), (409, "TOC refused: No tape in the drive"))
+        self.assertIs(host.response, refused)
+        self.assertEqual((Job.queue, host.job(0).status_code), ([], 204))
+
+        drive._tape.state = E_Tape.ONLINE
+        response = host.toc(0)
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (202, "TOC queued"))
+        self.assertIs(host.response, response)
+        self.assertEqual([(e.action, e.caller, e.drive) for e in Job.queue],
+                         [(a, Job.host, "naa.5005") for a in ("REWIND", "READ", "REWIND", "CHECK")])      # a job of the host
+        data = json.loads(host.job(0).get_data(as_text=True))
+        self.assertEqual(sorted(data), ["job", "request", "timestamp"])
+        self.assertEqual((data["request"], data["job"]["state"], data["job"]["header"]), ("toc", "RUNNING", {}))
+        self.assertEqual(data["job"]["runlist"], Job.queue[0].runlist)                     # its entries in /host/jobs
+        self.assertEqual(host.toc(0).get_data(as_text=True), "TOC refused: the drive has orders")
+
+        self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((job["state"], job["header"]["fingerprint"], job["header"]["state"], job["messages"], job["files"]),
+                         ("OPEN", "tape-1", "BLANK", [], []))
+        Job.NewList(Job.host)                       # the next job of the host: the registry forgets the look
+        self.assertEqual(Job.queue, [])
+        self.assertEqual(json.loads(host.job(0).get_data(as_text=True))["job"], job)
+
+        with open(drive.path, "w") as f:
+            f.write("no TOC")
+        self.assertEqual(host.toc(0).status_code, 202)
+        self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((job["state"], job["header"], job["messages"]),
+                         ("FAILED", {}, ["Cannot read the first TOC: the first tape file is not a tbkd TOC"]))
+        self.assertEqual(Job.Errors(), [])          # the tape needs a format, no step failed
+
+        Job.Add(Command("true"), runlist=Job.NewList(Job.host))     # another job of the host, not started
+        self.assertEqual(host.toc(0).get_data(as_text=True), "TOC refused: another job of the host runs")
+        Job.Flush()
+        with mock.patch.object(ReadJob, "state", new_callable=mock.PropertyMock, return_value="RUNNING"):
+            self.assertEqual(host.toc(0).get_data(as_text=True), "TOC refused: the job of the drive is still running")
+        self.assertEqual(Job.queue, [])
+        print(".X_TOC")
+
+    def test_AY_ordersAreTheState(self) -> None:
+        "a chip read gives the drive orders: one drive says so in its state, not IDLE while a step is refused for them"
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        host.drive(0)
+        drive = host.pool.drives[0]
+        drive._tape.state = E_Tape.ONLINE
+        CartridgeMemory(drive.path, drive.id).read()            # as the drive queues it when it finds a tape
+        self.assertEqual(json.loads(host.drive(0).get_data(as_text=True))["tape_drive"]["state"], "QUEUED")
+        self.assertEqual(host.rewind(0).get_data(as_text=True), "Rewind refused: the drive has orders")
+        print(".Y_ORDERS_ARE_THE_STATE")
 
 if __name__ == '__main__':
     unittest.main()
