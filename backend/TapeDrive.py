@@ -239,13 +239,11 @@ class TapeDrive:
         with Job.lock:          # the heartbeat and a request may look at once: each step is taken over by one of them
             done: int = 0
             for step, entry in self.entries:
+                if Job.Flushed(entry):
+                    done += 1
+                    continue
                 if entry.state not in Job.FINISHED:
-                    try:
-                        Job.Get(entry.id)
-                        break       # it waits or runs, and the steps behind it run after it
-                    except LookupError:
-                        done += 1
-                        continue
+                    break           # it waits or runs, and the steps behind it run after it
                 done += 1
                 if entry.state is EntryState.COMPLETED:
                     self._failed = None
