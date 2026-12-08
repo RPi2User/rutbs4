@@ -4,11 +4,14 @@ import socket
 import threading
 import time
 from datetime import datetime
+from enum import Enum
 from typing import Callable, Dict, List, Tuple
 
 import psutil  # type: ignore
 
 from backend.CallCommand import CallCommand
+from backend.Checksum import ChecksumType
+from backend.Encryption import E_Mode
 from backend.Job import EntryState, Job, JobBusy
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
@@ -232,16 +235,25 @@ class Host:
         drive: TapeDrive | None = self._drive(index)
         if drive is None:
             return self._noDrive(index)
-        wrong: str = self._wrongBody(body, {"source": str, "passphrase": str, "unencrypted": bool, "eject": bool}, "source")
+        wrong: str = self._wrongBody(body, {"source": str, "passphrase": str, "encryption": E_Mode, "checksum": ChecksumType,
+                                            "eject": bool}, "source")
         if wrong:
             return self._answer(self._text(400, "Write refused: " + wrong))
+        # unencrypted unless a passphrase is given, then AES256CBC unless named; SHA256 unless named: a weak CPU may skip both
+        passphrase: str = body.get("passphrase") or ""
+        named: str | None = body.get("encryption")
+        encryption: E_Mode = E_Mode[named.upper()] if named else E_Mode.AES256CBC if passphrase else E_Mode.NONE
+        checksum: ChecksumType = ChecksumType[(body.get("checksum") or "SHA256").upper()]
+        if (encryption is E_Mode.NONE) == bool(passphrase):
+            return self._answer(self._text(400, "Write refused: encryption " + encryption.name +
+                                           (" takes no passphrase" if passphrase else " needs a passphrase")))
         with Job.lock:
             refusal, look = self._looked(drive)
         if refusal:
             return self._queued("Write", refusal)
         try:            # scans the source, makes the keys: no lock meanwhile, the drives go on
-            job: WriteJob = WriteJob(body["source"], drive, body.get("passphrase", ""), tocDir=self.tocDir,
-                                     eject=body.get("eject", False), unencrypted=body.get("unencrypted", False))
+            job: WriteJob = WriteJob(body["source"], drive, passphrase, tocDir=self.tocDir, checksum=checksum,
+                                     encryption=encryption, eject=bool(body.get("eject")), unencrypted=encryption is E_Mode.NONE)
         except (ValueError, SystemError) as ex:
             return self._answer(self._text(400, "Write refused: " + str(ex)))
         with Job.lock:          # asked again after the scan; nothing is queued for the drive between the check and the job
@@ -422,13 +434,22 @@ class Host:
 
     @staticmethod
     def _wrongBody(body: dict | None, fields: Dict[str, type], required: str) -> str:
-        "What is wrong with the JSON of a request, \"\" if nothing: an object, the required field, each field of its type."
+        """
+        What is wrong with the JSON of a request, "" if nothing: an object, the required field, each field of its type;
+        for an Enum one of its names, in any case. null is a field not given.
+        """
         if not isinstance(body, dict):
             return "the body is no JSON object"
         if not body.get(required):
             return "no " + required
         for name, kind in fields.items():
-            if name in body and type(body[name]) is not kind:       # bool is no int, and no string either
+            value = body.get(name)
+            if value is None:
+                continue
+            if issubclass(kind, Enum):
+                if not isinstance(value, str) or value.upper() not in kind.__members__:
+                    return name + " must be one of " + ", ".join(kind.__members__)
+            elif type(value) is not kind:       # bool is no int, and no string either
                 return name + " must be " + ("true or false" if kind is bool else "a string")
         return ""
 

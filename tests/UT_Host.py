@@ -596,6 +596,7 @@ class UT_Host(unittest.TestCase):
         """
         write continues the look of toc: refused without one, after a failed one, for another tape, a wrong body, a
         source that cannot be written; else queued and answered at once with the fingerprint the look found.
+        Unencrypted unless a passphrase is given, then AES256CBC unless named; SHA256 unless named.
         """
         Log.setup("", io.StringIO())
         host = self._host()
@@ -615,7 +616,11 @@ class UT_Host(unittest.TestCase):
         said = lambda response: (response.status_code, response.get_data(as_text=True))
         self.assertEqual(host.write(1, body).status_code, 404)
         for wrong, why in ((None, "the body is no JSON object"), ({}, "no source"), ({"source": source, "eject": "yes"}, "eject must be true or false"),
-                           ({"source": source, "passphrase": 7}, "passphrase must be a string")):
+                           ({"source": source, "passphrase": 7}, "passphrase must be a string"),
+                           ({"source": source, "encryption": "ROT13"}, "encryption must be one of NONE, AES128CBC, AES256CBC, AES128CTR, AES256CTR"),
+                           ({"source": source, "checksum": 5}, "checksum must be one of MD5, SHA256, SHA512, NONE"),
+                           ({"source": source, "encryption": "aes256cbc"}, "encryption AES256CBC needs a passphrase"),
+                           ({"source": source, "passphrase": "x", "encryption": "none"}, "encryption NONE takes no passphrase")):
             self.assertEqual(said(host.write(0, wrong)), (400, "Write refused: " + why))
         self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC was not read since the last job of the drive (toc)"))
 
@@ -623,7 +628,6 @@ class UT_Host(unittest.TestCase):
         self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
         look = host.requests[drive.id][1]
         looked: list = list(Job.queue)
-        self.assertEqual(said(host.write(0, {"source": source})), (400, "Write refused: Passphrase for encryption required"))
         self.assertTrue(said(host.write(0, {"source": os.path.join(self.tmp, "none"), "passphrase": "x"}))[1].startswith("Write refused: [ERROR] Scanning"))
         drive._tape = Tape()                        # the drive found another tape since
         drive._tape.state = E_Tape.ONLINE
@@ -638,6 +642,7 @@ class UT_Host(unittest.TestCase):
         data = json.loads(host.job(0).get_data(as_text=True))
         self.assertEqual((data["request"], data["job"]["state"], data["job"]["source"], data["job"]["fingerprint"]),
                          ("write", "RUNNING", source, "tape-1"))
+        self.assertEqual((data["job"]["encryption"], data["job"]["checksum"]), ("AES256CBC", "SHA256"))     # a passphrase alone
         self.assertEqual(host.toc(0).get_data(as_text=True), "TOC refused: the drive has orders")
         self.assertTrue(host.requests[drive.id][1].wait(30))
         job = json.loads(host.job(0).get_data(as_text=True))["job"]
@@ -652,7 +657,15 @@ class UT_Host(unittest.TestCase):
         self.assertTrue(Job.Wait([e.id for e in Job.queue if e.caller == Job.host], 10))
         Job.Add(Command("true"), runlist=Job.NewList("tape-1"))         # the same tape in another drive, its job not started
         self.assertEqual(said(host.write(0, body)), (409, "Write refused: a job of the tape runs"))
-        Job.Flush()
+        Job.Flush()                                 # the look had ended: the write still continues it
+
+        self.assertEqual(said(host.write(0, {"source": source, "passphrase": None, "checksum": "none"})), (202, "Write queued"))
+        plain = host.requests[drive.id][1]
+        self.assertEqual((plain._asdict()["encryption"], plain._asdict()["checksum"]), ("NONE", "NONE"))     # no passphrase: unencrypted
+        self.assertTrue(plain.wait(30))
+        self.assertEqual(plain.state, "COMPLETED")
+        with open(drive.path) as f:
+            self.assertEqual(TableOfContent.open(f.read())["header"]["body_cipher"], "NONE")                # opens without a passphrase
 
         with open(drive.path, "w") as f:
             f.write("no TOC")
