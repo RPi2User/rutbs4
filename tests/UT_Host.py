@@ -849,6 +849,7 @@ class UT_Host(unittest.TestCase):
         self.assertEqual({e.caller for e in Job.queue if e.drive == drive.id}, {Job.DriveCaller(drive.id)})
         data = json.loads(host.job(0).get_data(as_text=True))
         self.assertEqual((data["request"], data["job"]["state"], data["job"]["fingerprint"]), ("format", "RUNNING", ""))
+        self.assertEqual([s["id"] for s in data["job"]["steps"]], [e.id for e in Job.queue if e.drive == drive.id])
         self.assertEqual(said(host.format(0)), (409, "Format refused: the drive has orders"))
         host.beat()
         self.assertNotIn(drive.id, host.looks)                          # not while the drive has orders
@@ -914,6 +915,10 @@ class UT_Host(unittest.TestCase):
         self.assertEqual({e.caller for e in Job.queue if e.drive == drive.id}, {Job.DriveCaller(drive.id)})
         data = json.loads(host.job(0).get_data(as_text=True))
         self.assertEqual((data["request"], data["job"]["state"], data["job"]["bytes_per_candidate"]), ("benchmark", "RUNNING", 60 * 2**14))
+        steps: dict = {s["id"]: s for s in data["job"]["steps"]}       # what the 128K waits for: its rewind, and how far that is
+        write: dict = steps[data["job"]["results"][1]["id"]]
+        self.assertEqual((write["affects"], steps[write["depends_on"]]["action"]), ("128K", "REWIND"))
+        self.assertIn("progress", steps[write["depends_on"]]["command"])
         self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: the drive has orders"))
 
         self.assertTrue(host.requests[drive.id][1].wait(60))

@@ -363,7 +363,9 @@ class Host:
         if drive.id not in self.requests:
             return self._text(204, "")
         request, job = self.requests[drive.id]
-        return self._json({"timestamp": self._now(), "request": request, "job": job._asdict()})
+        with Job.lock:      # its steps ask their commands, as the scheduler does
+            body: dict = {"timestamp": self._now(), "request": request, "job": job._asdict()}
+        return self._json(body)
 
     def planned(self, index: int, request: str) -> Response:
         "A path of a drive that the API describes but that is not built yet."
