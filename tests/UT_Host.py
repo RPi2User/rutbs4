@@ -496,17 +496,43 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(host.reservation(1, reserve=False).status_code, 404)
         print(".U_RESERVATION")
 
-    def test_AV_planned(self) -> None:
-        "a path of a drive that is described but not built is 501 and does nothing; 404 for an unknown drive"
+    def test_AV_end(self) -> None:
+        """
+        cancel and abort end the last request of the drive, else the heartbeat's look, and answer at once; 409 without
+        a job that runs, 404 for an unknown drive. A write after a look that was ended is told to read it again.
+        """
         Log.setup("", io.StringIO())
         host = self._host()
-        self._plug("nst0")
-        response = host.planned(0, "restore")
-        self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: restore"))
+        self._plug("nst0", "naa.5005")
+        said = lambda response: (response.status_code, response.get_data(as_text=True))
+        self.assertEqual(host.end(1, abort=False).status_code, 404)
+        self.assertEqual(said(host.end(0, abort=False)), (409, "Cancel refused: no job of the drive runs"))
+        host.beat()
+        drive = host.pool.drives[0]
+        drive._tape.state = E_Tape.ONLINE
+        drive.rewindCommand = Command("sleep 30")       # a look that does not end by itself
+        host.beat()
+        look = host.looks[drive.id]
+        Job.Refresh()
+        response = host.end(0, abort=True)              # the heartbeat's look: no request of a client
+        self.assertEqual(said(response), (202, "Abort queued"))
         self.assertIs(host.response, response)
-        self.assertEqual(host.planned(1, "restore").status_code, 404)
-        self.assertEqual(Job.queue, [])
-        print(".V_PLANNED")
+        self.assertTrue(Job.Wait([e.id for e in look._look], 10))
+        self.assertEqual((look.state, host.job(0).status_code), ("ABORTED", 204))
+        self.assertEqual(said(host.write(0, {"source": self.tmp})), (409, "Write refused: the look at the leading TOC was aborted: toc reads it again"))
+
+        self.assertEqual(host.toc(0).status_code, 202)
+        toc = host.requests[drive.id][1]
+        toc._look[2].command.cmd = "true"               # its closing rewind ends
+        Job.Refresh()
+        self.assertEqual(said(host.end(0, abort=False)), (202, "Cancel queued"))
+        self.assertTrue(Job.Wait([e.id for e in toc._look], 10))
+        data = json.loads(host.job(0).get_data(as_text=True))
+        self.assertEqual((data["request"], data["job"]["state"]), ("toc", "CANCELLED"))
+        self.assertEqual(said(host.end(0, abort=True)), (409, "Abort refused: no job of the drive runs"))
+        self.assertEqual([e for e in Job.queue if e.state not in Job.FINISHED], [])
+        self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+        print(".V_END")
 
     def test_AW_takenOver(self) -> None:
         "a step that finished between two beats is taken over by its drive, also after the registry forgot it"

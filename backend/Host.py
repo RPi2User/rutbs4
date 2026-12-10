@@ -368,11 +368,24 @@ class Host:
             body: dict = {"timestamp": self._now(), "request": request, "job": job._asdict()}
         return self._json(body)
 
-    def planned(self, index: int, request: str) -> Response:
-        "A path of a drive that the API describes but that is not built yet."
-        if self._drive(index) is None:
+    def end(self, index: int, abort: bool) -> Response:
+        """
+        `cancel` ends the job of the drive cleanly, `abort` at once, the emergency stop: the last request of a client,
+        else the heartbeat's look. Answered at once; `job` shows how it ends.
+        """
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
             return self._noDrive(index)
-        return self._answer(self._text(501, "Not built yet: " + request))
+        last: Tuple[str, ReadJob | WriteJob | FormatJob | BlockSizeBenchmark] | None = self.requests.get(drive.id)
+        with Job.lock:          # the job cannot end between the look at it and the cancel
+            running = [j for j in (last[1] if last else None, self.looks.get(drive.id)) if j is not None and j.state == "RUNNING"]
+            refusal: str = "" if running else "no job of the drive runs"
+            try:
+                if running:
+                    running[0].cancel(abort=abort)
+            except ValueError as ex:
+                refusal = str(ex)
+        return self._queued("Abort" if abort else "Cancel", refusal)
 
     def jobs(self) -> Response:
         return self._json(Job.Lists())
@@ -516,6 +529,8 @@ class Host:
         look: ReadJob | None = self.looks.get(drive.id)
         if not refusal and (look is None or look.tape is not drive.tape):
             refusal = "the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"
+        elif not refusal and look.ended:
+            refusal = "the look at the leading TOC was " + look.ended.lower() + ": toc reads it again"
         elif not refusal and look.state != "OPEN":
             refusal = ((look.messages or ["the leading TOC was not read"])[0] +
                        ". Change the tape, or format it (this destroys what is on it)")
