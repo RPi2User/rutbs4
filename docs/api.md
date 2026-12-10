@@ -127,7 +127,9 @@ sequenceDiagram
 | `GET .../job` | `job()` | reads | | | | 404 |
 | `POST .../write` | `write()` | reads | yes, twice; not while the source is scanned | status, ready | rewind, first TOC, per file checksum and write, last TOC, rewind, eject; the chip read anew | yes |
 | `POST .../restore` | `restore()` | reads | yes | | rewind, read past the first TOC, per file read and checksum, last TOC, check, compare, rewind, close | yes |
-| `POST .../format`, `benchmark`, `cancel`, `abort` | `planned()` | reads | | | | yes |
+| `POST .../format` | `format()` | reads | yes | status, ready | the chip read anew; rewind, BLANK TOC, rewind, check; the write of an empty chip | yes |
+| `POST .../benchmark` | `benchmark()` | reads | yes | status, ready | the chip read anew; per block size rewind and write; rewind | yes |
+| `POST .../cancel`, `abort` | `planned()` | reads | | | | yes |
 | `GET /host/mounts` | `mounts()` | reads | | | | yes |
 | `GET /host/jobs` | `jobs()` | | yes | | | |
 | `GET /host/errors` | `errors()` | | yes | | | |
@@ -1434,7 +1436,7 @@ sequenceDiagram
         participant H as Host
     end
     box transparent Objects
-        participant R as ReadJob or WriteJob
+        participant R as the job: ReadJob, WriteJob, FormatJob, BlockSizeBenchmark
     end
     box transparent Execution
         participant L as Log
@@ -1461,7 +1463,8 @@ sequenceDiagram
                     activate R
                         R->>R: state from the entries it keeps: the registry may have forgotten them
                         R->>R: files, of a restore or a write: each File keeps its entries as well
-                        R->>H: runlist, state, drive, messages, files; of a look or restore target, validate and header, of a write source, encryption, checksum and fingerprint
+                        R->>R: of a benchmark: the rate per block size and the pick, from the progress of dd
+                        R->>H: runlist, state, drive; of a look or restore target, validate, header, messages, files; of a write source, encryption, checksum, fingerprint, messages, files; of a format fingerprint, header, messages; of a benchmark ideal_mib_s, bytes_per_candidate, results, blocksize, note
                     deactivate R
     end
     rect rgba(128,128,128,0.12)
@@ -1764,10 +1767,296 @@ sequenceDiagram
     end
 ```
 
+## `POST /host/drives/{drive}/format`
+
+A format needs no look: it is meant for a tape without a usable TOC. It asks for nothing, whoever asks for it has
+decided. The fingerprint is decided when the drive gets to the TOC, so the request waits for nothing.
+
+```mermaid
+sequenceDiagram
+    actor C as Client
+    box transparent Entry point
+        participant T as tbkd.py
+    end
+    box transparent Requests
+        participant H as Host
+    end
+    box transparent Objects
+        participant FJ as FormatJob
+        participant D as TapeDrive
+        participant CM as CartridgeMemory
+        participant TOC as TableOfContent
+    end
+    box transparent Execution
+        participant J as Job
+        participant S as JobScheduler
+        participant IO as TD_Ioctl
+        participant L as Log
+    end
+    box transparent Kernel
+        participant K as st driver and drive
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 1. The request, find the drive; there is no body
+        rect rgba(80,170,80,0.25)
+            activate C
+            C->>T: POST /host/drives/{drive}/format
+            activate T
+                T->>H: format(drive)
+                activate H
+                    H->>H: _drive(drive): _seen()
+                    opt no snapshot yet
+                        H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
+                    end
+                    H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
+                    H->>FJ: FormatJob(drive, tocDir)
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,K: 2. The rule, and the job queued, under the lock
+        rect rgba(250,150,50,0.25)
+                    H->>+J: Occupied(drive id)
+                    J-->>H: true: the drive has orders, it is not asked
+                    J->>-H: false
+                    H->>H: _running(): the job of the last request of the drive is still running
+                    H->>FJ: queue()
+                    activate FJ
+                        FJ->>D: requireTape()
+                        activate D
+                            D->>D: refresh(), as for one drive
+                            rect rgba(130,100,160,0.3)
+                                D->>+IO: ask status(), maybe ready()
+                                IO->>+K: MTIOCGET, TEST UNIT READY
+                                K->>-IO: gstat, dsreg, sense
+                                IO->>-D: the tape
+                            end
+                            D->>D: Tape.of(status, sense), always anew
+                            D->>CM: read()
+                            CM->>J: Add(READ_ATTRIBUTES), queued: it is done when the drive gets to the TOC
+                            D-->>L: TAPE JOB REFUSED (WARNING)
+                            D-->>FJ: ValueError: no tape, not loaded, loading or unloading
+                        deactivate D
+                        FJ-->>H: ValueError: write protected
+                        FJ->>+J: NewList(host/drive id): a list of the drive, the drives format side by side
+                        J-->>FJ: JobBusy: another job of the drive runs (the check of a look)
+                        J->>-FJ: runlist
+                        FJ->>D: Rewind(), Write(first TOC, prepare _seal, then _keep), Rewind(always)
+                        activate D
+                            D->>J: Add() each, tape = drive id; the drive keeps the entries
+                            D->>L: TAPE REWIND QUEUED (INFO), twice
+                        deactivate D
+                        FJ->>J: Add(true, after the rewind, always, prepare _claim): CHECK
+                        FJ->>FJ: keeps the four entries
+                    deactivate FJ
+                    H->>H: requests[drive id] = (format, the job); the look is dropped: the format replaces the TOC
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 3. The answer, the format is not waited for
+        rect rgba(80,170,80,0.25)
+                    H-->>T: 409 Format refused: the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
+                    H->>T: 202 Format queued (kept)
+                deactivate H
+                T->>L: REST POST status elapsed_ms (INFO)
+                T->>C: the answer
+            deactivate T
+            deactivate C
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over FJ,K: 4. Later: the scheduler runs the steps of the drive in order
+        rect rgba(10,140,210,0.22)
+            activate S
+            S->>J: Refresh() every 500 ms under Job.lock
+            activate J
+                rect rgba(130,100,160,0.3)
+                    J->>IO: readAttributes(nst), the chip read requireTape() queued
+                    IO->>K: READ ATTRIBUTE
+                    J->>IO: rewind(nst), in a CallCommand thread
+                    IO->>K: MTREW
+                end
+                J->>FJ: prepare: _seal()
+                activate FJ
+                    FJ->>CM: known, fingerprint: the read is done
+                    FJ-->>L: TAPE FORMAT (WARNING): the chip holds what is no fingerprint, only the TOC gets one
+                    FJ->>TOC: TOC_Header(the fingerprint of the chip, else a new one): BLANK, no files, plain; seal()
+                    FJ->>J: the sealed TOC fed to the write
+                deactivate FJ
+                rect rgba(130,100,160,0.3)
+                    J->>K: dd of=nst bs=64K: the BLANK TOC; what was behind it is gone
+                    K-->>J: an error: the runlist is aborted, the closing rewind runs, the job is FAILED with what dd said
+                    J->>IO: rewind(nst), always
+                    IO->>K: MTREW
+                end
+                J->>FJ: then: the TOC into the library once it is on the tape
+                J->>FJ: prepare: _claim(), the CHECK
+                activate FJ
+                    FJ->>CM: the TOC is on the tape, the chip is known and empty?
+                    FJ->>CM: format(runlist, the fingerprint of the TOC)
+                    CM->>J: Add(WRITE_ATTRIBUTES), part of the job: it is RUNNING until that is done
+                    FJ-->>FJ: a chip that holds anything is never written
+                deactivate FJ
+                rect rgba(130,100,160,0.3)
+                    J->>IO: writeAttributes(nst), readAttributes(nst)
+                    IO->>K: WRITE ATTRIBUTE, READ ATTRIBUTE
+                    K-->>IO: refused, or not kept: a message, the format is COMPLETED all the same
+                end
+                J->>L: JOB START and END of each step (INFO)
+            deactivate J
+            deactivate S
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,L: 5. Later: the heartbeat looks again (the heartbeat, phase 3): OPEN with the BLANK header, a write can follow
+    end
+```
+
+## `POST /host/drives/{drive}/benchmark`
+
+The block size benchmark ([BlockSizeBenchmark](backend/BlockSizeBenchmark.md)) needs no look either and asks for
+nothing. It overwrites the tape from its begin: the tape needs a format after it.
+
+```mermaid
+sequenceDiagram
+    actor C as Client
+    box transparent Entry point
+        participant T as tbkd.py
+    end
+    box transparent Requests
+        participant H as Host
+    end
+    box transparent Objects
+        participant B as BlockSizeBenchmark
+        participant D as TapeDrive
+        participant CM as CartridgeMemory
+    end
+    box transparent Execution
+        participant J as Job
+        participant S as JobScheduler
+        participant IO as TD_Ioctl
+        participant L as Log
+    end
+    box transparent Kernel
+        participant K as st driver and drive
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 1. The request, find the drive, the body
+        rect rgba(80,170,80,0.25)
+            activate C
+            C->>T: POST /host/drives/{drive}/benchmark {seconds, blocksizes}, both optional
+            activate T
+                T->>H: benchmark(drive, the JSON, {} without a body, None if it is no JSON)
+                activate H
+                    H->>H: _drive(drive): _seen()
+                    opt no snapshot yet
+                        H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
+                    end
+                    H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
+                    H->>H: _wrongBody(): an object, seconds a whole number above 0, blocksizes a non-empty list of them
+                    H-->>T: 400 Benchmark refused: the body is no JSON object, seconds or blocksizes are wrong (kept)
+                    H->>H: 120 s unless given, every candidate unless given; KiB to bytes
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,K: 2. The rule, the benchmark made and queued, under the lock
+        rect rgba(250,150,50,0.25)
+                    H->>+J: Occupied(drive id)
+                    J-->>H: true: the drive has orders, it is not asked
+                    J->>-H: false
+                    H->>H: _running(): the job of the last request of the drive is still running
+                    H->>B: BlockSizeBenchmark(drive, seconds, candidates)
+                    activate B
+                        B->>D: refreshTape(): a tape may have been inserted since
+                        activate D
+                            rect rgba(130,100,160,0.3)
+                                D->>+IO: ask status(), maybe ready()
+                                IO->>+K: MTIOCGET, TEST UNIT READY
+                                K->>-IO: gstat, dsreg, sense
+                                IO->>-D: the tape
+                            end
+                            D->>D: Tape.of(status, sense), always anew
+                            D->>CM: read()
+                            CM->>J: Add(READ_ATTRIBUTES), queued: from now on the drive has orders and is not asked again
+                        deactivate D
+                        B->>B: bytes per candidate: seconds times the ideal rate of the tape type (100 MB/s if unknown)
+                    deactivate B
+                    H->>B: queue()
+                    activate B
+                        B->>D: requireTape(): the tape found above
+                        D-->>B: ValueError: no tape, not loaded, loading or unloading
+                        B-->>H: ValueError: write protected
+                        B->>+J: NewList(host/drive id): a list of the drive, the drives measure side by side
+                        J-->>B: JobBusy: another job of the drive runs (the check of a look)
+                        J->>-B: runlist
+                        loop each candidate
+                            B->>D: Rewind(always), WriteRandom(size, block size, after the rewind, always)
+                        end
+                        B->>D: Rewind(always)
+                        activate D
+                            D->>J: Add() each, tape = drive id; the drive keeps the entries
+                            D->>L: TAPE REWIND QUEUED (INFO), once per candidate and once more
+                        deactivate D
+                        B->>B: keeps every entry, and the write of each block size
+                    deactivate B
+                    H->>H: requests[drive id] = (benchmark, the job); the look is dropped: the tape loses its TOC
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 3. The answer, the benchmark is not waited for
+        rect rgba(80,170,80,0.25)
+                    H-->>T: 409 Benchmark refused: the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
+                    H->>T: 202 Benchmark queued (kept)
+                deactivate H
+                T->>L: REST POST status elapsed_ms (INFO)
+                T->>C: the answer
+            deactivate T
+            deactivate C
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over B,K: 4. Later: the scheduler runs the steps of the drive in order; each is a closing step
+        rect rgba(10,140,210,0.22)
+            activate S
+            S->>J: Refresh() every 500 ms under Job.lock
+            activate J
+                rect rgba(130,100,160,0.3)
+                    J->>IO: readAttributes(nst), the chip read the constructor queued
+                    IO->>K: READ ATTRIBUTE
+                    loop each candidate
+                        J->>IO: rewind(nst), in a CallCommand thread
+                        IO->>K: MTREW
+                        J->>K: openssl enc -aes-128-ctr < /dev/zero | dd of=nst bs=candidate status=progress
+                        K-->>J: an error: this block size is left out, the next one runs
+                    end
+                    J->>IO: rewind(nst)
+                    IO->>K: MTREW
+                end
+                J->>L: JOB START and END of each step (INFO)
+            deactivate J
+            deactivate S
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,B: 5. Later: whoever asks for the job (GET .../job)
+        rect rgba(10,140,210,0.22)
+            H->>B: _asdict()
+            activate B
+                B->>B: the rate of each write that completed: the slope of the progress of dd, without the first 20 s and the last 5 s
+                B->>B: the pick: the smallest block size with 90 % of the ideal rate, 64K only if nothing bigger works
+                B-->>B: FAILED: nothing could be measured, the note says so, the pick is 128K
+                B->>H: runlist, state, drive, ideal_mib_s, bytes_per_candidate, results, blocksize, note
+            deactivate B
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,L: 6. Later: the heartbeat looks again (the heartbeat, phase 3): FAILED, the tape needs a format
+    end
+```
+
 ## The planned paths of a drive
 
-`POST /host/drives/{drive}/format`, `benchmark`, `cancel` and `abort`. One method,
-`planned(drive, name)`; the body of a request is not read.
+`POST /host/drives/{drive}/cancel` and `abort`. One method, `planned(drive, name)`; the body of a request is not
+read.
 
 ```mermaid
 sequenceDiagram
@@ -1785,7 +2074,7 @@ sequenceDiagram
         Note over C,H: 1. Not built yet
         rect rgba(80,170,80,0.25)
             activate C
-            C->>T: POST .../format, benchmark, cancel, abort
+            C->>T: POST .../cancel, abort
             activate T
                 T->>H: planned(drive, name)
                 activate H
