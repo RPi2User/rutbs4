@@ -45,6 +45,11 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
 - The look at a tape is a list of its drive (`Job.DriveCaller()`: the fingerprint is not known yet, and the drives
   look side by side); the restore belongs to the fingerprint of the tape. The heartbeat of tbkd looks at every new
   tape by itself ([Host](Host.md)). The target is needed by `queue()` only; without one it refuses.
+- **A request ends the job** (`cancel(abort)`, [Job](Job.md) `Cancel()`). A cancel keeps the closing steps: the
+  rewind, and the check of a look or the close of a restore. The close removes every file that was not read to its
+  end (the one in the pipe, and those made empty by `queue()`); the files read are kept and reported `UNCHECKED`: their
+  checksums are in the trailing TOC, which was not read. An abort keeps nothing and leaves the target as it is; it
+  also ends a cancel that hangs.
 - With a library, both TOCs are kept opened after a good restore (`leading.plain`, `trailing.plain`, mode 0600).
   **They contain every key.** A copy that cannot be kept is a message; the restore is still good.
 
@@ -72,10 +77,12 @@ stateDiagram-v2
     OPEN --> RUNNING: queue(passphrase), with a target
     RUNNING --> COMPLETED: every entry completed, every checksum matched
     RUNNING --> FAILED: a step failed, or the trailing TOC says no
+    RUNNING --> CANCELLED: cancel(), the closing steps are done
+    RUNNING --> ABORTED: cancel(abort=True)
 ```
 
 `COMPLETED` means every entry completed and every file is `IDLE` (checksum matched, unless `validate` was false);
-`MISMATCH` marks a file whose checksum differs. `_asdict()`: `runlist` (of the look until a restore is queued),
+`MISMATCH` marks a file whose checksum differs, `UNCHECKED` one a cancel kept, `REMOVED` one it removed. `_asdict()`: `runlist` (of the look until a restore is queued),
 `state`, `drive`, `target`, `validate`, `header` (of the leading TOC, `{}` before), `messages`, `files` (id, path,
 state, messages), `steps` (the entries of the look, then those of the restore, as `Entry._asdict()`).
 
@@ -87,10 +94,9 @@ state, messages), `steps` (the entries of the look, then those of the restore, a
 ## TODO
 
 - Restore modification time and permissions (not in the TOC yet), and a single file.
-- `queue()` creates every target file empty. A cancel has to delete these as well, not only the file being written,
-  and so does a `JobBusy` after they were made (the same tape busy in another drive).
+- `queue()` creates every target file empty. A `JobBusy` after they were made (the same tape busy in another drive)
+  has to delete them, as a cancel does.
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
-- A job whose entries were flushed unfinished stays `RUNNING` (cancel and abort, [Job](Job.md)).
 - `look()` reads the chip again (`requireTape()` reads the tape anew), although the heartbeat has just read it.
 
 ## Tests

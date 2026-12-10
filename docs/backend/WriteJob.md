@@ -26,6 +26,12 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
 - **After a failure** no further file is written; the trailing TOC and the rewind still run (closing steps), the
   eject does not. If the leading TOC never reached the tape, the trailing one is not written either: the tape was not
   touched.
+- **A request ends the job** (`cancel(abort)`, [Job](Job.md) `Cancel()`). Every step ends, the closing ones too.
+  Once the tape was written (the leading TOC has started), a cancel then rewinds, writes a `FAILED` TOC without files
+  at its begin and rewinds again: it hides every file behind it, a restore is refused, the tape keeps its identity
+  and takes the next write. Before that the tape is as it was. An abort only ends: the leading TOC still holds the
+  plan, the trailing one is missing, the tape is not valid until it is written again or formatted. An abort also ends
+  a cancel that hangs; a cancel that could not write its TOC leaves the job `FAILED`.
 - **A tape is only written if its leading TOC was read cleanly** (`Fingerprint.of()`), and the TOCs carry the
   fingerprint of the chip if it has one, else that of the leading TOC. A write never makes a fingerprint; a tape
   without a readable TOC needs a format ([Fingerprint](Fingerprint.md)).
@@ -50,12 +56,13 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
 ```python
 job = WriteJob("/data/in", drive, "passphrase", tocDir="/var/lib/tbkd/tocs")   # scans the folder, makes the keys
 job.queue()        # checks, reads the leading TOC, queues everything; ValueError or JobBusy if refused
-job.wait()         # or poll job.state: NEW, RUNNING, COMPLETED, FAILED
+job.wait()         # or poll job.state: NEW, RUNNING, COMPLETED, FAILED, CANCELLED, ABORTED
 print(job)         # state, source, encryption, checksum, fingerprint, messages, per file id, path and state, steps
 ```
 
 `WriteJob(inputDir, tapeDrive, passphrase, tocDir="", checksum=SHA256, encryption=AES256CBC, eject=False, unencrypted=False)`.
 `queue()` refuses: no files, no usable tape, write protected, the files do not fit, no leading TOC.
+`cancel(abort=False)` ends a job that runs, else `ValueError`; `messages` says what became of the tape.
 `queue(fingerprint)` takes the fingerprint of a look that is done ([ReadJob](ReadJob.md) `look()`, the REST path
 `toc`) and reads nothing first: tbkd answers a request at once ([Host](Host.md)).
 

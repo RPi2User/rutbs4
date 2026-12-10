@@ -29,6 +29,8 @@ where 256K was right. The benchmark measures it per tape. It is meant to be part
 - **The journal names the candidate**: each write affects its block size (`JOB START TAPE WRITE 256K`).
 - **A candidate that fails stops nothing.** Every step is a closing step and a write depends only on the rewind
   before it. The driver or HBA refusing a block size leaves that size out.
+- **A request ends it** (`cancel(abort)`, [Job](Job.md) `Cancel()`): the candidate that runs and those after it are
+  not measured, what was measured stays. A cancel keeps the last rewind, an abort nothing.
 - **The rule** (`pick()`):
   1. Nothing measured: 128K, with a note.
   2. Only 64K works: 64K, with a note. Otherwise 64K is ignored.
@@ -50,7 +52,7 @@ BlockSizeBenchmark.pick(results, ideal)     # the rule alone
 
 `str(bench)` is the table: block size, state, MiB/s, percent of the ideal rate, and the pick. `state` is `NEW`,
 `RUNNING`, then `COMPLETED`, or `FAILED` when no candidate could be measured (no tape, every write refused): `note`
-says so and the pick is the default. `_asdict()`: `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`,
+says so and the pick is the default; `CANCELLED` or `ABORTED` when a request ended it. `_asdict()`: `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`,
 `results` (`blocksize`, `id` of its write, `state`, `mib_s`, `percent_of_ideal`), `blocksize`, `note`, `steps` (the
 rewinds and writes, as `Entry._asdict()`): a candidate that waits shows its rewind there and how far it is.
 

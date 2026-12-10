@@ -29,6 +29,8 @@ rewind → BLANK TOC → rewind → check [→ write the fingerprint into an emp
 - **The job keeps its entries** and what it found, so `state` and `_asdict()` stay when the next job of the drive
   makes the registry forget them.
 - **It asks for nothing.** Whoever queues a format has decided; the operator is asked by the client, if at all.
+- **A request ends it** (`cancel(abort)`, [Job](Job.md) `Cancel()`): a cancel still rewinds and checks, the chip gets
+  nothing; an abort only ends. Either way the tape needs a format.
 - With a library, the `BLANK` TOC is kept there once it is on the tape (`leading`); a copy that cannot be kept is in
   the log and changes nothing.
 
@@ -47,6 +49,8 @@ stateDiagram-v2
     NEW --> RUNNING: queue()
     RUNNING --> COMPLETED: the BLANK TOC is on the tape and rewound, the chip is done
     RUNNING --> FAILED: a step failed, the reason in messages
+    RUNNING --> CANCELLED: cancel(), rewound
+    RUNNING --> ABORTED: cancel(abort=True)
 ```
 
 The chip does not count for the state. `_asdict()`: `runlist`, `state`, `drive`, `fingerprint` and `header` (of the
@@ -58,7 +62,6 @@ entries and the write of the chip, as `Entry._asdict()`).
 
 - The block size benchmark as part of the format, its pick in the header of the `BLANK` TOC
   ([BlockSizeBenchmark](BlockSizeBenchmark.md)).
-- A job whose entries were flushed unfinished stays `RUNNING` (cancel and abort, [Job](Job.md)).
 
 ## Tests
 
