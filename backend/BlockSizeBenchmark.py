@@ -91,8 +91,8 @@ class BlockSizeBenchmark:
         if tape.write_protect:
             raise ValueError("The tape is write protected")
 
-        with Job.lock:      # part of a format: a job of the host
-            r: str = Job.NewList(Job.host, self.runlist)
+        with Job.lock:      # a list of the drive: the drives measure side by side, a look of the same drive waits
+            r: str = Job.NewList(Job.DriveCaller(self.drive.id), self.runlist)
             for bs in self.candidates:
                 rewound: str = self.drive.Rewind(runlist=r, always=True)     # without a tape dd would wait for one
                 self.steps.append((bs, Job.Get(self.drive.WriteRandom(self.size, bs, runlist=r, dependsOn=rewound, always=True))))
@@ -106,9 +106,12 @@ class BlockSizeBenchmark:
 
     @property
     def state(self) -> str:
+        "NEW, RUNNING, then COMPLETED if a candidate was measured, else FAILED: `note` says so, the pick is the default"
         if not self._steps:
             return "NEW"
-        return "RUNNING" if any(e.state not in Job.FINISHED for e in self._steps) else "COMPLETED"
+        if any(e.state not in Job.FINISHED for e in self._steps):
+            return "RUNNING"
+        return "COMPLETED" if self.results else "FAILED"
 
     @property
     def results(self) -> Dict[int, float]:

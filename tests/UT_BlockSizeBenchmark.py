@@ -124,7 +124,7 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
             bench.queue()
             self.assertTrue(bench.wait(60))
 
-            self.assertEqual(bench.state, "COMPLETED")
+            self.assertEqual(bench.state, "FAILED")                         # nothing measured
             self.assertEqual(bench.results, {})
             self.assertEqual(self._rewinds(tmp), 3)                         # a failed candidate stops nothing
             self.assertEqual(bench.blocksize, "128K")
@@ -167,7 +167,7 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
         print(".I_FALLBACK")
 
     def test_J_keptAfterTheRegistryForgot(self) -> None:
-        """the next job of the host recycles the finished entries: the results stay"""
+        """the next job of the drive recycles the finished entries: the results stay"""
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             bench: BlockSizeBenchmark = BlockSizeBenchmark(td, size=MiB, candidates=[256 * KiB, 64 * KiB])
@@ -175,7 +175,8 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
             self.assertTrue(bench.wait(60))
             measured: dict = bench.results
 
-            Job.NewList(Job.host)
+            self.assertEqual(Job.lists[bench.runlist], Job.DriveCaller(td.id))     # a list of the drive
+            Job.NewList(Job.DriveCaller(td.id))
             self.assertFalse(set(bench.entries) & set(Job.Registry(td.id)))
             self.assertEqual(bench.state, "COMPLETED")
             self.assertEqual(bench.results, measured)
