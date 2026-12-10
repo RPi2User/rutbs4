@@ -31,6 +31,7 @@ class FormatJob:
         self._chip: Entry | None = None     # the write of an empty chip, queued by the check
         self._memory: CartridgeMemory | None = None     # the chip of the tape, its read queued before the job
         self._written: str = ""             # the entry of the TOC
+        self.ended: str = ""                # CANCELLED or ABORTED, once a request has ended the job
         self._sealed: str = ""
 
     def queue(self) -> List[str]:
@@ -94,13 +95,26 @@ class FormatJob:
         chip: Entry | None = self._chip     # queued by the check, before it ended
         return chip is None or chip.state in Job.FINISHED or Job.Wait([chip.id], timeoutSec)
 
+    def cancel(self, abort: bool = False) -> None:
+        "Ends the format on request: a cancel still rewinds, an abort only ends. Either way the tape needs a format. ValueError if it does not run."
+        with Job.lock:
+            if self.state != "RUNNING":
+                raise ValueError("The job is not running")
+            self.ended = "ABORTED" if abort else "CANCELLED"
+            Job.Cancel(self.runlist, keep=[] if abort else [e.id for e in self._steps if e.always], why=self.ended.lower() + " on request")
+
     @property
     def state(self) -> str:
-        "NEW; RUNNING, also while the chip is written; COMPLETED once the BLANK TOC is on the tape and rewound, else FAILED. The chip does not count."
+        """
+        NEW; RUNNING, also while the chip is written; COMPLETED once the BLANK TOC is on the tape and rewound, else
+        FAILED. The chip does not count. CANCELLED or ABORTED once a request ended it.
+        """
         if not self._steps:
             return "NEW"
         if any(e.state not in Job.FINISHED for e in self._steps + ([self._chip] if self._chip else [])):
             return "RUNNING"
+        if self.ended:
+            return self.ended
         return "COMPLETED" if all(e.state is EntryState.COMPLETED for e in self._steps) else "FAILED"
 
     def _chipSays(self) -> List[str]:
@@ -116,7 +130,8 @@ class FormatJob:
 
     def _asdict(self) -> dict:
         state: str = self.state
-        why: List[str] = [ReadJob._failure(self._steps)] if state == "FAILED" else []
+        why: List[str] = ([ReadJob._failure(self._steps)] if state == "FAILED" else
+                          [state.capitalize() + " on request: the tape needs a format"] if self.ended else [])
         return {
             "runlist": self.runlist,
             "state": state,

@@ -6,7 +6,7 @@ from unittest import mock
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Command import Command
 from backend.FormatJob import FormatJob
-from backend.Job import Job, JobBusy
+from backend.Job import EntryState, Job, JobBusy
 from backend.TD_Ioctl import TD_Error
 from backend.TableOfContent import TableOfContent
 from backend.Tape import Tape
@@ -191,6 +191,28 @@ class UT_FormatJob(unittest.TestCase):
             self.assertEqual([job.state for job in jobs], ["COMPLETED", "COMPLETED"])
             self.assertNotEqual(jobs[0].fingerprint, jobs[1].fingerprint)
         print(".G_SIDE_BY_SIDE")
+
+    def test_H_cancelAndAbort(self) -> None:
+        "a request ends the format: a cancel still rewinds, an abort only ends; the chip gets nothing, the tape needs a format"
+        for abort in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                chip: tape.FakeChip = self._emptyChip()
+                td: readjob.FakeTape = self._tape(tmp, chip)
+                job: FormatJob = FormatJob(td)
+                job.queue()
+                job._steps[0].command.cmd = "sleep 30"          # the first rewind does not end by itself
+                while job._steps[0].state is not EntryState.RUNNING:
+                    Job.Refresh()
+                job.cancel(abort=abort)
+                self.assertTrue(job.wait(60))
+                ended: str = "ABORTED" if abort else "CANCELLED"
+                self.assertEqual((job.state, job._asdict()["messages"]), (ended, [ended.capitalize() + " on request: the tape needs a format"]))
+                closing: list = [e.state for e in job._steps if e.always]       # the rewind and the check
+                self.assertEqual(closing, [EntryState.FAILED if abort else EntryState.COMPLETED] * 2)
+                self.assertEqual((os.path.getsize(os.path.join(td.directory, "0")), chip.written), (0, []))     # no TOC written
+                self.assertRaisesRegex(ValueError, "not running", job.cancel)
+        self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+        print(".H_CANCEL")
 
 
 if __name__ == "__main__":
