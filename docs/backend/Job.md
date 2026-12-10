@@ -123,7 +123,8 @@ last line of its STDERR, a killed one a WARNING. Lines that overlap in time ran 
 
 - `JobState` (`EMPTY`, `IDLE`, `WORKING`) is only logged; nothing reads it.
 - From the API diagrams ([findings](../api.md#findings)): 4, `Lists()` and `Errors()` repeat what `Refresh()` does
-  every tick.
+  every tick; 11, an entry ended on request ends FAILED, its END an ERROR; 12, JOB ABORT promises closing steps an
+  abort did not keep.
 
 ## Tests
 

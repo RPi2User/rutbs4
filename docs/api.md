@@ -129,7 +129,7 @@ sequenceDiagram
 | `POST .../restore` | `restore()` | reads | yes | | rewind, read past the first TOC, per file read and checksum, last TOC, check, compare, rewind, close | yes |
 | `POST .../format` | `format()` | reads | yes | status, ready | the chip read anew; rewind, BLANK TOC, rewind, check; the write of an empty chip | yes |
 | `POST .../benchmark` | `benchmark()` | reads | yes | status, ready | the chip read anew; per block size rewind and write; rewind | yes |
-| `POST .../cancel`, `abort` | `planned()` | reads | | | | yes |
+| `POST .../cancel`, `abort` | `end()` | reads | yes | | a cancelled write: rewind, FAILED TOC, rewind | yes |
 | `GET /host/mounts` | `mounts()` | reads | | | | yes |
 | `GET /host/jobs` | `jobs()` | | yes | | | |
 | `GET /host/errors` | `errors()` | | yes | | | |
@@ -2055,10 +2055,11 @@ sequenceDiagram
     end
 ```
 
-## The planned paths of a drive
+## `POST /host/drives/{drive}/cancel`, `abort`
 
-`POST /host/drives/{drive}/cancel` and `abort`. One method, `planned(drive, name)`; the body of a request is not
-read.
+One method, `end(drive, abort)`; the body of a request is not read. It ends the job of the last request of the drive,
+else the heartbeat's look at its TOC: a `ReadJob`, `WriteJob`, `FormatJob` or `BlockSizeBenchmark`, drawn as one. A
+cancel ends it cleanly, an abort at once, the emergency stop. The answer does not wait for the end, `job` shows it.
 
 ```mermaid
 sequenceDiagram
@@ -2069,29 +2070,115 @@ sequenceDiagram
     box transparent Requests
         participant H as Host
     end
+    box transparent Objects
+        participant JB as the job
+        participant D as TapeDrive
+        participant TOC as TableOfContent
+    end
     box transparent Execution
+        participant J as Job
+        participant S as JobScheduler
+        participant CO as Command
         participant L as Log
     end
+    box transparent Kernel
+        participant K as st driver and drive
+    end
     rect rgba(128,128,128,0.12)
-        Note over C,H: 1. Not built yet
+        Note over C,H: 1. The request, find the drive; there is no body
         rect rgba(80,170,80,0.25)
             activate C
-            C->>T: POST .../cancel, abort
+            C->>T: POST /host/drives/{drive}/cancel, abort
             activate T
-                T->>H: planned(drive, name)
+                T->>H: end(drive, abort)
                 activate H
                     H->>H: _drive(drive): _seen()
                     opt no snapshot yet
                         H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
                     end
                     H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
-                    H->>T: 501 Not built yet: name (kept)
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,K: 2. The job found and ended, under the lock: it cannot end meanwhile, nothing starts
+        rect rgba(250,150,50,0.25)
+                    H->>H: the job of the last request of the drive, else its look: the first one that is RUNNING
+                    H-->>H: none: no job of the drive runs
+                    H->>JB: cancel(abort)
+                    activate JB
+                        JB-->>H: ValueError: The job is not running (never from Host, it looked under the same lock)
+                        JB->>JB: ended = CANCELLED or ABORTED; an abort of a restore forgets the passphrase
+                        JB->>J: Cancel(its entries, keep: the closing steps for a cancel, none for an abort)
+                        activate J
+                            J->>J: a finished entry, a kept closing step: left as they are
+                            J->>J: a waiting entry: FAILED, cancelled on request, it never runs
+                            J->>J: a running call (rewind, eject, the chip): it cannot be interrupted, it is waited for
+                            rect rgba(130,100,160,0.3)
+                                J->>CO: kill(), a running process (dd, openssl, a checksum)
+                                activate CO
+                                    CO->>K: SIGTERM to its process group, SIGKILL after 100 ms
+                                    CO-->>J: still there after another 100 ms (uninterruptible sleep): given up, it runs until it is gone
+                                    CO->>J: ended
+                                deactivate CO
+                            end
+                            J->>L: JOB CANCEL (WARNING): why, how many running entries ended, how many closing steps kept
+                            J->>L: JOB ABORT (WARNING): what is left does not run, the closing steps do; an abort kept none
+                        deactivate J
+                        JB->>D: a cancelled write whose first TOC ran: Rewind(always), Write(FAILED TOC, prepare _failedToc, then _keep), Rewind(always)
+                        activate D
+                            D->>J: Add() each, tape = drive id; the drive and the job keep the entries
+                        deactivate D
+                    deactivate JB
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over C,H: 3. The answer, the end is not waited for
+        rect rgba(80,170,80,0.25)
+                    H-->>T: 409 Cancel refused, Abort refused: no job of the drive runs (kept)
+                    H->>T: 202 Cancel queued, Abort queued (kept)
                 deactivate H
-                T->>L: REST status elapsed_ms (ERROR: the 501 counts as a server error)
+                T->>L: REST POST status elapsed_ms (INFO)
                 T->>C: the answer
             deactivate T
             deactivate C
         end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over JB,K: 4. Later: the scheduler takes the ends over and runs the closing steps of a cancel
+        rect rgba(10,140,210,0.22)
+            activate S
+            S->>J: Refresh() every 500 ms under Job.lock
+            activate J
+                J->>CO: status(): the killed process has ended
+                J->>L: JOB END of the killed step (ERROR): FAILED, it did not finish
+                rect rgba(130,100,160,0.3)
+                    J->>K: a cancel: the kept closing steps in order, the rewind of a look, a restore, a format or a benchmark
+                end
+                J->>JB: the close of a restore, the check of a look
+                JB->>JB: a cancelled restore removes the files not read to their end, those read stay, UNCHECKED
+                rect rgba(130,100,160,0.3)
+                    J->>K: a cancelled write: rewind
+                end
+                J->>JB: prepare: _failedToc()
+                activate JB
+                    JB->>TOC: empty(drive, the fingerprint of the tape, FAILED): no files, plain; seal()
+                    JB->>J: the sealed TOC fed to the write
+                deactivate JB
+                rect rgba(130,100,160,0.3)
+                    J->>K: dd of=nst bs=64K: the FAILED TOC at the begin of the tape, it hides every file behind it
+                    K-->>J: an error: the job is FAILED, the tape is not valid
+                    J->>K: rewind
+                end
+                J->>JB: then: _keep(failed), the FAILED TOC into the library
+                J->>L: JOB START and END of each step (INFO)
+            deactivate J
+            deactivate S
+            D->>J: takes its steps over (the heartbeat): one that never ran says nothing about the drive, a killed one is its last failure until the next step
+            D-->>L: the killed step FAILED (ERROR); after an abort no rewind follows, the drive stays ERROR
+        end
+    end
+    rect rgba(128,128,128,0.12)
+        Note over H,L: 5. Later: the heartbeat looks again (the heartbeat, phase 3): after a cancelled write OPEN with the FAILED header, after an aborted one the plan of the leading TOC
     end
 ```
 
@@ -2456,12 +2543,20 @@ one keeps its number and says how.
    only; the three steps use `MTIOCTOP`. `TD_State.RESERVED` and its entry in `TapeDrive.FAILURES` are never reached.
    What a reservation conflict gives for the three steps is not tried on a drive. Seen in:
    [rewind](#post-hostdrivesdriverewind), phase 5.
-8. **A planned path is an ERROR in the log.** `log_request()` logs every status of 500 or more as ERROR, the 501 of
-   the planned paths included. Seen in: [the planned paths](#the-planned-paths-of-a-drive). Direction: 501 below
-   ERROR.
+8. **Gone: a planned path was an ERROR in the log.** `log_request()` logs every status of 500 or more as ERROR, the
+   501 of the planned paths included. `cancel` and `abort` are built, no path answers 501 any more.
 9. **Fixed: the heartbeat depended on its order.** The result of a rewind, eject or load lived only in the job
    registry, the drives had to take it over before `Recycle(host/poll)` removed it. Now a drive keeps the entries of
    its steps until it has taken them over, as a job keeps its own (`ReadJob`): the registry may forget them in any
    order ([TapeDrive](backend/TapeDrive.md)).
 10. **Two heartbeats.** `GET /host` (`Host.heartbeat()`) is a reachability probe; the heartbeat is the thread of
     `beat()`. Seen in: [`GET /host`](#get-host). Direction: another name for the method.
+11. **A step ended on request is an ERROR.** A cancel or an abort kills the running process; its entry ends FAILED,
+    `Job.journal()` logs the END as ERROR, and the drive takes it over as its failure (`TapeDrive._takeOverSteps()`).
+    After a cancel the closing rewind clears that, after an abort the drive shows ERROR until its next step: seen on
+    the LTO-3 after an aborted restore. Seen in: [cancel, abort](#post-hostdrivesdrivecancel-abort), phase 4.
+    Direction: an entry ended on request ends as such, a WARNING, and says nothing about the drive.
+12. **JOB ABORT promises closing steps.** `Job._updateAborted()` logs "what is left of this runlist does not run, the
+    closing steps do" for every failed runlist, also for one an abort ended, which keeps none. Seen in:
+    [cancel, abort](#post-hostdrivesdrivecancel-abort), phase 2. Direction: the text says whether closing steps are
+    left.

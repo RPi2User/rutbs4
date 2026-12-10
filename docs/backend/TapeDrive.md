@@ -88,7 +88,8 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
 - A failed step leaves the drive `ERROR` with an empty `error`; the reason is only in `command.stderr`.
 - `EXPECTED_MS` of a rewind (90 s) is too long for a tape with little on it: the progress ends at about 0.4.
 - From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 3, `state` and `tape` refresh
-  on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step.
+  on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step; 11, a
+  step ended on request is taken over as a failure of the drive.
 
 ## Tests
 
