@@ -1,6 +1,8 @@
 # UT_Fingerprint
 
 `tests/UT_Fingerprint.py` tests [Fingerprint](../backend/Fingerprint.md) with a fake drive and a fake chip. Needs `openssl`.
+`format()` is a [FormatJob](../backend/FormatJob.md), waited for: these tests run unchanged through it; the job
+itself is tested in [UT_FormatJob](UT_FormatJob.md).
 
 | Test | Scenario | Why |
 |------|----------|-----|

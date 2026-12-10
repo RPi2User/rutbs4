@@ -60,6 +60,7 @@ Most tests print a marker such as `C_QUEUE` when they pass; unittest reports tha
 | `Fingerprint` | [UT_Fingerprint](UT_Fingerprint.md) |
 | `WriteJob` | [UT_WriteJob](UT_WriteJob.md) |
 | `ReadJob` | [UT_ReadJob](UT_ReadJob.md) |
+| `FormatJob` | [UT_FormatJob](UT_FormatJob.md) |
 | `BlockSizeBenchmark` | [UT_BlockSizeBenchmark](UT_BlockSizeBenchmark.md) |
 | `Host` | [UT_Host](UT_Host.md) |
 | `tbkd.py` | [UT_Tbkd](UT_Tbkd.md) |
