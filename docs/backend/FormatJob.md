@@ -50,7 +50,8 @@ stateDiagram-v2
 ```
 
 The chip does not count for the state. `_asdict()`: `runlist`, `state`, `drive`, `fingerprint` and `header` (of the
-`BLANK` TOC; empty until it is sealed), `messages` (what the chip said, and why the job failed).
+`BLANK` TOC; empty until it is sealed), `messages` (what the chip said, and why the job failed), `steps` (the four
+entries and the write of the chip, as `Entry._asdict()`).
 [Fingerprint](Fingerprint.md) `format()` is the same job, waited for.
 
 ## TODO
