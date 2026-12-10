@@ -22,8 +22,10 @@ where 256K was right. The benchmark measures it per tape. It is meant to be part
   the last 5 s (flush, file mark). A run with fewer than 10 reports in the middle counts as a whole.
 - **Candidates**: 128K (the reference and default; HP asks for at least 128 KiB per transfer), 64K, 256K, 384K, 512K,
   1M, 4M (for SAS drives from LTO-8 on; also the limit of an `aic79xx` HBA).
+- **A list of its drive** (`Job.DriveCaller()`), as the look at a tape and the format: the drives measure side by
+  side. tbkd runs it on request ([Host](Host.md) `benchmark`), queued and answered at once; it asks for nothing.
 - **The benchmark keeps its entries** (`steps`, the block size and its `Entry`): `results` and `state` stay when the
-  next job of the host recycles them.
+  next job of the drive recycles them.
 - **A candidate that fails stops nothing.** Every step is a closing step and a write depends only on the rewind
   before it. The driver or HBA refusing a block size leaves that size out.
 - **The rule** (`pick()`):
@@ -39,13 +41,16 @@ where 256K was right. The benchmark measures it per tape. It is meant to be part
 
 ```python
 bench = BlockSizeBenchmark(drive)           # seconds=120, or size=<bytes>, candidates=[...]
-bench.queue(); bench.wait()                 # a job of the host; refuses no tape and a write protected one
+bench.queue(); bench.wait()                 # a job of the drive; refuses no tape and a write protected one
 bench.results                               # {block size: bytes/s} of the candidates that were measured
 bench.blocksize, bench.note                 # "128K", and the warning, if any
 BlockSizeBenchmark.pick(results, ideal)     # the rule alone
 ```
 
-`str(bench)` is the table: block size, state, MiB/s, percent of the ideal rate, and the pick.
+`str(bench)` is the table: block size, state, MiB/s, percent of the ideal rate, and the pick. `state` is `NEW`,
+`RUNNING`, then `COMPLETED`, or `FAILED` when no candidate could be measured (no tape, every write refused): `note`
+says so and the pick is the default. `_asdict()`: `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`,
+`results` (`blocksize`, `state`, `mib_s`, `percent_of_ideal`), `blocksize`, `note`.
 
 ## Research results
 
@@ -60,7 +65,6 @@ Details and the ideal rates: [research/block-size-benchmark.md](../research/bloc
 
 - Run it as part of the format and keep the pick: in the TOC header (it is read with that block size) and in the
   chip (proposal `0x080B`). Today the result is only printed; writes use the default of `TapeDrive`.
-- A REST path.
 - The ideal rate of LTO-8 is that of a full height drive; a half height drive always gets the warning.
 
 ## Tests
