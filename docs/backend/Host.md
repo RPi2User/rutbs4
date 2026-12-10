@@ -104,8 +104,11 @@ end.
   and a write can follow; a benchmark a `FAILED` one, the tape needs a format. `benchmark` takes an optional body:
   `seconds` (a whole number above 0, 120 if not given) and `blocksizes` (a non-empty list of whole numbers above 0,
   in KiB; all candidates if not given); anything else in it is 400, a request without a body takes the defaults.
-- **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
-  `cancel` and `abort`; until each is built it answers 501.
+- **`cancel` and `abort` end the job of the drive**: the last request of a client while it runs, else the
+  heartbeat's look. Answered at once (202), 409 without a job that runs; `job` shows it end `CANCELLED` or `ABORTED`.
+  The jobs decide what that means ([WriteJob](WriteJob.md), [ReadJob](ReadJob.md), [FormatJob](FormatJob.md),
+  [BlockSizeBenchmark](BlockSizeBenchmark.md)); an abort also ends a cancel that hangs. A look that was ended is not
+  read again by the heartbeat: a `write` after it is refused with "toc reads it again".
 
 ## How it works
 
@@ -125,7 +128,7 @@ end.
 | `format(index)` | `POST /host/drives/<drive>/format`, no body | 202, queued; 409 with the reason |
 | `benchmark(index, body)` | `POST /host/drives/<drive>/benchmark` `{seconds, blocksizes}`, both optional | 202, queued; 400 for the body, 409 with the reason |
 | `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`, `restore`, `format`, `benchmark`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `validate`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`; [FormatJob](FormatJob.md): `runlist`, `state`, `drive`, `fingerprint`, `header`, `messages`; [BlockSizeBenchmark](BlockSizeBenchmark.md): `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`, `results`, `blocksize`, `note`; each of them last `steps`, its entries with their parents and progress, read under `Job.lock`); 204 without a request |
-| `planned(index, request)` | `POST /host/drives/<drive>/cancel`, `abort` | 501, not built yet |
+| `end(index, abort)` | `POST /host/drives/<drive>/cancel`, `abort` | 202, the job ends; 409 without a job that runs |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
@@ -142,13 +145,12 @@ its tape, both by the id of the drive.
 
 The rest of the drive control through the API:
 
-1. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
-   entries were flushed unfinished stays `RUNNING`, and `toc` is refused behind it.
-2. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
-3. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
+1. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
+2. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
    (it does not read its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
-4. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-5. When 1 is built, `rest/` goes ([rest](../rest/README.md)).
+3. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
+4. After an abort of a write the look says `OPEN` with the plan (`IDLE`): a restore is taken and fails only at the
+   end. The trailing TOC is missing, which the look does not read.
 
 Besides:
 

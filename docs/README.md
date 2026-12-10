@@ -14,7 +14,7 @@ In the code, docstrings only say what a class is. Measurements and other raw res
 | Area | State |
 |------|-------|
 | Write, restore, format, block size benchmark | Implemented in `backend/`, run by the command line programs in the repository root |
-| REST server (`tbkd.py`) | Serves the host paths (status, drives, mounts, jobs, errors, log) and the drive control: rewind, eject, load, release, reserve, toc, write, restore, format, benchmark. Cancel and abort are not built yet |
+| REST server (`tbkd.py`) | Serves the host paths (status, drives, mounts, jobs, errors, log) and the drive control: rewind, eject, load, release, reserve, toc, write, restore, format, benchmark, cancel, abort |
 | Old REST layer (`rest/`) | Archived, not importable, see [rest/README.md](rest/README.md) |
 | Verified hardware | IBM ULTRIUM-TD3 (LTO-3, parallel SCSI, `aic79xx` HBA); IBM ULT3580-HH8 (LTO-8 half height, SAS, two paths) |
 
