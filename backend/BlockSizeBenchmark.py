@@ -95,7 +95,8 @@ class BlockSizeBenchmark:
             r: str = Job.NewList(Job.DriveCaller(self.drive.id), self.runlist)
             for bs in self.candidates:
                 rewound: str = self.drive.Rewind(runlist=r, always=True)     # without a tape dd would wait for one
-                self.steps.append((bs, Job.Get(self.drive.WriteRandom(self.size, bs, runlist=r, dependsOn=rewound, always=True))))
+                self.steps.append((bs, Job.Get(self.drive.WriteRandom(self.size, bs, runlist=r, dependsOn=rewound, always=True,
+                                                                      affects=self.label(bs)))))     # the journal says which one runs
             self.drive.Rewind(runlist=r, always=True)
             self._steps = [e for e in Job.queue if e.runlist == r]
             self.entries = [e.id for e in self._steps]

@@ -26,6 +26,7 @@ where 256K was right. The benchmark measures it per tape. It is meant to be part
   side. tbkd runs it on request ([Host](Host.md) `benchmark`), queued and answered at once; it asks for nothing.
 - **The benchmark keeps its entries** (`steps`, the block size and its `Entry`): `results` and `state` stay when the
   next job of the drive recycles them.
+- **The journal names the candidate**: each write affects its block size (`JOB START TAPE WRITE 256K`).
 - **A candidate that fails stops nothing.** Every step is a closing step and a write depends only on the rewind
   before it. The driver or HBA refusing a block size leaves that size out.
 - **The rule** (`pick()`):

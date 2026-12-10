@@ -98,6 +98,7 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
             self.assertEqual(bench.state, "NEW")
             bench.queue()
             self.assertTrue(all(Job.Get(e).drive == td.id for e in bench.entries))
+            self.assertEqual([entry.affects for _, entry in bench.steps], ["256K", "64K", "4M"])     # the journal names the candidate
             self.assertTrue(bench.wait(60))
 
             self.assertEqual(bench.state, "COMPLETED", str(bench))
