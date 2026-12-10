@@ -11,6 +11,7 @@ from backend.Command import Command
 from backend.Encryption import E_Mode, Encryption, Key
 from backend.File import File
 from backend.Folder import Folder
+from backend.FormatJob import FormatJob
 from backend.Job import Job, JobScheduler
 from backend.Mount import Mount
 from backend.TableOfContent import TableOfContent, TOC_Header
@@ -86,6 +87,7 @@ class UT_AsDict(unittest.TestCase):
                 "TOC_Header": TOC_Header(td, 2),
                 "TableOfContent": TableOfContent(folder, TOC_Header(td, 2)),
                 "Entry": Job.Get(Job.Add(Command("true"))),
+                "FormatJob": FormatJob(td),
             }.items():
                 self._check(name, obj)
         print("B_OBJECTS")
