@@ -490,49 +490,52 @@ def post_host_drive_benchmark(drive: int) -> Response:
     return host.benchmark(drive, request.get_json(silent=True) if request.get_data() else {})     # no body: the defaults
 
 
-# Not built yet: the paths below describe what is planned and answer 501 until then.
-
-
 @app.post("/host/drives/<int:drive>/cancel")
 def post_host_drive_cancel(drive: int) -> Response:
     """
-    End the job of the drive cleanly. Not built yet
+    End the job of the drive cleanly: the last request, else the heartbeat's look; answered at once, job shows it CANCELLED
     ---
     description: >-
-      Planned: a restore keeps the files read so far and reports them as unchecked; a write stops, rewinds and writes a
-      FAILED TOC to the begin of the tape, which hides every file behind it.
+      What waits never runs, what runs is asked to end and killed if it does not; a running rewind or eject is waited
+      for. A restore keeps the files read to their end, unchecked, and removes the others; a write that has begun on the
+      tape rewinds and writes a FAILED TOC to its begin, which hides every file behind it; the others rewind.
     tags:
       - Drives
     parameters:
       - $ref: '#/parameters/drive'
     responses:
+      202:
+        description: the job is ending
       404:
         description: no such drive, or it is gone
-      501:
-        description: not built yet
+      409:
+        description: refused, no job of the drive runs
     """
-    return host.planned(drive, "cancel")
+    return host.end(drive, abort=False)
 
 
 @app.post("/host/drives/<int:drive>/abort")
 def post_host_drive_abort(drive: int) -> Response:
     """
-    Emergency stop of the job of the drive. Not built yet
+    Emergency stop of the job of the drive: the last request, else the heartbeat's look; answered at once, job shows it ABORTED
     ---
     description: >-
-      Planned: every writing command and every checksum is ended at once (asked first, killed if it does not react); a
-      running rewind or eject is waited for; the tape is left invalid.
+      Every command of the job is ended at once (asked first, killed if it does not react), its closing steps too; a
+      running rewind or eject is waited for. The tape is left invalid, a restore leaves its target as it is. It also
+      ends a cancel that hangs.
     tags:
       - Drives
     parameters:
       - $ref: '#/parameters/drive'
     responses:
+      202:
+        description: the job is ending
       404:
         description: no such drive, or it is gone
-      501:
-        description: not built yet
+      409:
+        description: refused, no job of the drive runs
     """
-    return host.planned(drive, "abort")
+    return host.end(drive, abort=True)
 
 
 @app.get("/host/mounts")
