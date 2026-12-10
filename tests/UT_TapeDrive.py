@@ -255,6 +255,23 @@ class UT_TapeDrive(unittest.TestCase):
         self.assertNotIn(line(6, "EJECT COMPLETED"), lines)
         print("GC2_LOG")
 
+    def test_GC3_neverRan(self) -> None:
+        "A step that never ran, its job ended before, says nothing about the drive: no FAILED in the log, no state"
+        out: io.StringIO = io.StringIO()
+        Log.setup("", out, journal=True)
+        self.addCleanup(Log.setup, "", io.StringIO(), journal=True)
+        td: FakeTapeDrive = FakeTapeDrive("/dev/null", "", tape=Tape(TapeType.of(E_TapeType.LTO_3)))
+        td.rewindCommand = Command("sleep 30")
+        rewind: str = td.Rewind(runlist="r")
+        eject: str = td.Eject(runlist="r")
+        Job.Refresh()
+        Job.Cancel([Job.Get(rewind), Job.Get(eject)])
+        self.assertTrue(Job.Wait([rewind, eject], 10))
+        self.assertEqual(td.state, TD_State.ERROR)                  # the rewind ran and was ended
+        self.assertIn("REWIND FAILED", out.getvalue())
+        self.assertNotIn("EJECT FAILED", out.getvalue())            # it never ran
+        print("GC3_NEVER_RAN")
+
     def test_GD_unloadedAndLoad(self) -> None:
         "A cartridge in the drive that is not loaded is told from an empty drive and from one that loads; Load() brings it up"
         base: dict = {"noTape": False, "writeProtect": False, "beginOfTape": False, "online": False, "density": 0, "blocksize": 0}

@@ -234,7 +234,8 @@ class TapeDrive:
         """
         Its finished steps, each once and in order, from the entries it keeps: the registry may have forgotten them
         (the heartbeat clears what it asked, a new job list what the last one did). A step that was flushed unfinished
-        never ends and is dropped.
+        never ends and is dropped. A step that never ran (its job failed or was ended before) says nothing about the
+        drive: the journal of the job has it.
         """
         with Job.lock:          # the heartbeat and a request may look at once: each step is taken over by one of them
             done: int = 0
@@ -248,6 +249,8 @@ class TapeDrive:
                 if entry.state is EntryState.COMPLETED:
                     self._failed = None
                     self._takeOver(step)
+                    continue
+                if not entry.command.didRun:
                     continue
                 self._failed = self._failure(step, entry.command.exitCode)
                 log.error(LogEntry(step.name, self.id, state="FAILED", exit_code=entry.command.exitCode,
