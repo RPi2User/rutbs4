@@ -23,6 +23,8 @@ class ReadJob:
 
     TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (256 MiB of 64K blocks)
     UNCHECKED: str = "The files were not compared with their checksums: validate was false"
+    ENDED: dict = {"CANCELLED": "Cancelled on request: the files read to their end are kept, unchecked; the others were removed",
+                   "ABORTED": "Aborted on request: the files in the target must not be trusted"}
 
     def __init__(self, tapeDrive: TapeDrive, targetDir: str = "", tocDir: str = ""):
         self.drive: TapeDrive = tapeDrive
@@ -44,6 +46,7 @@ class ReadJob:
         self._passphrase: str = ""  # needed again for the last TOC, dropped afterwards
         self._opened: bool = False
         self.validate: bool = True          # compare every file with its checksum; false only if the request says so
+        self.ended: str = ""                # CANCELLED or ABORTED, once a request has ended the job
 
     # === STEP 1: THE TOCS ====================================================
 
@@ -152,6 +155,17 @@ class ReadJob:
 
     def _closing(self) -> None:
         self._passphrase = ""       # also after a failure before the last TOC was looked at
+        if self.ended:              # a cancel: an abort does not get here
+            for f in self.files:
+                if not self._readToItsEnd(f):
+                    try:
+                        f.remove()
+                    except OSError as ex:
+                        self.messages.append("Not removed: " + f.path.relPath + ": " + str(ex))
+
+    def _readToItsEnd(self, f: File) -> bool:
+        "Its read is done, or it has none (an empty plain file is complete as it was made)"
+        return all(e.state is EntryState.COMPLETED for phase, e in f.entries if phase is FileState.READ)
 
     def _lastToc(self) -> None:
         """Runs after the last TOC was read and decides: only with a good one the files were restored."""
@@ -237,17 +251,38 @@ class ReadJob:
     def wait(self, timeoutSec: float = 0) -> bool:
         return Job.Wait(self.entries, timeoutSec)
 
+    def cancel(self, abort: bool = False) -> None:
+        """
+        Ends the look or the restore on request. A cancel keeps the closing steps: the rewind, and the check of the look
+        or the close of the restore, which removes the files not read to their end. An abort keeps nothing, the target
+        stays as it is. ValueError if the job does not run.
+        """
+        with Job.lock:          # the job may end meanwhile
+            if self.state != "RUNNING":
+                raise ValueError("The job is not running")
+            steps: List[Entry] = self._steps or self._look
+            self.ended = "ABORTED" if abort else "CANCELLED"
+            if abort:
+                self._passphrase = ""
+            Job.Cancel(self.runlist if self._steps else self._lookList, keep=[] if abort else [e.id for e in steps if e.always],
+                       why=self.ended.lower() + " on request")
+
     @property
     def state(self) -> str:
-        "NEW; the look: RUNNING, then OPEN, or FAILED without a leading TOC; the restore: RUNNING, COMPLETED or FAILED"
+        """
+        NEW; the look: RUNNING, then OPEN, or FAILED without a leading TOC; the restore: RUNNING, COMPLETED or FAILED.
+        CANCELLED or ABORTED once a request ended it.
+        """
         if not self._steps:
             if not self._look:
                 return "NEW"
             if self._look[-1].state not in Job.FINISHED:
                 return "RUNNING"
-            return "OPEN" if self._opened else "FAILED"
+            return "OPEN" if self._opened else self.ended or "FAILED"
         if any(e.state not in Job.FINISHED for e in self._steps):
             return "RUNNING"
+        if self.ended:
+            return self.ended
         good: bool = all(e.state is EntryState.COMPLETED for e in self._steps)
         return "COMPLETED" if good and all(f.state is FileState.IDLE for f in self.files) else "FAILED"
 
@@ -257,6 +292,8 @@ class ReadJob:
         if state == "FAILED" and self._steps:
             failed: bool = any(e.state is EntryState.FAILED and not e.always for e in self._steps)
             why = ([self._failure(self._steps)] if failed else []) + ["The files in the target must not be trusted"]
+        elif state in self.ENDED and self._steps:
+            why = [self.ENDED[state]]
         elif state == "FAILED" and not self.messages:       # the check of the leading TOC broke itself
             why = ["The first TOC was not checked: " + self._look[-1].error]
         return {
@@ -267,9 +304,14 @@ class ReadJob:
             "validate": self.validate,
             "header": self.header,
             "messages": self.messages + why,
-            "files": [{"id": f.id, "path": f.path.relPath, "state": f.state.name, "messages": f.state_msg} for f in self.files],
+            "files": [{"id": f.id, "path": f.path.relPath, "state": self._fileState(f), "messages": f.state_msg} for f in self.files],
             "steps": [e._asdict() for e in self._steps or self._look],     # those of `runlist`, each with its parents and progress
         }
+
+    def _fileState(self, f: File) -> str:
+        "UNCHECKED: kept by a cancel, read to its end but not compared"
+        unchecked: bool = self.ended == "CANCELLED" and f.state is FileState.ERROR and self._readToItsEnd(f)
+        return "UNCHECKED" if unchecked else f.state.name
 
     def __str__(self) -> str:
         return json.dumps(self._asdict(), indent=2)

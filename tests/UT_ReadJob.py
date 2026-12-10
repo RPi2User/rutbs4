@@ -10,7 +10,7 @@ from backend.Encryption import E_Mode, Key
 from backend.Fingerprint import Fingerprint
 from backend.File import File, FileState
 from backend.Folder import Folder
-from backend.Job import Job
+from backend.Job import EntryState, Job
 from backend.ReadJob import ReadJob
 from backend.TD_Pool import TD_Pool
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_WrongPassphrase
@@ -426,6 +426,74 @@ class UT_ReadJob(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no leading TOC"):
                 ReadJob.after(failed, os.path.join(tmp, "none"))
         print("DJ_AFTER_THE_LOOK")
+
+    def _stopAfterTheFirstFile(self, td: "FakeTape", tmp: str, abort: bool) -> ReadJob:
+        "A restore that a request ends right after its first file was read"
+        look: ReadJob = ReadJob(td)
+        self.assertTrue(Job.Wait(look.look(), 60))
+        job: ReadJob = ReadJob.after(look, os.path.join(tmp, "out"))
+        job.queue(self.PASSPHRASE)
+        first: list = [e for phase, e in job.files[0].entries if phase is FileState.READ]
+        while first[0].state is not EntryState.COMPLETED:
+            Job.Refresh()
+        job.cancel(abort=abort)
+        if not abort:
+            self.assertEqual(job.state, "RUNNING")  # the rewind and the close are still to come
+        self.assertTrue(job.wait(60))
+        return job
+
+    def test_DK_cancel(self) -> None:
+        """
+        A cancel ends the restore: the files read to their end are kept unchecked, the others are removed, the rewind
+        and the close still run. A job that does not run is not cancelled.
+        """
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, write = self._written(tmp)
+            job: ReadJob = self._stopAfterTheFirstFile(td, tmp, abort=False)
+            seen: dict = job._asdict()
+            self.assertEqual((seen["state"], seen["messages"]), ("CANCELLED", [ReadJob.ENDED["CANCELLED"]]))
+            states: dict = {f["path"]: f["state"] for f in seen["files"]}
+            read: dict = {f.path.relPath: job._readToItsEnd(f) for f in job.files}
+            self.assertEqual(states, {p: "UNCHECKED" if ok else "REMOVED" for p, ok in read.items()})
+            self.assertEqual((states["b b.bin"], states["sub/c.bin"]), ("UNCHECKED", "REMOVED"))      # the first and the last on tape
+            for f in write.folder.files:
+                target: str = os.path.join(tmp, "out", f.path.relPath)
+                self.assertEqual(os.path.exists(target), read[f.path.relPath], f.path.relPath)
+            with open(write.folder.files[0].path.path, "rb") as a, open(os.path.join(tmp, "out", "b b.bin"), "rb") as b:
+                self.assertEqual(a.read(), b.read())
+            self.assertEqual([e.state for e in job._steps if e.always], [EntryState.COMPLETED] * 2)     # rewind and close
+            self.assertEqual(job._passphrase, "")
+            with self.assertRaisesRegex(ValueError, "not running"):
+                job.cancel()
+        print("DK_CANCEL")
+
+    def test_DL_abort(self) -> None:
+        "An abort ends the restore at once: no closing step runs, the target stays as it is and must not be trusted"
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, write = self._written(tmp)
+            job: ReadJob = self._stopAfterTheFirstFile(td, tmp, abort=True)
+            seen: dict = job._asdict()
+            self.assertEqual((seen["state"], seen["messages"]), ("ABORTED", [ReadJob.ENDED["ABORTED"]]))
+            self.assertNotIn("REMOVED", [f["state"] for f in seen["files"]])
+            self.assertEqual(sorted(os.listdir(os.path.join(tmp, "out", "sub"))), ["c.bin", "d.bin"])     # made empty, never read
+            self.assertEqual([e.state for e in job._steps if e.always], [EntryState.FAILED] * 2)
+            self.assertEqual(job._passphrase, "")
+        print("DL_ABORT")
+
+    def test_DM_cancelTheLook(self) -> None:
+        "A cancelled look rewinds and says why it found no TOC; a write cannot continue it"
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, write = self._written(tmp)
+            td.rewindCommand = Command("sleep 0.3")
+            job: ReadJob = ReadJob(td)
+            ids: list = job.look()
+            Job.Refresh()
+            self.assertEqual(Job.Get(ids[0]).state, EntryState.RUNNING)
+            job.cancel()
+            self.assertTrue(Job.Wait(ids, 60))
+            self.assertEqual([Job.Get(i).state for i in ids], [EntryState.FAILED, EntryState.FAILED, EntryState.COMPLETED, EntryState.COMPLETED])
+            self.assertEqual((job.state, job.messages), ("CANCELLED", ["Cannot read the first TOC: cancelled on request"]))
+        print("DM_CANCEL_THE_LOOK")
 
     def test_DF_wrongPassphraseAndBlocksize(self) -> None:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
