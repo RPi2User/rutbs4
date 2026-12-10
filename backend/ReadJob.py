@@ -268,6 +268,7 @@ class ReadJob:
             "header": self.header,
             "messages": self.messages + why,
             "files": [{"id": f.id, "path": f.path.relPath, "state": f.state.name, "messages": f.state_msg} for f in self.files],
+            "steps": [e._asdict() for e in self._steps or self._look],     # those of `runlist`, each with its parents and progress
         }
 
     def __str__(self) -> str:

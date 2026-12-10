@@ -289,6 +289,9 @@ class UT_ReadJob(unittest.TestCase):
                 self.assertEqual([e.command.cmd for p, e in f.entries if p is FileState.VALIDATING], ["true"], f.path.relPath)
             kept: str = os.path.join(job.tocDir, write.toc.header.fingerprint)
             self.assertEqual(sorted(n.split(".", 1)[1] for n in os.listdir(kept)), ["leading.plain.json", "trailing.plain.json"])
+            steps: list = job._asdict()["steps"]           # those of the restore, no longer the look
+            self.assertEqual([s["id"] for s in steps], job.entries)
+            self.assertEqual({s["runlist"] for s in steps}, {job.runlist})
         print("DA_WHOLE_WAY")
 
     def test_DG_noCopyIsNoFailure(self) -> None:
@@ -361,6 +364,8 @@ class UT_ReadJob(unittest.TestCase):
             self.assertIs(job.tape, td.tape)
             seen: dict = job._asdict()
             self.assertEqual((seen["runlist"], seen["target"], seen["messages"], seen["files"]), (Job.Get(ids[0]).runlist, "", [], []))
+            self.assertEqual([(s["id"], s["action"]) for s in seen["steps"]], [(i, Job.Get(i).action) for i in ids])   # the look
+            self.assertEqual(seen["steps"][3]["wait_for"], ids[1:3])      # the check waits for the read and the rewind
             Job.NewList(Job.DriveCaller(td.id))     # the next look of the drive
             self.assertRaises(LookupError, Job.Get, ids[0])
             self.assertEqual((job.state, job._asdict()), ("OPEN", seen))
