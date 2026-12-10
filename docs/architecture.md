@@ -5,7 +5,7 @@ Four layers, each using only the ones below it:
 | Layer | Modules | Role |
 |-------|---------|------|
 | Entry points | `tbkd.py`, `logd.py`, the command line programs | Parse a request, hand it to the backend, print or serve the answer |
-| Requests | `Host`, `WriteJob`, `ReadJob`, `Fingerprint`, `BlockSizeBenchmark` | Check a request and queue its complete run list |
+| Requests | `Host`, `WriteJob`, `ReadJob`, `FormatJob`, `Fingerprint`, `BlockSizeBenchmark` | Check a request and queue its complete run list |
 | Objects | `Folder`, `File`, `Checksum`, `Encryption`, `TableOfContent`, `TD_Pool`, `TapeDrive`, `Tape`, `TapeType`, `CartridgeMemory`, `Mount` | Know what a step means and build its `Command`; derive their state from the job entries |
 | Execution | `Job`, `Command`, `CallCommand`, `TD_Ioctl`, `ErrorArchive`, `Log` | Start, schedule and observe processes and ioctl calls |
 
@@ -20,6 +20,7 @@ flowchart TB
         Host
         WriteJob
         ReadJob
+        FormatJob
         Fingerprint
         BlockSizeBenchmark
     end
@@ -45,7 +46,8 @@ flowchart TB
     Host --> TD_Pool
     WriteJob --> Folder & TableOfContent & Fingerprint
     ReadJob --> File & TableOfContent & Mount
-    Fingerprint --> ReadJob
+    Fingerprint --> ReadJob & FormatJob
+    FormatJob --> TableOfContent
     BlockSizeBenchmark --> TapeDrive
     objects --> Job
     TapeDrive --> TD_Ioctl
@@ -71,6 +73,13 @@ classDiagram
         +wait(timeoutSec) bool
         +state str
         +files list
+    }
+    class FormatJob {
+        +queue() list
+        +wait(timeoutSec) bool
+        +state str
+        +fingerprint str
+        +messages list
     }
     class Fingerprint {
         <<static>>
@@ -123,7 +132,8 @@ classDiagram
     WriteJob --> TableOfContent
     WriteJob ..> Fingerprint : of()
     Fingerprint ..> ReadJob : open()
-    Fingerprint ..> TableOfContent : BLANK TOC
+    Fingerprint ..> FormatJob : format()
+    FormatJob ..> TableOfContent : BLANK TOC
     ReadJob --> "*" File : Restore()
     ReadJob ..> TableOfContent : open(), differences()
     TableOfContent --> Folder
@@ -183,7 +193,7 @@ classDiagram
         +fingerprint str
         +known bool
         +read() str
-        +format() str
+        +format(runlist, fingerprint) str
     }
     class TD_Ioctl {
         <<static>>

@@ -56,8 +56,8 @@ that moment fails with EBUSY.
 
 ## TODO
 
-- The rest of the drive control: the paths that answer 501 today (format, benchmark, cancel, abort) and what is
-  still open about rewind, eject, load, release, toc, write and restore, in order in [Host](backend/Host.md).
+- The rest of the drive control: the paths that answer 501 today (cancel, abort) and what is still open about
+  rewind, eject, load, release, toc, write, restore, format and benchmark, in order in [Host](backend/Host.md).
 - Move the log receiver into tbkd and drop `logd.py` (see [Log](backend/Log.md)).
 - From the API diagrams ([findings](api.md#findings)): 8, a 501 is logged as ERROR.
 

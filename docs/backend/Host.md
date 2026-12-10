@@ -25,8 +25,8 @@ end.
   the drives stay reserved until tbkd is started and stopped again. The operator gets one drive back with `release`;
   the heartbeat does not reserve it again until `reserve`. It still asks the drive every 30 s, so a `dd` by hand
   needs tbkd stopped ([tbkd](../tbkd.md)).
-- **The fingerprint of the host** is `/etc/machine-id`. It is `Job.host`, the caller of the host's batch jobs, and
-  `host_uuid` in the status, so a frontend can recognise the host.
+- **The fingerprint of the host** is `/etc/machine-id`. It is `Job.host`, the start of the callers of the host and
+  of its drives, and `host_uuid` in the status, so a frontend can recognise the host.
 - **A drive is named by its index** in `/host/drives` (`/host/drives/0`). It keeps it while tbkd runs
   ([TD_Pool](TD_Pool.md)): a new drive is added at the end, a drive that is gone leaves `null` and its paths answer
   404. An index that moved would send an eject to another drive. After a restart of tbkd the list is new.
@@ -93,8 +93,18 @@ end.
   tape. All of it is answered at once and queues nothing. `validate: false` restores without comparing a checksum,
   as asked: a request that knows better is taken; the trailing TOC still decides, and the job says so. The target
   files are made empty under the lock, before the job is queued.
+- **`format` and `benchmark` need no look and ask for nothing.** Both destroy what is on the tape, and whoever asks
+  for them has decided: there is no confirmation, a client asks the operator. Their rule is that of `toc`: 409 while
+  the drive has orders or its last job runs, without a usable tape (`requireTape()`), for a write protected one, and
+  while a job of the drive runs that is no step of it (`JobBusy`, the check of a look). Else a job of the drive,
+  answered at once: [FormatJob](FormatJob.md) writes the `BLANK` TOC, [BlockSizeBenchmark](BlockSizeBenchmark.md)
+  measures; both are lists of their drive (`Job.DriveCaller()`), so the drives work side by side. Both drop the look
+  of the drive, so the heartbeat reads the TOC again after them: a format leaves an `OPEN` look with a `BLANK` header,
+  and a write can follow; a benchmark a `FAILED` one, the tape needs a format. `benchmark` takes an optional body:
+  `seconds` (a whole number above 0, 120 if not given) and `blocksizes` (a non-empty list of whole numbers above 0,
+  in KiB; all candidates if not given); anything else in it is 400, a request without a body takes the defaults.
 - **Every path of a drive is described before it is built.** Swagger shows the request and the planned answers of
-  `format`, `benchmark`, `cancel` and `abort`; until each is built it answers 501.
+  `cancel` and `abort`; until each is built it answers 501.
 
 ## How it works
 
@@ -111,8 +121,10 @@ end.
 | `toc(index)` | `POST /host/drives/<drive>/toc` | 202, queued; 409 with the reason |
 | `write(index, body)` | `POST /host/drives/<drive>/write` `{source, passphrase, encryption, checksum, eject}` | 202, queued; 400 for the request, 409 with the reason |
 | `restore(index, body)` | `POST /host/drives/<drive>/restore` `{target, passphrase, validate}` | 202, queued; 400 for the request and the passphrase, 409 with the reason |
-| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`, `restore`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `validate`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`); 204 without a request |
-| `planned(index, request)` | `POST /host/drives/<drive>/format`, `benchmark`, `cancel`, `abort` | 501, not built yet |
+| `format(index)` | `POST /host/drives/<drive>/format`, no body | 202, queued; 409 with the reason |
+| `benchmark(index, body)` | `POST /host/drives/<drive>/benchmark` `{seconds, blocksizes}`, both optional | 202, queued; 400 for the body, 409 with the reason |
+| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`, `restore`, `format`, `benchmark`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `validate`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`; [FormatJob](FormatJob.md): `runlist`, `state`, `drive`, `fingerprint`, `header`, `messages`; [BlockSizeBenchmark](BlockSizeBenchmark.md): `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`, `results`, `blocksize`, `note`); 204 without a request |
+| `planned(index, request)` | `POST /host/drives/<drive>/cancel`, `abort` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
 | `errors()`, `deleteErrors()`, `deleteError(id)` | `GET`, `DELETE /host/errors[/<id>]` | the error archive; 404 for an unknown id |
@@ -129,17 +141,15 @@ its tape, both by the id of the drive.
 
 The rest of the drive control through the API:
 
-1. `format` and `benchmark`, one at a time, each with its own rule like the steps, toc, write and restore (which
-   tape state it takes, what it refuses). Both destroy what is on the tape; afterwards the heartbeat looks again.
-2. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
+1. `cancel` and `abort` need `Job` first: end a job cleanly, and the emergency stop ([Job](Job.md)). A job whose
    entries were flushed unfinished stays `RUNNING`, and `toc` is refused behind it.
-3. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
-4. A released drive: it still takes rewind, eject, load and toc, and the heartbeat still asks it (it does not read
-   its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
-5. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-6. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look, `write` and `restore` through
-   the API.
-7. When 1 and 2 are built, `rest/` goes ([rest](../rest/README.md)).
+2. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
+3. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
+   (it does not read its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
+4. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
+5. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look, `write`, `restore`,
+   `format` and `benchmark` through the API.
+6. When 1 is built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:
 
@@ -148,8 +158,8 @@ Besides:
 - A tape swapped between two beats that looks the same keeps the old chip data and the old look until a job asks.
   A `write` after the look at the tape before it would give it that fingerprint: the write does not read the
   leading TOC again.
-- Format and benchmark are still lists of the host (`Job.host`): one at a time on the host. As lists of their drive
-  (`Job.DriveCaller()`) they could run side by side, as the looks do.
+- The benchmark inside the format, its pick in the header of the `BLANK` TOC, and `write` taking the block size from
+  that header ([BlockSizeBenchmark](BlockSizeBenchmark.md)).
 - From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,
   eject and load as one method (toc is a fourth with its own rule); 6, `Occupied()` checked once; 10, the name of
   `heartbeat()`.
