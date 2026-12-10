@@ -24,6 +24,11 @@ What was run on the real drives, beyond the unit tests.
 - Reading and writing the cartridge memory, on both paths.
 - The reservation against the second path.
 - The answers of a blank tape ([blank-tape.md](blank-tape.md)).
+- `format` through the API (2026-12-10): 202, then `job` `COMPLETED` with the fingerprint and the `BLANK` header
+  (drive, LTO_8, 128K, no cipher).
+- `benchmark` through the API (2026-12-10): 202 in 4 ms; the journal names each candidate; 128K 276.9 MiB/s, 81 % of
+  the full height rate, with the warning of the half height drive
+  ([block-size-benchmark.md](block-size-benchmark.md)).
 
 ## Not yet verified
 

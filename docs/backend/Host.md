@@ -123,7 +123,7 @@ end.
 | `restore(index, body)` | `POST /host/drives/<drive>/restore` `{target, passphrase, validate}` | 202, queued; 400 for the request and the passphrase, 409 with the reason |
 | `format(index)` | `POST /host/drives/<drive>/format`, no body | 202, queued; 409 with the reason |
 | `benchmark(index, body)` | `POST /host/drives/<drive>/benchmark` `{seconds, blocksizes}`, both optional | 202, queued; 400 for the body, 409 with the reason |
-| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`, `restore`, `format`, `benchmark`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `validate`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`; [FormatJob](FormatJob.md): `runlist`, `state`, `drive`, `fingerprint`, `header`, `messages`; [BlockSizeBenchmark](BlockSizeBenchmark.md): `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`, `results`, `blocksize`, `note`); 204 without a request |
+| `job(index)` | `GET /host/drives/<drive>/job` | `timestamp`, `request` (`toc`, `write`, `restore`, `format`, `benchmark`), `job` ([ReadJob](ReadJob.md) `_asdict()`: `runlist`, `state`, `drive`, `target`, `validate`, `header`, `messages`, `files`; [WriteJob](WriteJob.md): `runlist`, `state`, `source`, `encryption`, `checksum`, `fingerprint`, `drive`, `messages`, `files`; [FormatJob](FormatJob.md): `runlist`, `state`, `drive`, `fingerprint`, `header`, `messages`; [BlockSizeBenchmark](BlockSizeBenchmark.md): `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`, `results`, `blocksize`, `note`; each of them last `steps`, its entries with their parents and progress, read under `Job.lock`); 204 without a request |
 | `planned(index, request)` | `POST /host/drives/<drive>/cancel`, `abort` | 501, not built yet |
 | `mounts()` | `GET /host/mounts` | `timestamp`, `mounts` without `tmpfs`, `devtmpfs`, `efivarfs` |
 | `jobs()` | `GET /host/jobs` | the registry by caller, as it is now |
@@ -147,8 +147,8 @@ The rest of the drive control through the API:
 3. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
    (it does not read its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
 4. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-5. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look, `write`, `restore`,
-   `format` and `benchmark` through the API.
+5. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look, `write` and `restore`
+   through the API.
 6. When 1 is built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:
