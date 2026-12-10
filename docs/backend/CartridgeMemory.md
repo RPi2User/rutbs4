@@ -30,7 +30,7 @@ changer can identify a cartridge, and a fixed fingerprint survives a format.
 |--------|--------|
 | `CartridgeMemory(device, drive)` | the chip of the tape in that drive; nothing is read |
 | `read()` | queues the reading, returns the entry id |
-| `format(runlist)` | queues the writing of name, version and a **new** fingerprint, then the reading back |
+| `format(runlist, fingerprint="")` | queues the writing of name, version and the fingerprint, a **new** one if none is given, then the reading back. [FormatJob](FormatJob.md) gives the one of its TOC |
 | `appName`, `version`, `fingerprint`, `error`, `known` | take a finished step over first |
 | `parse(data)` | the answer of READ ATTRIBUTE: ASCII and text attributes without padding; binary ones are skipped |
 
@@ -53,4 +53,4 @@ Details: [research/blank-tape.md](../research/blank-tape.md).
 
 ## Tests
 
-[UT_Tape](../tests/UT_Tape.md) (`E` to `J`), [UT_Fingerprint](../tests/UT_Fingerprint.md).
+[UT_Tape](../tests/UT_Tape.md) (`E` to `J`), [UT_Fingerprint](../tests/UT_Fingerprint.md), [UT_FormatJob](../tests/UT_FormatJob.md).
