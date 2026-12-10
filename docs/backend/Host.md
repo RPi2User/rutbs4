@@ -147,8 +147,9 @@ The rest of the drive control through the API:
 3. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
    (it does not read its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
 4. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-5. Not tried on a drive: an eject of an `UNLOADED` cartridge; `toc`, the heartbeat's look, `write` and `restore`
-   through the API.
+5. An eject of an `UNLOADED` cartridge is allowed, but the LTO-3 answers EIO and the drive stays `ERROR` until a
+   load ([hardware-verification](../research/hardware-verification.md)). `_wrongBody` takes fields it does not
+   know: a misspelt `passphrase` writes the tape plain, and `benchmark` does not refuse them as described.
 6. When 1 is built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:

@@ -15,6 +15,14 @@ What was run on the real drives, beyond the unit tests.
 - Files written with the old and the new `openssl` pipes read each other in all four modes.
 - The block size benchmark ([block-size-benchmark.md](block-size-benchmark.md)).
 - Eject and load.
+- Through the API (2026-12-10): the heartbeat's look after a start of tbkd and after a load (`OPEN` with the next
+  beat); `toc`; `write` and `restore` of 3.5 GiB in 13 files, encrypted (AES256CBC, SHA256), plain (MD5) and without a
+  checksum (`validate: false`, the job says so), byte identical, the heartbeat looks again after each write; while a
+  write runs every request of the drive is 409; the 400 and 409 of `write`, `restore` and `benchmark`.
+- `format` and `benchmark` through the API (2026-12-10): 128K 69.5 MiB/s, 91 % of the ideal rate; after the
+  benchmark the look is `FAILED` (the tape begins with a 4M block), a format makes it `OPEN` again.
+- An eject of an `UNLOADED` cartridge through the API: allowed, but the drive answers EIO; the drive is `ERROR`
+  (with an empty `error`) until a load brings the tape back `ONLINE`.
 
 ## LTO-8 (IBM ULT3580-HH8, SAS, two paths)
 
