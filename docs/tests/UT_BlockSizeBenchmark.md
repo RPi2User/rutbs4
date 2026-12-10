@@ -15,3 +15,4 @@ function, and the run list on a fake drive. Needs `openssl`, `dd`.
 | `H_middleOfTheRun` | the rate is that of the middle; spin up and spin down do not count | short runs misled before |
 | `I_fallback` | 64K is measured but only picked if nothing bigger works | |
 | `J_keptAfterTheRegistryForgot` | a list of the drive; results and state stay after the next list of the drive recycled the entries | the benchmark is read when it is done, not while |
+| `K_cancelAndAbort` | a request ends the benchmark in its second candidate: the first stays measured, the others not; a cancel still rewinds, an abort does not | what was measured is worth keeping |

@@ -12,3 +12,4 @@ fake chip. Needs `openssl`, `dd`.
 | `E_notWritten` | the TOC cannot be written: `FAILED` with what `dd` said; the chip is not written and nothing goes into the library | the chip follows only a TOC on the tape |
 | `F_refusals` | no tape, a write protected one: `ValueError`; a job of the drive that runs: `JobBusy`; nothing written | |
 | `G_sideBySide` | two drives format at once while a job of the host runs, each with its own fingerprint | a list of the drive, not of the host |
+| `H_cancelAndAbort` | a request ends the format in its first rewind: a cancel still runs the closing rewind and check, an abort neither; no TOC is written, the chip gets nothing, the message says the tape needs a format | a format ended half way leaves no TOC |

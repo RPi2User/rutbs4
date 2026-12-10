@@ -38,3 +38,4 @@
 | `BF_then` | `then` runs once after a completed step, never otherwise, and cannot fail it | a TOC copy that fails must not fail the tape |
 | `BG_flushCountsWhatRuns` | `Flush()` logs a kill only if something still ran | |
 | `BH_flushed` | a kept entry that ended and was forgotten is not `Flushed()`; one removed unfinished is | who keeps an entry must tell a result from one that never comes |
+| `BI_cancel` | `Cancel()` ends the entries it is given and no others: a waiting one is `FAILED` and never runs, a running process is killed, a running call is waited for; a kept closing step still runs, without `keep` none does; a kept one that was flushed unfinished ends | cancel and abort of every job rest on it |

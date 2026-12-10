@@ -19,6 +19,9 @@
 | `DG_noCopyIsNoFailure` | a library that cannot be written costs only the copies | |
 | `DI_look` | the look is queued and answers at once (`RUNNING`, then `OPEN` with the header, its four `steps`, the check waiting for the read and the rewind); it keeps all of it when the registry forgets the entries; it looks once; no restore without a target; a tape file that is no TOC and a tape without one are `FAILED` with the reason | tbkd answers `toc` at once and shows the job later |
 | `DJ_afterTheLook` | a restore starts from a look that is done and reads the first TOC only to get past it; the look stays `OPEN` for a second one. `validate=False` makes no checksum and misses a damaged file, as asked, and says so; with it the same damage is a `MISMATCH`. A look without a TOC starts no restore | the REST paths continue the look of the drive; a request may skip the checksums |
+| `DK_cancel` | a cancel during the second file: the first file stays, `UNCHECKED`, the others are removed; the rewind and the close run; the job is `CANCELLED` with its message; a job that does not run is refused | the target holds only what was read to its end |
+| `DL_abort` | an abort during the second file: no closing step runs, the target is left as it is; `ABORTED` with its message | the emergency stop does nothing more |
+| `DM_cancelTheLook` | a cancel during the first rewind of a look: the read of the TOC never runs, the closing rewind and check do; `CANCELLED`, its message says why there is no TOC | a look ended half way is no look a write can use |
 | `DH_checksumsComeFromTheLastToc` | the values come from the trailing TOC; a wrong one is `MISMATCH`, a missing one refuses the tape | |
 | `E_realDriveRoundTrip` | **real drive**: write a folder, read it back, identical files, tape rewound, not ejected | the only end-to-end test on hardware |
 | `F_wrongPassphraseQueuesNothing` | **real drive**: a wrong passphrase queues nothing | |
