@@ -9,7 +9,7 @@ function, and the run list on a fake drive. Needs `openssl`, `dd`.
 | `B_rule` | at least 90 % of the ideal rate is enough, the smallest of those wins | |
 | `C_warningAndDefault` | below 90 %: a warning with the usable percentage, the best is the yardstick; nothing measured: 128K | a half height drive is not an error |
 | `D_unknownIdeal` | no ideal rate: the best measured rate is the yardstick | |
-| `E_wholeRunList` | rewind, test data, ..., rewind; every candidate measured | |
+| `E_wholeRunList` | rewind, test data, ..., rewind; every candidate measured; each result names its write in `steps`, the write its rewind | `job` shows what a waiting candidate waits for |
 | `F_everyWriteFails` | every write fails: the other steps and the final rewind still run; `FAILED`, 128K and the note | a refused block size stops nothing |
 | `G_refused` | no tape, write protected: refused up front | |
 | `H_middleOfTheRun` | the rate is that of the middle; spin up and spin down do not count | short runs misled before |
