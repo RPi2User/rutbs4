@@ -852,7 +852,7 @@ class UT_Job(unittest.TestCase):
         flushed: Entry = Job.Get(Job.Add(Command("sleep 30"), runlist="f"))
         Job.Refresh()
         Job.Flush()                             # gone unfinished: without a cancel it would never end
-        Job.Cancel([flushed])
+        Job.Cancel([flushed], keep=[flushed.id])       # a closing step that cannot run any more
         self.assertEqual((flushed.state, flushed.error), (EntryState.FAILED, "cancelled on request"))
         print(".BI_CANCEL")
 

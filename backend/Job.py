@@ -310,16 +310,17 @@ class Job():
     def Cancel(entries: List[Entry], keep: List[str] | None = None, why: str = "cancelled on request") -> None:
         """
         Ends the entries of a job on request: what waits never runs, what runs is asked to end and killed if it does
-        not. A call (rewind, eject, the chip) cannot be interrupted, it ends by itself. One that was flushed unfinished
-        ends here. The closing steps in `keep` still run.
+        not. A call (rewind, eject, the chip) cannot be interrupted, it ends by itself. The closing steps in `keep` still
+        run; one that was flushed unfinished cannot, it ends here like every other one.
         """
         with Job.lock:
             kept: set = set(keep or [])
             ended: int = 0
             for e in entries:
-                if e.id in kept or e.state in Job.FINISHED:
+                flushed: bool = Job.Flushed(e)
+                if e.state in Job.FINISHED or (e.id in kept and not flushed):
                     continue
-                if e.state is EntryState.RUNNING and not Job.Flushed(e):
+                if e.state is EntryState.RUNNING and not flushed:
                     if isinstance(e.command, CallCommand):
                         continue            # it cannot be interrupted, it is waited for
                     e.command.kill()        # its end is taken over with the next tick: FAILED, it did not finish
