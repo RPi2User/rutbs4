@@ -188,7 +188,7 @@ def post_host_drive_rewind(drive: int) -> Response:
 @app.post("/host/drives/<int:drive>/eject")
 def post_host_drive_eject(drive: int) -> Response:
     """
-    Eject the tape, loaded or not; queued, not waited for: the state of the drive shows how it went
+    Eject a loaded tape; queued, not waited for: the state of the drive shows how it went
     ---
     tags:
       - Drives
@@ -200,7 +200,7 @@ def post_host_drive_eject(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive has orders, no tape, the drive is loading or unloading)
+        description: refused, the answer says why (the drive has orders, no tape, the cartridge is unloaded already, the drive is loading or unloading)
     """
     return host.eject(drive)
 
@@ -365,7 +365,7 @@ def post_host_drive_write(drive: int) -> Response:
       202:
         description: queued
       400:
-        description: refused, the answer says why (the body, an unknown encryption or checksum, a mode without a passphrase, NONE with one, a source that cannot be scanned or holds what is no regular file)
+        description: refused, the answer says why (the body, a field it does not know, an unknown encryption or checksum, a mode without a passphrase, NONE with one, a source that cannot be scanned or holds what is no regular file)
       404:
         description: no such drive, or it is gone
       409:
@@ -410,7 +410,7 @@ def post_host_drive_restore(drive: int) -> Response:
       202:
         description: queued
       400:
-        description: refused, the answer says why (the body, an encrypted tape without a passphrase, a plain one with one, a wrong passphrase)
+        description: refused, the answer says why (the body, a field it does not know, an encrypted tape without a passphrase, a plain one with one, a wrong passphrase)
       404:
         description: no such drive, or it is gone
       409:
@@ -481,7 +481,7 @@ def post_host_drive_benchmark(drive: int) -> Response:
       202:
         description: queued
       400:
-        description: refused, the answer says why (the body is no JSON object, seconds or blocksizes are no whole numbers above 0)
+        description: refused, the answer says why (the body is no JSON object, a field it does not know, seconds or blocksizes are no whole numbers above 0)
       404:
         description: no such drive, or it is gone
       409:
