@@ -19,4 +19,4 @@ The fake tape is truncated by every write, so only the last tape file (the trail
 | `K_noCopyIsNoFailure` | a library that cannot be written costs only the copies; the job is good and says what is missing | |
 | `L_noCopyOfWhatIsNotOnTheTape` | a leading TOC that failed is not put into the library | the library holds only what is on a tape |
 | `M_everyFileIsInTheTOC` | an independent walk of the source finds every file in the TOC on tape, once, with its size, and nothing else | all or nothing |
-| `N_keptAfterTheRegistryForgot` | a failed write: the job stays `FAILED` and its files keep their states after the next list of the tape recycled the entries | `GET .../job` answers after the registry forgot |
+| `N_keptAfterTheRegistryForgot` | a failed write: the job stays `FAILED` and its files keep their states after the next list of the tape recycled the entries; `steps` are its entries, every parent is one of them, a file's write shows its checksum done | `GET .../job` answers after the registry forgot |
