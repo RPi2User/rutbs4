@@ -5,7 +5,7 @@ key of its own and written as one tape file. A table of contents (TOC) at the be
 describes the files and holds their keys, encrypted with the passphrase of the tape.
 
 This directory documents the code as it is. Every source file `<dir>/<name>.py` has its document at
-`docs/<dir>/<name>.md`; a systemd unit is described with the program it starts, the archived `rest/` has one page.
+`docs/<dir>/<name>.md`; a systemd unit is described with the program it starts.
 In the code, docstrings only say what a class is. Measurements and other raw research are kept in
 [research/](research/).
 
@@ -15,7 +15,6 @@ In the code, docstrings only say what a class is. Measurements and other raw res
 |------|-------|
 | Write, restore, format, block size benchmark | Implemented in `backend/`, run by the command line programs in the repository root |
 | REST server (`tbkd.py`) | Serves the host paths (status, drives, mounts, jobs, errors, log) and the drive control: rewind, eject, load, release, reserve, toc, write, restore, format, benchmark, cancel, abort |
-| Old REST layer (`rest/`) | Archived, not importable, see [rest/README.md](rest/README.md) |
 | Verified hardware | IBM ULTRIUM-TD3 (LTO-3, parallel SCSI, `aic79xx` HBA); IBM ULT3580-HH8 (LTO-8 half height, SAS, two paths) |
 
 ## Principles
