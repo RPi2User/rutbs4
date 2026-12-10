@@ -82,6 +82,7 @@ class BlockSizeBenchmark:
         self.entries: List[str] = []
         self.steps: List[Tuple[int, Entry]] = []    # (block size, the entry of its write), kept: the registry may forget them
         self._steps: List[Entry] = []               # those of `entries`
+        self.ended: str = ""                        # CANCELLED or ABORTED, once a request has ended the job
 
     def queue(self) -> List[str]:
         if self.entries:
@@ -105,13 +106,29 @@ class BlockSizeBenchmark:
     def wait(self, timeoutSec: float = 0) -> bool:
         return Job.Wait(self.entries, timeoutSec)
 
+    def cancel(self, abort: bool = False) -> None:
+        """
+        Ends the benchmark on request: the candidate that runs and those after it are not measured; a cancel still
+        rewinds, an abort only ends. What was measured stays. ValueError if it does not run.
+        """
+        with Job.lock:
+            if self.state != "RUNNING":
+                raise ValueError("The job is not running")
+            self.ended = "ABORTED" if abort else "CANCELLED"
+            Job.Cancel(self.runlist, keep=[] if abort else [self._steps[-1].id], why=self.ended.lower() + " on request")
+
     @property
     def state(self) -> str:
-        "NEW, RUNNING, then COMPLETED if a candidate was measured, else FAILED: `note` says so, the pick is the default"
+        """
+        NEW, RUNNING, then COMPLETED if a candidate was measured, else FAILED: `note` says so, the pick is the default.
+        CANCELLED or ABORTED once a request ended it, with what was measured before.
+        """
         if not self._steps:
             return "NEW"
         if any(e.state not in Job.FINISHED for e in self._steps):
             return "RUNNING"
+        if self.ended:
+            return self.ended
         return "COMPLETED" if self.results else "FAILED"
 
     @property

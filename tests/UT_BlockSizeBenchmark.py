@@ -5,7 +5,7 @@ import unittest
 # Module imports
 from backend.BlockSizeBenchmark import BlockSizeBenchmark
 from backend.Command import Command
-from backend.Job import Job
+from backend.Job import Entry, EntryState, Job
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TapeDrive import TapeDrive
@@ -190,6 +190,27 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
             self.assertEqual(sorted(measured), [64 * KiB, 256 * KiB])
             self.assertEqual([r["state"] for r in bench._asdict()["results"]], ["COMPLETED", "COMPLETED"])
         print(".J_KEPT")
+
+    def test_K_cancelAndAbort(self) -> None:
+        "a request ends the benchmark in its second candidate: the first stays measured; a cancel still rewinds, an abort only ends"
+        for abort in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                td: TapeDrive = self._drive(tmp)
+                bench: BlockSizeBenchmark = BlockSizeBenchmark(td, size=MiB, candidates=[256 * KiB, 64 * KiB, 512 * KiB])
+                bench.queue()
+                second: Entry = bench.steps[1][1]
+                second.command.cmd = "sleep 30 | cat"           # a write that does not end by itself
+                while second.state is not EntryState.RUNNING:
+                    Job.Refresh()
+                bench.cancel(abort=abort)
+                self.assertTrue(bench.wait(60))
+                self.assertEqual(bench.state, "ABORTED" if abort else "CANCELLED")
+                self.assertEqual(list(bench.results), [256 * KiB])
+                self.assertEqual([r["state"] for r in bench._asdict()["results"]], ["COMPLETED", "FAILED", "FAILED"])
+                self.assertEqual(self._rewinds(tmp), 2 if abort else 3)        # before the first two, and the last one after a cancel
+                self.assertRaisesRegex(ValueError, "not running", bench.cancel)
+        self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+        print(".K_CANCEL")
 
 
 if __name__ == "__main__":
