@@ -34,7 +34,9 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
 - **A tape job belongs to the fingerprint of its tape** (`Job.NewList()`): a second job of the same tape is refused
   with `JobBusy` while the first runs.
 - **The job keeps its entries**, and so do its files ([File](File.md)): `state` and `_asdict()` do not depend on the
-  registry, which recycles them with the next job of the tape.
+  registry, which recycles them with the next job of the tape. `_asdict()` shows them all in `steps`, as
+  `Entry._asdict()`: what a step waits for (`depends_on`, `wait_for`) is in the same list, with its progress. A tape
+  job seldom has more than about 1000 files (small files make the drive shoe-shine), so that is a few thousand entries.
 - **No encryption needs saying so.** Without a passphrase the job is refused ("Passphrase for encryption required")
   unless `unencrypted=True`; then the TOC removes all encryption and a passphrase is refused as well. The command
   line encrypts by default (`--encryption none` to skip it); the REST path writes unencrypted unless a passphrase is
@@ -49,7 +51,7 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
 job = WriteJob("/data/in", drive, "passphrase", tocDir="/var/lib/tbkd/tocs")   # scans the folder, makes the keys
 job.queue()        # checks, reads the leading TOC, queues everything; ValueError or JobBusy if refused
 job.wait()         # or poll job.state: NEW, RUNNING, COMPLETED, FAILED
-print(job)         # state, source, encryption, checksum, fingerprint, messages, per file id, path and state
+print(job)         # state, source, encryption, checksum, fingerprint, messages, per file id, path and state, steps
 ```
 
 `WriteJob(inputDir, tapeDrive, passphrase, tocDir="", checksum=SHA256, encryption=AES256CBC, eject=False, unencrypted=False)`.

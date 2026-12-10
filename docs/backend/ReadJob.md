@@ -77,7 +77,7 @@ stateDiagram-v2
 `COMPLETED` means every entry completed and every file is `IDLE` (checksum matched, unless `validate` was false);
 `MISMATCH` marks a file whose checksum differs. `_asdict()`: `runlist` (of the look until a restore is queued),
 `state`, `drive`, `target`, `validate`, `header` (of the leading TOC, `{}` before), `messages`, `files` (id, path,
-state, messages).
+state, messages), `steps` (the entries of the look, then those of the restore, as `Entry._asdict()`).
 
 ## Research results
 
