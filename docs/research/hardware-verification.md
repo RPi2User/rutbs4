@@ -21,8 +21,8 @@ What was run on the real drives, beyond the unit tests.
   write runs every request of the drive is 409; the 400 and 409 of `write`, `restore` and `benchmark`.
 - `format` and `benchmark` through the API (2026-12-10): 128K 69.5 MiB/s, 91 % of the ideal rate; after the
   benchmark the look is `FAILED` (the tape begins with a 4M block), a format makes it `OPEN` again.
-- An eject of an `UNLOADED` cartridge through the API: allowed, but the drive answers EIO; the drive is `ERROR`
-  (with an empty `error`) until a load brings the tape back `ONLINE`.
+- An eject of an `UNLOADED` cartridge through the API: the drive answers EIO and is `ERROR` (with an empty `error`)
+  until a load brings the tape back `ONLINE`; so it is refused (409).
 
 ## LTO-8 (IBM ULT3580-HH8, SAS, two paths)
 

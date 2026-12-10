@@ -38,7 +38,7 @@ end.
   | Step | Allowed with the tape | Refused |
   |------|-----------------------|---------|
   | rewind | `ONLINE`, `WRITE_PROTECT` | `NO_TAPE`, `UNLOADED`, `NOT_READY` |
-  | eject | `ONLINE`, `WRITE_PROTECT`, `UNLOADED` | `NO_TAPE`, `NOT_READY` |
+  | eject | `ONLINE`, `WRITE_PROTECT` | `NO_TAPE`, `UNLOADED` (out already, the drive answers EIO and stays `ERROR`), `NOT_READY` |
   | load | `UNLOADED` (after an eject; a drive loads an inserted cartridge by itself) | `ONLINE`, `WRITE_PROTECT`, `NO_TAPE`, `NOT_READY` |
 
   `UNKNOWN` (the drive does not say) is no reason to refuse, as for a job. While the drive has orders every step is
@@ -75,10 +75,11 @@ end.
   leading TOC of this tape is not read yet" (the heartbeat reads it, or `toc`), or the reason of a failed look. A
   write replaces the TOC, so its look is dropped and the heartbeat looks again after it. The source is scanned during
   the request, without the lock, so the drives go on and what it refuses comes back at once; then the rule is asked
-  again under the lock and the job queued. 400 for the request itself: the body (a JSON object, `source`, each field
-  of its type), the passphrase rules, a source that cannot be scanned or holds what is no regular file. 409 for what
-  the tape or the drive says: the rule of `toc` (orders, its job runs), no usable tape, write protected, no files,
-  they do not fit, a job of the tape runs (`JobBusy`).
+  again under the lock and the job queued. 400 for the request itself: the body (a JSON object of its fields only,
+  `source`, each field of its type; a misspelt `passphrase` would write the tape plain), the passphrase rules, a
+  source that cannot be scanned or holds what is no regular file. 409 for what the tape or the drive says: the rule
+  of `toc` (orders, its job runs), no usable tape, write protected, no files, they do not fit, a job of the tape runs
+  (`JobBusy`).
 - **`write` encrypts only with a passphrase, and checksums unless told not to.** Without a passphrase the tape is
   written unencrypted; with one in AES256CBC unless `encryption` names another mode. `checksum` is SHA256 unless
   named; `NONE` is allowed and leaves the files of a restore unchecked. Nothing is required by law: a host with a weak
@@ -87,12 +88,12 @@ end.
 - **`restore` continues the look of the drive as well** and needs only the target and the passphrase: the rest is in
   the TOC the look kept. A new job starts from it ([ReadJob](ReadJob.md) `after()`), so the look stays `OPEN` for the
   next request; nothing is read from the tape before the job runs. The header says whether the tape is encrypted
-  (`body_cipher`): 400 without a passphrase for an encrypted tape, with one for a plain tape, and for a wrong one (it
-  does not open the kept TOC). 409 for the rule of `write` (no look of this tape, a failed one, orders, its job
-  runs), a blank tape or one whose write failed, the target (a file exists, too small, cannot be made), a job of the
-  tape. All of it is answered at once and queues nothing. `validate: false` restores without comparing a checksum,
-  as asked: a request that knows better is taken; the trailing TOC still decides, and the job says so. The target
-  files are made empty under the lock, before the job is queued.
+  (`body_cipher`): 400 for the body (as for `write`), without a passphrase for an encrypted tape, with one for a
+  plain tape, and for a wrong one (it does not open the kept TOC). 409 for the rule of `write` (no look of this tape,
+  a failed one, orders, its job runs), a blank tape or one whose write failed, the target (a file exists, too small,
+  cannot be made), a job of the tape. All of it is answered at once and queues nothing. `validate: false` restores
+  without comparing a checksum, as asked: a request that knows better is taken; the trailing TOC still decides, and
+  the job says so. The target files are made empty under the lock, before the job is queued.
 - **`format` and `benchmark` need no look and ask for nothing.** Both destroy what is on the tape, and whoever asks
   for them has decided: there is no confirmation, a client asks the operator. Their rule is that of `toc`: 409 while
   the drive has orders or its last job runs, without a usable tape (`requireTape()`), for a write protected one, and
@@ -147,10 +148,7 @@ The rest of the drive control through the API:
 3. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
    (it does not read its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
 4. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-5. An eject of an `UNLOADED` cartridge is allowed, but the LTO-3 answers EIO and the drive stays `ERROR` until a
-   load ([hardware-verification](../research/hardware-verification.md)). `_wrongBody` takes fields it does not
-   know: a misspelt `passphrase` writes the tape plain, and `benchmark` does not refuse them as described.
-6. When 1 is built, `rest/` goes ([rest](../rest/README.md)).
+5. When 1 is built, `rest/` goes ([rest](../rest/README.md)).
 
 Besides:
 

@@ -955,8 +955,8 @@ sequenceDiagram
                     H->>D: tape.state
                     activate D
                         D->>D: refresh() again
-                        D-->>H: NO_TAPE or NOT_READY: a refusal
-                        D->>H: ONLINE, WRITE_PROTECT, UNLOADED or UNKNOWN
+                        D-->>H: NO_TAPE, UNLOADED (out already) or NOT_READY: a refusal
+                        D->>H: ONLINE, WRITE_PROTECT or UNKNOWN
                     deactivate D
         end
     end
@@ -975,7 +975,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 4. The answer, the eject is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Eject refused: the drive has orders, no tape, loading or unloading (kept)
+                    H-->>T: 409 Eject refused: the drive has orders, no tape, unloaded already, loading or unloading (kept)
                     H->>T: 202 Eject queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1525,9 +1525,9 @@ sequenceDiagram
                         H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
                     end
                     H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
-                    H->>H: _wrongBody(): an object, a source, each field of its type, encryption and checksum one of their names
+                    H->>H: _wrongBody(): an object of its fields only, a source, each field of its type, encryption and checksum one of their names
                     H->>H: unencrypted unless a passphrase is given, then AES256CBC unless named; SHA256 unless named
-                    H-->>T: 400 Write refused: the body is no JSON object, no source, encryption must be one of ..., encryption AES256CBC needs a passphrase, encryption NONE takes no passphrase (kept)
+                    H-->>T: 400 Write refused: the body is no JSON object, unknown field ..., no source, encryption must be one of ..., encryption AES256CBC needs a passphrase, encryption NONE takes no passphrase (kept)
         end
     end
     rect rgba(128,128,128,0.12)
@@ -1676,8 +1676,8 @@ sequenceDiagram
                         H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
                     end
                     H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
-                    H->>H: _wrongBody(): an object, a target, each field of its type
-                    H-->>T: 400 Restore refused: the body is no JSON object, no target, validate must be true or false (kept)
+                    H->>H: _wrongBody(): an object of its fields only, a target, each field of its type
+                    H-->>T: 400 Restore refused: the body is no JSON object, unknown field ..., no target, validate must be true or false (kept)
         end
     end
     rect rgba(128,128,128,0.12)
@@ -1954,8 +1954,8 @@ sequenceDiagram
                         H->>H: wait for the first beat, or make it here (_look(), the heartbeat)
                     end
                     H-->>T: 404 No such drive: unknown index, or the drive is gone (kept)
-                    H->>H: _wrongBody(): an object, seconds a whole number above 0, blocksizes a non-empty list of them
-                    H-->>T: 400 Benchmark refused: the body is no JSON object, seconds or blocksizes are wrong (kept)
+                    H->>H: _wrongBody(): an object of its fields only, seconds a whole number above 0, blocksizes a non-empty list of them
+                    H-->>T: 400 Benchmark refused: the body is no JSON object, unknown field ..., seconds or blocksizes are wrong (kept)
                     H->>H: 120 s unless given, every candidate unless given; KiB to bytes
         end
     end
