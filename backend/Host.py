@@ -9,6 +9,7 @@ from typing import Callable, Dict, List, Tuple
 
 import psutil  # type: ignore
 
+from backend.BlockSizeBenchmark import BlockSizeBenchmark
 from backend.CallCommand import CallCommand
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
@@ -54,7 +55,7 @@ class Host:
         self.problem: str = ""          # why the last search for drives failed, "" if it did not
         self.snapshot: dict = {}        # what the last heartbeat saw
         self._silent: set = set()       # drives whose heartbeat failed, in the log already
-        self.requests: Dict[str, Tuple[str, ReadJob | WriteJob | FormatJob]] = {}     # drive id -> the last request of the drive and its job
+        self.requests: Dict[str, Tuple[str, ReadJob | WriteJob | FormatJob | BlockSizeBenchmark]] = {}     # drive id -> the last request of the drive and its job
         self.looks: Dict[str, ReadJob] = {}         # drive id -> the last look at the TOC of its tape, by the heartbeat or toc
         self._beating: threading.Lock = threading.Lock()
         self._stopped: threading.Event = threading.Event()
@@ -327,6 +328,33 @@ class Host:
                 refusal = str(ex)
         return self._queued("Format", refusal)
 
+    def benchmark(self, index: int, body: dict | None) -> Response:
+        """
+        The write rate per block size from the begin of the tape, which ends what is on it: a job of the drive, answered
+        at once. It asks for nothing; the heartbeat looks at the tape again after it, which then needs a format.
+        """
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        wrong: str = self._wrongBody(body, {"seconds": int, "blocksizes": list})
+        if wrong:
+            return self._answer(self._text(400, "Benchmark refused: " + wrong))
+        seconds: int = body.get("seconds") or BlockSizeBenchmark.SECONDS                     # type: ignore
+        candidates: List[int] = [kib * 1024 for kib in body.get("blocksizes") or []]         # type: ignore
+        with Job.lock:          # the benchmark asks the drive when it is made: not while it has orders
+            refusal: str = self._orders(drive) or self._running(drive)
+            try:
+                if not refusal:
+                    bench: BlockSizeBenchmark = BlockSizeBenchmark(drive, seconds, candidates=candidates or None)
+                    bench.queue()       # the tape is asked first: refused without a usable one, or a write protected one
+                    self.requests[drive.id] = ("benchmark", bench)
+                    self.looks.pop(drive.id, None)      # the tape loses its TOC: the heartbeat looks again after it
+            except JobBusy:
+                refusal = "another job of the drive runs"
+            except ValueError as ex:
+                refusal = str(ex)
+        return self._queued("Benchmark", refusal)
+
     def job(self, index: int) -> Response:
         "The last request of the drive and how it went, kept by its job: the registry may have forgotten the entries."
         drive: TapeDrive | None = self._drive(index)
@@ -476,7 +504,7 @@ class Host:
 
     def _running(self, drive: TapeDrive) -> str:
         "Why the drive takes no new request now, \"\" if it does: its job still runs (a check after the tape steps), `job` would lose it."
-        last: Tuple[str, ReadJob | WriteJob | FormatJob] | None = self.requests.get(drive.id)
+        last: Tuple[str, ReadJob | WriteJob | FormatJob | BlockSizeBenchmark] | None = self.requests.get(drive.id)
         return "the job of the drive is still running" if last is not None and last[1].state == "RUNNING" else ""
 
     def _looked(self, drive: TapeDrive) -> Tuple[str, ReadJob | None]:
@@ -505,14 +533,15 @@ class Host:
             pass
 
     @staticmethod
-    def _wrongBody(body: dict | None, fields: Dict[str, type], required: str) -> str:
+    def _wrongBody(body: dict | None, fields: Dict[str, type], required: str = "") -> str:
         """
-        What is wrong with the JSON of a request, "" if nothing: an object, the required field, each field of its type;
-        for an Enum one of its names, in any case. null is a field not given.
+        What is wrong with the JSON of a request, "" if nothing: an object, the required field if there is one, each
+        field of its type; for an Enum one of its names, in any case; an int a whole number above 0, a list a non-empty
+        one of them. null is a field not given.
         """
         if not isinstance(body, dict):
             return "the body is no JSON object"
-        if not body.get(required):
+        if required and not body.get(required):
             return "no " + required
         for name, kind in fields.items():
             value = body.get(name)
@@ -521,6 +550,12 @@ class Host:
             if issubclass(kind, Enum):
                 if not isinstance(value, str) or value.upper() not in kind.__members__:
                     return name + " must be one of " + ", ".join(kind.__members__)
+            elif kind is int:
+                if type(value) is not int or value < 1:     # bool is no int
+                    return name + " must be a whole number above 0"
+            elif kind is list:
+                if type(value) is not list or not value or any(type(v) is not int or v < 1 for v in value):
+                    return name + " must be a list of whole numbers above 0"
             elif type(value) is not kind:       # bool is no int, and no string either
                 return name + " must be " + ("true or false" if kind is bool else "a string")
         return ""

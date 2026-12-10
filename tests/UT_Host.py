@@ -9,6 +9,7 @@ from time import sleep, time
 from unittest import mock
 
 # Module imports
+from backend.BlockSizeBenchmark import BlockSizeBenchmark
 from backend.CallCommand import CallCommand
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Command import Command
@@ -867,6 +868,70 @@ class UT_Host(unittest.TestCase):
         self.assertEqual((look.state, look.fingerprint, look.header["state"]), ("OPEN", job["fingerprint"], "BLANK"))
         self.assertEqual(host.requests[drive.id][0], "format")          # the request stays, the look is the heartbeat's
         print(".BC_FORMAT")
+
+    def test_BD_benchmark(self) -> None:
+        """
+        benchmark takes an optional body and asks for nothing: 400 for the body; 409 without a usable tape, a write
+        protected one, while the drive has orders. Else queued at once, a job of the drive with the rate per block size
+        and the pick; the tape needs a format after it, as the next look of the heartbeat says.
+        """
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        host.beat()
+        drive = host.pool.drives[0]
+        drive.rewindCommand = Command("true")
+        with open(drive.path, "w") as f:            # the device is a file: a formatted tape
+            f.write(blankToc(drive, "tape-1"))
+        said = lambda response: (response.status_code, response.get_data(as_text=True))
+        self.assertEqual(host.benchmark(1, {}).status_code, 404)
+        for wrong, why in ((None, "the body is no JSON object"), ([], "the body is no JSON object"),
+                           ({"seconds": "10"}, "seconds must be a whole number above 0"),
+                           ({"seconds": True}, "seconds must be a whole number above 0"),
+                           ({"seconds": 0}, "seconds must be a whole number above 0"),
+                           ({"blocksizes": 128}, "blocksizes must be a list of whole numbers above 0"),
+                           ({"blocksizes": []}, "blocksizes must be a list of whole numbers above 0"),
+                           ({"blocksizes": [128, 1.5]}, "blocksizes must be a list of whole numbers above 0")):
+            self.assertEqual(said(host.benchmark(0, wrong)), (400, "Benchmark refused: " + why))
+        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: No tape in the drive"))
+        drive._tape.state = E_Tape.ONLINE
+        drive._tape.write_protect = True
+        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: The tape is write protected"))
+        drive._tape.write_protect = False
+        CartridgeMemory(drive.path, drive.id).read()                    # a step of the drive
+        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: the drive has orders"))
+        Job.Flush()
+        self.assertEqual((Job.queue, host.job(0).status_code), ([], 204))
+
+        with mock.patch.object(BlockSizeBenchmark, "UNKNOWN_RATE", 2**14):     # 16 KiB/s: a few MiB per candidate
+            host.beat()                                                 # the look of the tape, then the benchmark
+            self.assertTrue(Job.Wait([e.id for e in host.looks[drive.id]._look], 10))
+            self.assertEqual(host.looks[drive.id].state, "OPEN")
+            response = host.benchmark(0, {"seconds": 60, "blocksizes": [256, 128]})
+        self.assertEqual(said(response), (202, "Benchmark queued"))
+        self.assertIs(host.response, response)
+        self.assertNotIn(drive.id, host.looks)                          # the tape loses its TOC
+        self.assertEqual({e.caller for e in Job.queue if e.drive == drive.id}, {Job.DriveCaller(drive.id)})
+        data = json.loads(host.job(0).get_data(as_text=True))
+        self.assertEqual((data["request"], data["job"]["state"], data["job"]["bytes_per_candidate"]), ("benchmark", "RUNNING", 60 * 2**14))
+        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: the drive has orders"))
+
+        self.assertTrue(host.requests[drive.id][1].wait(60))
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((job["state"], [r["blocksize"] for r in job["results"]]), ("COMPLETED", ["256K", "128K"]))
+        self.assertIn(job["blocksize"], ("256K", "128K"))               # the pick: runs this short measure the noise
+        host.beat()
+        look = host.looks[drive.id]
+        self.assertTrue(Job.Wait([e.id for e in look._look], 10))
+        self.assertEqual(look.state, "FAILED")                          # the tape needs a format now
+        self.assertEqual(host.requests[drive.id][0], "benchmark")
+
+        with mock.patch.object(BlockSizeBenchmark, "UNKNOWN_RATE", 2**10):
+            self.assertEqual(host.benchmark(0, {}).status_code, 202)    # no body: every candidate, 120 s each at the ideal rate
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((len(job["results"]), job["bytes_per_candidate"]), (len(BlockSizeBenchmark.CANDIDATES), 120 * 2**10))
+        self.assertTrue(host.requests[drive.id][1].wait(60))
+        print(".BD_BENCHMARK")
 
 if __name__ == '__main__':
     unittest.main()
