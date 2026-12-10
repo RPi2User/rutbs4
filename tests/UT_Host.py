@@ -435,7 +435,7 @@ class UT_Host(unittest.TestCase):
         host.drive(0)
         drive = host.pool.drives[0]
         allowed: dict = {"rewind": {E_Tape.ONLINE, E_Tape.WRITE_PROTECT, E_Tape.UNKNOWN},
-                         "eject": {E_Tape.ONLINE, E_Tape.WRITE_PROTECT, E_Tape.UNLOADED, E_Tape.UNKNOWN},
+                         "eject": {E_Tape.ONLINE, E_Tape.WRITE_PROTECT, E_Tape.UNKNOWN},
                          "load": {E_Tape.UNLOADED, E_Tape.UNKNOWN}}
         for step, states in allowed.items():
             for state in E_Tape:
@@ -452,6 +452,8 @@ class UT_Host(unittest.TestCase):
                 Job.Flush()
         drive._tape.state = E_Tape.ONLINE
         self.assertEqual(host.load(0).get_data(as_text=True), "Load refused: a tape is loaded")
+        drive._tape.state = E_Tape.UNLOADED         # the LTO-3 answers a second eject with EIO and stays ERROR
+        self.assertEqual(host.eject(0).get_data(as_text=True), "Eject refused: the cartridge is unloaded already")
         self.assertEqual(host.rewind(1).status_code, 404)
 
         def unloaded(reread: bool) -> None:

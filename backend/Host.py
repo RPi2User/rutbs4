@@ -170,13 +170,14 @@ class Host:
         return self._queued("Rewind", refusal)
 
     def eject(self, index: int) -> Response:
-        "The tape out of the drive, loaded or not."
+        "A loaded tape out of the drive; an unloaded one is out already, the drive refuses a second eject (EIO)."
         drive: TapeDrive | None = self._drive(index)
         if drive is None:
             return self._noDrive(index)
         with Job.lock:
             refusal: str = self._orders(drive) or {
                 E_Tape.NO_TAPE: "no tape in the drive",
+                E_Tape.UNLOADED: "the cartridge is unloaded already",
                 E_Tape.NOT_READY: "the drive is loading or unloading a tape",
             }.get(self._tapeNow(drive), "")
             if not refusal:
