@@ -297,6 +297,8 @@ def get_host_drive_job(drive: int) -> Response:
     description: >-
       The job keeps what it did, also after its entries left /host/jobs. state is NEW, RUNNING, OPEN (the leading TOC
       is read, a restore may follow), COMPLETED or FAILED; messages say why; files are those of a write or restore.
+      steps say what runs: every entry of the job, as in /host/jobs; the depends_on and wait_for of a waiting step are
+      ids in the same steps, with their state and command.progress.
     tags:
       - Drives
     parameters:
@@ -307,8 +309,8 @@ def get_host_drive_job(drive: int) -> Response:
           timestamp, request and job. toc, restore: runlist, state, drive, target, validate, header (of the leading
           TOC), messages, files (id, path, state, messages). write: runlist, state, source, encryption, checksum,
           fingerprint, drive, messages, files. format: runlist, state, drive, fingerprint, header (of the BLANK TOC),
-          messages. benchmark: runlist, state, drive, ideal_mib_s, bytes_per_candidate, results (blocksize, state,
-          mib_s, percent_of_ideal), blocksize (the pick), note
+          messages. benchmark: runlist, state, drive, ideal_mib_s, bytes_per_candidate, results (blocksize, id of its
+          write in steps, state, mib_s, percent_of_ideal), blocksize (the pick), note. All of them last: steps
       204:
         description: the drive had no request since tbkd started
       404:

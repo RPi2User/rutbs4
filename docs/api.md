@@ -1458,13 +1458,15 @@ sequenceDiagram
         end
     end
     rect rgba(128,128,128,0.12)
-        Note over H,R: 2. What the job kept, without the lock
+        Note over H,R: 2. What the job kept, under Job.lock: its steps ask their commands, as the scheduler does
                     H->>R: _asdict()
                     activate R
                         R->>R: state from the entries it keeps: the registry may have forgotten them
                         R->>R: files, of a restore or a write: each File keeps its entries as well
-                        R->>R: of a benchmark: the rate per block size and the pick, from the progress of dd
-                        R->>H: runlist, state, drive; of a look or restore target, validate, header, messages, files; of a write source, encryption, checksum, fingerprint, messages, files; of a format fingerprint, header, messages; of a benchmark ideal_mib_s, bytes_per_candidate, results, blocksize, note
+                        R->>R: of a benchmark: the rate per block size and the pick, from the progress of dd; each row names its write (id)
+                        R->>R: steps: every entry it keeps, as in /host/jobs, the look's or the restore's, of a format also the write of the chip
+                        R-->>R: what a step waits for: its depends_on and wait_for are ids in the same steps, with state and command.progress, elapsed_ms, io
+                        R->>H: runlist, state, drive; of a look or restore target, validate, header, messages, files; of a write source, encryption, checksum, fingerprint, messages, files; of a format fingerprint, header, messages; of a benchmark ideal_mib_s, bytes_per_candidate, results, blocksize, note; last steps
                     deactivate R
     end
     rect rgba(128,128,128,0.12)
