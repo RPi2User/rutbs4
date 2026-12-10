@@ -74,9 +74,12 @@ class CartridgeMemory:
         """Queues the reading, returns the entry id. The fields follow when it succeeded."""
         return self._add(CallCommand(self.ioctl.readAttributes, self.device), "READ")
 
-    def format(self, runlist: str = "") -> str:
-        """Always makes a new fingerprint. Queues the writing and the reading back, returns the entry id; the fields are what the chip says."""
-        values: List[str] = [self.APP_NAME, "%04x" % Version.word(), str(uuid.uuid4())]
+    def format(self, runlist: str = "", fingerprint: str = "") -> str:
+        """
+        Writes `fingerprint`, or a new one. Queues the writing and the reading back, returns the entry id; the fields are
+        what the chip says.
+        """
+        values: List[str] = [self.APP_NAME, "%04x" % Version.word(), fingerprint or str(uuid.uuid4())]
 
         def writeAndRead(device: str) -> bytes:
             self.ioctl.writeAttributes(device, values)
