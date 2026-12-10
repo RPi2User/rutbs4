@@ -108,7 +108,7 @@ class UT_Tbkd(unittest.TestCase):
         print(".F_PATHS")
 
     def test_AI_drive(self) -> None:
-        "the paths of a drive reach the Host with the index of the drive; what is not built yet is 501"
+        "the paths of a drive reach the Host with the index of the drive, a body as it was sent; what is not built yet is 501"
         os.makedirs(os.path.join(self.tmp, "class", "scsi_tape", "nst0", "device"))
         self.addCleanup(Job.Flush)
         self.assertEqual(self.client.get("/host/drives/0").get_json()["tape_drive"]["environment"]["path"], os.path.join(self.tmp, "nst0"))
@@ -138,8 +138,14 @@ class UT_Tbkd(unittest.TestCase):
         self.assertEqual(self.client.post("/host/drives/0/restore", data="no JSON").get_data(as_text=True), "Restore refused: the body is no JSON object")
         response = self.client.post("/host/drives/0/restore", json={"target": self.tmp})
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "Restore refused: the job of the drive is still running"))
-        for method, path in (("post", "format"), ("post", "benchmark"),
-                             ("post", "cancel"), ("post", "abort")):
+        response = self.client.post("/host/drives/0/format")
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "Format refused: the job of the drive is still running"))
+        self.assertEqual(self.client.post("/host/drives/0/benchmark", data="no JSON").get_data(as_text=True), "Benchmark refused: the body is no JSON object")
+        self.assertEqual(self.client.post("/host/drives/0/benchmark", json={"seconds": "60"}).get_data(as_text=True),
+                         "Benchmark refused: seconds must be a whole number above 0")
+        response = self.client.post("/host/drives/0/benchmark")         # no body: the defaults
+        self.assertEqual((response.status_code, response.get_data(as_text=True)), (409, "Benchmark refused: the job of the drive is still running"))
+        for method, path in (("post", "cancel"), ("post", "abort")):
             response = getattr(self.client, method)("/host/drives/0/" + path, json={})
             self.assertEqual((response.status_code, response.get_data(as_text=True)), (501, "Not built yet: " + path))
         self.assertEqual(Job.queue, [])

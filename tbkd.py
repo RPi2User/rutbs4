@@ -292,18 +292,23 @@ def post_host_drive_toc(drive: int) -> Response:
 @app.get("/host/drives/<int:drive>/job")
 def get_host_drive_job(drive: int) -> Response:
     """
-    The last request of the drive (toc, write, restore; later format, benchmark) and how it went
+    The last request of the drive (toc, write, restore, format, benchmark) and how it went
     ---
     description: >-
       The job keeps what it did, also after its entries left /host/jobs. state is NEW, RUNNING, OPEN (the leading TOC
-      is read, a restore may follow), COMPLETED or FAILED; messages say why; files are those of a restore.
+      is read, a restore may follow), COMPLETED or FAILED; messages say why; files are those of a write or restore.
     tags:
       - Drives
     parameters:
       - $ref: '#/parameters/drive'
     responses:
       200:
-        description: timestamp, request (toc) and job with runlist, state, drive, target, header (of the leading TOC), messages and files (id, path, state, messages)
+        description: >-
+          timestamp, request and job. toc, restore: runlist, state, drive, target, validate, header (of the leading
+          TOC), messages, files (id, path, state, messages). write: runlist, state, source, encryption, checksum,
+          fingerprint, drive, messages, files. format: runlist, state, drive, fingerprint, header (of the BLANK TOC),
+          messages. benchmark: runlist, state, drive, ideal_mib_s, bytes_per_candidate, results (blocksize, state,
+          mib_s, percent_of_ideal), blocksize (the pick), note
       204:
         description: the drive had no request since tbkd started
       404:
@@ -412,47 +417,42 @@ def post_host_drive_restore(drive: int) -> Response:
     return host.restore(drive, request.get_json(silent=True))
 
 
-# Not built yet: the paths below describe what is planned and answer 501 until then.
-
-
 @app.post("/host/drives/<int:drive>/format")
 def post_host_drive_format(drive: int) -> Response:
     """
-    Format the tape: a BLANK TOC at its begin and a fingerprint. Destroys everything on the tape. Not built yet
+    Format the tape: a BLANK TOC at its begin, which destroys everything on the tape; queued, not waited for: job shows how it went
     ---
     description: >-
-      Planned: 202, a job of the host; then job holds the fingerprint. 400 without confirm; 409 without a tape, if it is
-      write protected, or while another job of the host runs.
+      A job of the drive: rewind, the BLANK TOC, rewind. Its fingerprint is that of the cartridge memory, else a new
+      one, which an empty chip gets after the TOC; a chip that takes none stops nothing, messages say so. It needs no
+      look and asks for nothing: whoever asks for it has decided. Then job holds the fingerprint and the header, or is
+      FAILED and says why; the heartbeat reads the TOC again, a write can follow.
     tags:
       - Drives
     parameters:
       - $ref: '#/parameters/drive'
-      - name: body
-        in: body
-        required: true
-        schema:
-          type: object
-          required: [confirm]
-          properties:
-            confirm:
-              type: boolean
-              description: must be true, what is on the tape is lost
     responses:
+      202:
+        description: queued
       404:
         description: no such drive, or it is gone
-      501:
-        description: not built yet
+      409:
+        description: refused, the answer says why (the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
     """
-    return host.planned(drive, "format")
+    return host.format(drive)
 
 
 @app.post("/host/drives/<int:drive>/benchmark")
 def post_host_drive_benchmark(drive: int) -> Response:
     """
-    Measure the write rate for several block sizes. Overwrites the tape from its begin, it needs a format after. Not built yet
+    Measure the write rate for several block sizes; overwrites the tape from its begin, it needs a format after. Queued, not waited for: job shows how it went
     ---
     description: >-
-      Planned: 202, a job of the host; then job holds the rate per block size and the pick.
+      A job of the drive: for each block size a rewind and incompressible data from the begin of the tape, a rewind at
+      the end. A candidate writes for seconds at the ideal rate of the tape type (100 MB/s if it is unknown), only the
+      middle of the run counts; one that fails stops nothing. Then job holds the rate per block size and the pick, the
+      smallest with 90 % of the ideal rate; FAILED if nothing could be measured. It asks for nothing; the heartbeat
+      reads the TOC again and finds none.
     tags:
       - Drives
     parameters:
@@ -462,23 +462,33 @@ def post_host_drive_benchmark(drive: int) -> Response:
         required: false
         schema:
           type: object
+          example: {"seconds": 120, "blocksizes": [128, 256, 512]}
           properties:
             seconds:
               type: integer
+              minimum: 1
               default: 120
               description: duration of one candidate at the ideal rate
             blocksizes:
               type: array
               items:
                 type: integer
-              description: candidates in KiB, default all
+                minimum: 1
+              description: candidates in KiB, by default 128, 64, 256, 384, 512, 1024 and 4096
     responses:
+      202:
+        description: queued
+      400:
+        description: refused, the answer says why (the body is no JSON object, seconds or blocksizes are no whole numbers above 0)
       404:
         description: no such drive, or it is gone
-      501:
-        description: not built yet
+      409:
+        description: refused, the answer says why (the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
     """
-    return host.planned(drive, "benchmark")
+    return host.benchmark(drive, request.get_json(silent=True) if request.get_data() else {})     # no body: the defaults
+
+
+# Not built yet: the paths below describe what is planned and answer 501 until then.
 
 
 @app.post("/host/drives/<int:drive>/cancel")
