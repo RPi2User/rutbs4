@@ -12,6 +12,7 @@ from unittest import mock
 from backend.CallCommand import CallCommand
 from backend.CartridgeMemory import CartridgeMemory
 from backend.Command import Command
+from backend.FormatJob import FormatJob
 from backend.Job import EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
@@ -573,7 +574,7 @@ class UT_Host(unittest.TestCase):
                          ("FAILED", {}, ["Cannot read the first TOC: the first tape file is not a tbkd TOC"]))
         self.assertEqual(Job.Errors(), [])          # the tape needs a format, no step failed
 
-        Job.Add(Command("true"), runlist=Job.NewList(Job.host))     # a job of the host, a format of another drive: no reason
+        Job.Add(Command("true"), runlist=Job.NewList(Job.host))     # a job of the host: no reason
         self.assertEqual(host.toc(0).get_data(as_text=True), "TOC queued")
         Job.Flush()
         with mock.patch.object(ReadJob, "state", new_callable=mock.PropertyMock, return_value="RUNNING"):
@@ -806,6 +807,66 @@ class UT_Host(unittest.TestCase):
         job = json.loads(host.job(0).get_data(as_text=True))["job"]
         self.assertEqual((job["state"], job["validate"], job["messages"]), ("COMPLETED", False, [ReadJob.UNCHECKED]))
         print(".BB_RESTORE")
+
+    def test_BC_format(self) -> None:
+        """
+        format needs no look and no body, it asks for nothing: refused only without a usable tape, a write protected one,
+        while the drive has orders or a job of it runs. Else queued at once, a job of the drive; the heartbeat looks again
+        after it and finds the BLANK TOC.
+        """
+        Log.setup("", io.StringIO())
+        host = self._host()
+        self._plug("nst0", "naa.5005")
+        host.beat()
+        drive = host.pool.drives[0]
+        drive.rewindCommand = Command("true")
+        open(drive.path, "w").close()               # the device is a file: what was on the tape
+        said = lambda response: (response.status_code, response.get_data(as_text=True))
+        self.assertEqual(host.format(1).status_code, 404)
+
+        self.assertEqual(said(host.format(0)), (409, "Format refused: No tape in the drive"))
+        drive._tape.state = E_Tape.ONLINE
+        drive._tape.write_protect = True
+        self.assertEqual(said(host.format(0)), (409, "Format refused: The tape is write protected"))
+        drive._tape.write_protect = False
+        Job.Add(Command("sleep 5"), runlist=Job.NewList(Job.DriveCaller(drive.id)))     # the check of a look, no step of the drive
+        self.assertEqual(said(host.format(0)), (409, "Format refused: another job of the drive runs"))
+        Job.Flush()
+        self.assertEqual((Job.queue, host.job(0).status_code), ([], 204))
+
+        Job.Add(Command("sleep 5"), runlist=Job.NewList(Job.host))      # a job of the host: no reason
+        host.beat()
+        self.assertEqual(host.looks[drive.id].state, "RUNNING")         # the heartbeat looks at the tape
+        self.assertEqual(said(host.format(0)), (409, "Format refused: the drive has orders"))
+        self.assertTrue(Job.Wait([e.id for e in host.looks[drive.id]._look], 10))
+        self.assertEqual(host.looks[drive.id].state, "FAILED")          # no TOC: it needs a format
+
+        response = host.format(0)
+        self.assertEqual(said(response), (202, "Format queued"))
+        self.assertIs(host.response, response)
+        self.assertNotIn(drive.id, host.looks)                          # the format replaces the TOC
+        self.assertEqual({e.caller for e in Job.queue if e.drive == drive.id}, {Job.DriveCaller(drive.id)})
+        data = json.loads(host.job(0).get_data(as_text=True))
+        self.assertEqual((data["request"], data["job"]["state"], data["job"]["fingerprint"]), ("format", "RUNNING", ""))
+        self.assertEqual(said(host.format(0)), (409, "Format refused: the drive has orders"))
+        host.beat()
+        self.assertNotIn(drive.id, host.looks)                          # not while the drive has orders
+
+        self.assertTrue(host.requests[drive.id][1].wait(30))
+        job = json.loads(host.job(0).get_data(as_text=True))["job"]
+        self.assertEqual((job["state"], job["header"]["state"], job["messages"]), ("COMPLETED", "BLANK", []))
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp, "lib", "tocs", job["fingerprint"])))     # in the library
+        with mock.patch.object(FormatJob, "state", new_callable=mock.PropertyMock, return_value="RUNNING"):
+            self.assertEqual(said(host.format(0)), (409, "Format refused: the job of the drive is still running"))
+            host.beat()
+            self.assertNotIn(drive.id, host.looks)
+
+        host.beat()
+        look = host.looks[drive.id]
+        self.assertTrue(Job.Wait([e.id for e in look._look], 10))
+        self.assertEqual((look.state, look.fingerprint, look.header["state"]), ("OPEN", job["fingerprint"], "BLANK"))
+        self.assertEqual(host.requests[drive.id][0], "format")          # the request stays, the look is the heartbeat's
+        print(".BC_FORMAT")
 
 if __name__ == '__main__':
     unittest.main()

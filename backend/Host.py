@@ -12,6 +12,7 @@ import psutil  # type: ignore
 from backend.CallCommand import CallCommand
 from backend.Checksum import ChecksumType
 from backend.Encryption import E_Mode
+from backend.FormatJob import FormatJob
 from backend.Job import EntryState, Job, JobBusy
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
@@ -53,7 +54,7 @@ class Host:
         self.problem: str = ""          # why the last search for drives failed, "" if it did not
         self.snapshot: dict = {}        # what the last heartbeat saw
         self._silent: set = set()       # drives whose heartbeat failed, in the log already
-        self.requests: Dict[str, Tuple[str, ReadJob | WriteJob]] = {}     # drive id -> the last request of the drive and its job
+        self.requests: Dict[str, Tuple[str, ReadJob | WriteJob | FormatJob]] = {}     # drive id -> the last request of the drive and its job
         self.looks: Dict[str, ReadJob] = {}         # drive id -> the last look at the TOC of its tape, by the heartbeat or toc
         self._beating: threading.Lock = threading.Lock()
         self._stopped: threading.Event = threading.Event()
@@ -304,6 +305,28 @@ class Host:
                     refusal = str(ex)
         return self._queued("Restore", refusal)
 
+    def format(self, index: int) -> Response:
+        """
+        A BLANK TOC at the begin of the tape, which ends what is on it: a job of the drive, answered at once. It needs no
+        look and asks for nothing, whoever asks for it has decided. The heartbeat looks at the tape again after it.
+        """
+        drive: TapeDrive | None = self._drive(index)
+        if drive is None:
+            return self._noDrive(index)
+        job: FormatJob = FormatJob(drive, tocDir=self.tocDir)
+        with Job.lock:          # nothing is queued for the drive between the check and the job
+            refusal: str = self._orders(drive) or self._running(drive)
+            try:
+                if not refusal:
+                    job.queue()         # the tape is asked first: refused without a usable one, or a write protected one
+                    self.requests[drive.id] = ("format", job)
+                    self.looks.pop(drive.id, None)      # the format replaces the TOC: the heartbeat looks again after it
+            except JobBusy:
+                refusal = "another job of the drive runs"
+            except ValueError as ex:
+                refusal = str(ex)
+        return self._queued("Format", refusal)
+
     def job(self, index: int) -> Response:
         "The last request of the drive and how it went, kept by its job: the registry may have forgotten the entries."
         drive: TapeDrive | None = self._drive(index)
@@ -453,7 +476,7 @@ class Host:
 
     def _running(self, drive: TapeDrive) -> str:
         "Why the drive takes no new request now, \"\" if it does: its job still runs (a check after the tape steps), `job` would lose it."
-        last: Tuple[str, ReadJob | WriteJob] | None = self.requests.get(drive.id)
+        last: Tuple[str, ReadJob | WriteJob | FormatJob] | None = self.requests.get(drive.id)
         return "the job of the drive is still running" if last is not None and last[1].state == "RUNNING" else ""
 
     def _looked(self, drive: TapeDrive) -> Tuple[str, ReadJob | None]:
