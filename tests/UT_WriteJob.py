@@ -7,7 +7,7 @@ from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.File import FileState
 from backend.Folder import Folder
-from backend.Job import Job
+from backend.Job import EntryState, Job
 from backend.Tape import Tape
 from backend.TapeType import E_TapeType, TapeType
 from backend.TableOfContent import TableOfContent
@@ -399,6 +399,80 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual((write1["state"], parent["state"], parent["command"]["progress"]), ("COMPLETED", "COMPLETED", 1.0))
             self.assertTrue(all(p in byId for s in steps for p in ([s["depends_on"]] if s["depends_on"] else []) + s["wait_for"]))
         print("N_KEPT_AFTER_THE_REGISTRY_FORGOT")
+
+    def _stoppedInTheFirstFile(self, tmp: str, td: TapeDrive, abort: bool) -> WriteJob:
+        "A write that a request ends while the first file goes to the tape (a write that does not end by itself)"
+        tocDir: str = os.path.join(tmp, "tocs")
+        job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE, tocDir=tocDir, eject=True)
+        job.queue()
+        write1 = [e for phase, e in job.folder.files[0].entries if phase is FileState.WRITE][0]
+        write1.command.cmd = "sleep 30 | cat"
+        while write1.state is not EntryState.RUNNING:
+            Job.Refresh()
+        job.cancel(abort=abort)
+        self.assertTrue(job.wait(60))
+        self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+        return job
+
+    def test_O_cancel(self) -> None:
+        """
+        A cancel ends the write and hides what was written: rewind, a FAILED TOC without files at the begin of the
+        tape, rewind; no trailing TOC, no eject. Before the tape was written it leaves the tape as it was.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            job: WriteJob = self._stoppedInTheFirstFile(tmp, td, abort=False)
+            self.assertEqual((job.state, job._asdict()["messages"]), ("CANCELLED", [WriteJob.ENDED["CANCELLED"]]))
+            with open(td.path) as f:                                    # what the fake tape holds last: the FAILED TOC
+                hidden: dict = TableOfContent.open(f.read())
+            self.assertEqual((hidden["header"]["state"], hidden["header"]["fingerprint"]), ("FAILED", "ut-tape"))
+            self.assertEqual(hidden["body"]["folder"]["files"], [])
+            self.assertEqual(self._log(tmp), ["rewind"] * 5)            # the look, before the first TOC, around the FAILED one
+            self.assertEqual([(s["action"], s["affects"]) for s in job._asdict()["steps"][-3:]],
+                             [("REWIND", td.id), ("WRITE", "first TOC"), ("REWIND", td.id)])
+            kept: list = sorted(n.split(".", 1)[1] for n in os.listdir(os.path.join(tmp, "tocs", "ut-tape")))
+            self.assertEqual(kept, ["failed.json", "leading.json"])
+            with self.assertRaisesRegex(ValueError, "not running"):
+                job.cancel()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = self._drive(tmp)
+            job = WriteJob(self._input(tmp), td, self.PASSPHRASE)
+            job.queue()
+            job.cancel()                                                # nothing has started
+            self.assertTrue(job.wait(60))
+            self.assertEqual((job.state, job._asdict()["messages"]), ("CANCELLED", [WriteJob.ENDED["UNTOUCHED"]]))
+            with open(td.path) as f:
+                self.assertEqual(TableOfContent.readHeader(f.read())["state"], "BLANK")
+            self.assertEqual(self._log(tmp), ["rewind"] * 2)            # the look only
+        print("O_CANCEL")
+
+    def test_P_abort(self) -> None:
+        "An abort ends the write and nothing else: no trailing TOC, no rewind, the tape is not valid. It also ends a cancel."
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            job: WriteJob = self._stoppedInTheFirstFile(tmp, td, abort=True)
+            self.assertEqual((job.state, job._asdict()["messages"]), ("ABORTED", [WriteJob.ENDED["ABORTED"]]))
+            with open(td.path) as f:                                    # the leading TOC, and nothing behind it
+                self.assertEqual(TableOfContent.readHeader(f.read())["state"], "IDLE")
+            self.assertEqual(self._log(tmp), ["rewind"] * 3)            # the look, before the first TOC
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = self._drive(tmp)
+            job = WriteJob(self._input(tmp), td, self.PASSPHRASE)
+            job.queue("ut-tape")
+            first = Job.Get(job.firstToc)
+            while first.state is not EntryState.COMPLETED:
+                Job.Refresh()
+            td.rewindCommand = Command("sleep 30")                      # the rewind of the cancel does not end by itself
+            job.cancel()
+            self.assertEqual(job.state, "RUNNING")
+            Job.Refresh()
+            job.cancel(abort=True)
+            self.assertTrue(job.wait(60))
+            self.assertEqual((job.state, job._asdict()["messages"]), ("ABORTED", [WriteJob.ENDED["ABORTED"]]))
+            self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+        print("P_ABORT")
 
 if __name__ == "__main__":
     unittest.main()
