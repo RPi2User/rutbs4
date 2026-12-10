@@ -23,6 +23,12 @@ What was run on the real drives, beyond the unit tests.
   benchmark the look is `FAILED` (the tape begins with a 4M block), a format makes it `OPEN` again.
 - An eject of an `UNLOADED` cartridge through the API: the drive answers EIO and is `ERROR` (with an empty `error`)
   until a load brings the tape back `ONLINE`; so it is refused (409).
+- `cancel` and `abort` through the API (2026-12-10): a killed `dd` ends within about 1 s, the rewind behind it gets
+  no EBUSY. A cancelled restore keeps the file read to its end, byte identical, and removes the others; an aborted
+  one leaves the target as it is and the drive `ERROR` ([finding 11](../api.md#findings)). A cancelled write leaves
+  the FAILED TOC at the begin of the tape: the look is `OPEN` with the FAILED header, a restore is refused (409); an
+  aborted one leaves the leading TOC with its plan ([Host](../backend/Host.md), TODO 4). A cancelled benchmark keeps
+  what it measured; a cancelled `toc` rewinds.
 
 ## LTO-8 (IBM ULT3580-HH8, SAS, two paths)
 
