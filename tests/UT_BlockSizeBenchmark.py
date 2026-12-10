@@ -110,6 +110,12 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
             self.assertEqual(bench.blocksize, "256K")
             self.assertEqual(bench.note, "")
             self.assertEqual([r["blocksize"] for r in bench._asdict()["results"]], ["256K", "64K", "4M"])
+            steps: dict = {s["id"]: s for s in bench._asdict()["steps"]}    # each row names its write, the write its rewind
+            self.assertEqual(list(steps), bench.entries)
+            for row in bench._asdict()["results"]:
+                write: dict = steps[row["id"]]
+                self.assertEqual((write["action"], write["affects"], write["state"]), ("WRITE", row["blocksize"], row["state"]))
+                self.assertEqual((steps[write["depends_on"]]["action"], steps[write["depends_on"]]["command"]["progress"]), ("REWIND", 1.0))
 
             # the fake tape holds the last test, all of it
             self.assertEqual(os.path.getsize(td.path), 64 * MiB)

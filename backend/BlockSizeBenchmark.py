@@ -138,7 +138,7 @@ class BlockSizeBenchmark:
         results: Dict[int, float] = self.results
         table: List[dict] = []
         for bs, entry in self.steps:
-            row: dict = {"blocksize": self.label(bs), "state": entry.state.name}
+            row: dict = {"blocksize": self.label(bs), "id": entry.id, "state": entry.state.name}     # `id`: its write in `steps`
             if bs in results:
                 row["mib_s"] = round(results[bs] / 2**20, 1)
                 if ideal:
@@ -153,6 +153,7 @@ class BlockSizeBenchmark:
             "results": table,
             "blocksize": self.blocksize,
             "note": self.note,
+            "steps": [e._asdict() for e in self._steps],        # each with its parents (depends_on) and progress
         }
 
     def __str__(self) -> str:
