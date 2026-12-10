@@ -129,7 +129,7 @@ class WriteJob:
             if self.state != "RUNNING":
                 raise ValueError("The job is not running")
             self.ended = "ABORTED" if abort else "CANCELLED"
-            Job.Cancel(self.runlist, why=self.ended.lower() + " on request")
+            Job.Cancel(self._steps, why=self.ended.lower() + " on request")
             first: Entry = next(e for e in self._steps if e.id == self.firstToc)
             if abort or self._hide or not first.command.didRun:
                 return

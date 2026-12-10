@@ -825,7 +825,7 @@ class UT_Job(unittest.TestCase):
         print(".BH_FLUSHED")
 
     def test_BI_cancel(self) -> None:
-        """a cancel ends what runs and what waits in that runlist only; the kept closing steps run, a call is waited for"""
+        """a cancel ends what runs and what waits of the entries given only; the kept closing steps run, a call is waited for, a flushed one ends"""
         for keepClosing in (True, False):       # cancel keeps the closing step, abort keeps nothing
             Job.Flush()
             running: Entry = Job.Get(Job.Add(Command("sleep 30 | cat"), tape="d", runlist="c"))
@@ -837,7 +837,7 @@ class UT_Job(unittest.TestCase):
             self.assertEqual((running.state, call.state, other.state), (EntryState.RUNNING,) * 3)
 
             begin: float = time()
-            Job.Cancel("c", keep=[closing.id] if keepClosing else [])
+            Job.Cancel([running, waiting, closing, call], keep=[closing.id] if keepClosing else [])
             self.assertLess(time() - begin, 1)
             self.assertEqual(waiting.state, EntryState.FAILED)
             self.assertEqual(closing.state is EntryState.FAILED, not keepClosing)
@@ -848,6 +848,12 @@ class UT_Job(unittest.TestCase):
             self.assertEqual((call.state, call.error), (EntryState.COMPLETED, ""))
             self.assertEqual((other.state, other.error), (EntryState.COMPLETED, ""))
         self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+
+        flushed: Entry = Job.Get(Job.Add(Command("sleep 30"), runlist="f"))
+        Job.Refresh()
+        Job.Flush()                             # gone unfinished: without a cancel it would never end
+        Job.Cancel([flushed])
+        self.assertEqual((flushed.state, flushed.error), (EntryState.FAILED, "cancelled on request"))
         print(".BI_CANCEL")
 
 if __name__ == '__main__':

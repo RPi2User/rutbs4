@@ -264,8 +264,7 @@ class ReadJob:
             self.ended = "ABORTED" if abort else "CANCELLED"
             if abort:
                 self._passphrase = ""
-            Job.Cancel(self.runlist if self._steps else self._lookList, keep=[] if abort else [e.id for e in steps if e.always],
-                       why=self.ended.lower() + " on request")
+            Job.Cancel(steps, keep=[] if abort else [e.id for e in steps if e.always], why=self.ended.lower() + " on request")
 
     @property
     def state(self) -> str:

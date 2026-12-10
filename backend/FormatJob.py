@@ -101,7 +101,7 @@ class FormatJob:
             if self.state != "RUNNING":
                 raise ValueError("The job is not running")
             self.ended = "ABORTED" if abort else "CANCELLED"
-            Job.Cancel(self.runlist, keep=[] if abort else [e.id for e in self._steps if e.always], why=self.ended.lower() + " on request")
+            Job.Cancel(self._steps, keep=[] if abort else [e.id for e in self._steps if e.always], why=self.ended.lower() + " on request")
 
     @property
     def state(self) -> str:

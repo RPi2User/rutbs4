@@ -307,18 +307,19 @@ class Job():
                 Job._drop([e for e in Job.queue + Job.urgent if mine(e)])
 
     @staticmethod
-    def Cancel(runlist: str, keep: List[str] | None = None, why: str = "cancelled on request") -> None:
+    def Cancel(entries: List[Entry], keep: List[str] | None = None, why: str = "cancelled on request") -> None:
         """
-        Ends a runlist on request: what waits never runs, what runs is asked to end and killed if it does not. A call
-        (rewind, eject, the chip) cannot be interrupted, it ends by itself. The closing steps in `keep` still run.
+        Ends the entries of a job on request: what waits never runs, what runs is asked to end and killed if it does
+        not. A call (rewind, eject, the chip) cannot be interrupted, it ends by itself. One that was flushed unfinished
+        ends here. The closing steps in `keep` still run.
         """
         with Job.lock:
             kept: set = set(keep or [])
             ended: int = 0
-            for e in Job.queue:
-                if e.runlist != runlist or e.id in kept or e.state in Job.FINISHED:
+            for e in entries:
+                if e.id in kept or e.state in Job.FINISHED:
                     continue
-                if e.state is EntryState.RUNNING:
+                if e.state is EntryState.RUNNING and not Job.Flushed(e):
                     if isinstance(e.command, CallCommand):
                         continue            # it cannot be interrupted, it is waited for
                     e.command.kill()        # its end is taken over with the next tick: FAILED, it did not finish
@@ -326,7 +327,7 @@ class Job():
                 else:
                     e.state = EntryState.FAILED
                 e.error = why
-            log.warning(LogEntry("CANCEL", runlist, details=(why, f"{ended} running entries ended, {len(kept)} closing steps kept")))
+            log.warning(LogEntry("CANCEL", entries[0].runlist if entries else "", details=(why, f"{ended} running entries ended, {len(kept)} closing steps kept")))
             Job._updateStates()
 
     @staticmethod

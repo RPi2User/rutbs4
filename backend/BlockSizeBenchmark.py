@@ -115,7 +115,7 @@ class BlockSizeBenchmark:
             if self.state != "RUNNING":
                 raise ValueError("The job is not running")
             self.ended = "ABORTED" if abort else "CANCELLED"
-            Job.Cancel(self.runlist, keep=[] if abort else [self._steps[-1].id], why=self.ended.lower() + " on request")
+            Job.Cancel(self._steps, keep=[] if abort else [self._steps[-1].id], why=self.ended.lower() + " on request")
 
     @property
     def state(self) -> str:
