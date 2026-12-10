@@ -12,6 +12,7 @@ from unittest import mock
 
 # Module imports
 from backend.ErrorArchive import ErrorArchive
+from backend.CallCommand import CallCommand
 from backend.Job import Job, JobBusy, JobState, Entry, EntryState
 from backend.Command import Command
 from backend.Log import Log
@@ -822,6 +823,32 @@ class UT_Job(unittest.TestCase):
         self.assertTrue(Job.Flushed(waiting))           # gone unfinished: it never ends
         self.assertNotIn(waiting.state, Job.FINISHED)
         print(".BH_FLUSHED")
+
+    def test_BI_cancel(self) -> None:
+        """a cancel ends what runs and what waits in that runlist only; the kept closing steps run, a call is waited for"""
+        for keepClosing in (True, False):       # cancel keeps the closing step, abort keeps nothing
+            Job.Flush()
+            running: Entry = Job.Get(Job.Add(Command("sleep 30 | cat"), tape="d", runlist="c"))
+            waiting: Entry = Job.Get(Job.Add(Command("true"), tape="d", runlist="c", dependsOn=running.id))
+            closing: Entry = Job.Get(Job.Add(Command("true"), tape="d", runlist="c", always=True, waitFor=[running.id]))
+            call: Entry = Job.Get(Job.Add(CallCommand(sleep, 0.3), tape="e", runlist="c"))     # a rewind cannot be interrupted
+            other: Entry = Job.Get(Job.Add(Command("sleep 0.3"), tape="f", runlist="other"))
+            Job.Refresh()
+            self.assertEqual((running.state, call.state, other.state), (EntryState.RUNNING,) * 3)
+
+            begin: float = time()
+            Job.Cancel("c", keep=[closing.id] if keepClosing else [])
+            self.assertLess(time() - begin, 1)
+            self.assertEqual(waiting.state, EntryState.FAILED)
+            self.assertEqual(closing.state is EntryState.FAILED, not keepClosing)
+            self.assertTrue(Job.Wait([running.id, waiting.id, closing.id, call.id, other.id], 10))
+            self.assertEqual((running.state, running.error), (EntryState.FAILED, "cancelled on request"))
+            self.assertEqual(waiting.error, "cancelled on request")
+            self.assertEqual(closing.state, EntryState.COMPLETED if keepClosing else EntryState.FAILED)
+            self.assertEqual((call.state, call.error), (EntryState.COMPLETED, ""))
+            self.assertEqual((other.state, other.error), (EntryState.COMPLETED, ""))
+        self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+        print(".BI_CANCEL")
 
 if __name__ == '__main__':
     print("UT_Job:")
