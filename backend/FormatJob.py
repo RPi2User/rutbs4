@@ -1,17 +1,13 @@
 import json
-import tempfile
 import uuid
 from typing import List
 
 from backend.CartridgeMemory import CartridgeMemory
-from backend.Checksum import ChecksumType
 from backend.Command import Command
-from backend.Encryption import E_Mode
-from backend.Folder import Folder
 from backend.Job import Entry, EntryState, Job
 from backend.Log import Log, LogEntry
 from backend.ReadJob import ReadJob
-from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
+from backend.TableOfContent import TableOfContent, TOC_State
 from backend.TapeDrive import TapeDrive
 
 class FormatJob:
@@ -72,13 +68,9 @@ class FormatJob:
             self.messages.append(message)
             Log.get("TAPE").warning(LogEntry("FORMAT", self.drive.id, details=(message,)))
 
-        header: TOC_Header = TOC_Header(self.drive, Job.limit, fingerprint)     # random if there is none
-        header.state = TOC_State.BLANK
-        with tempfile.TemporaryDirectory() as empty:
-            toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)
-        toc.removeEncryption()
+        toc: TableOfContent = TableOfContent.empty(self.drive, fingerprint, TOC_State.BLANK)     # a new fingerprint if there is none
         self._sealed = toc.seal()
-        self.fingerprint, self.header = header.fingerprint, header._asdict()
+        self.fingerprint, self.header = toc.header.fingerprint, toc.header._asdict()
         Job.Get(self._written).command.feed(self._sealed.encode())
 
     def _keep(self) -> None:

@@ -2,6 +2,7 @@ import json
 import os
 import platform
 import re
+import tempfile
 import uuid
 
 from typing import List
@@ -9,6 +10,7 @@ from datetime import datetime
 from enum import Enum
 
 from backend.CartridgeMemory import CartridgeMemory
+from backend.Checksum import ChecksumType
 from backend.Command import Command
 from backend.Encryption import Encryption, E_Mode
 from backend.Job import Job
@@ -19,7 +21,7 @@ from backend.Version import Version
 class TOC_State(Enum):
     IDLE = 0        # first TOC: the plan, nothing finished (no write is running while it is sealed)
     COMPLETE = 1    # trailing TOC: everything is on the tape
-    FAILED = 2      # trailing TOC of an aborted job
+    FAILED = 2      # trailing TOC of a failed job; the only one of a tape whose write was cancelled
     BLANK = 3       # the only TOC of a freshly formatted tape: it has an identity and no files (see Fingerprint)
 
 class TOC_WrongPassphrase(Exception):
@@ -143,6 +145,16 @@ class TableOfContent:
 
         self.sealed = json.dumps({"header": self.header._asdict(), "body": encrypted.decode()}, indent=2)
         return self.sealed
+
+    @staticmethod
+    def empty(tapeDrive: TapeDrive, fingerprint: str, state: TOC_State) -> "TableOfContent":
+        "A TOC without files, in clear text: BLANK after a format, FAILED where a cancelled write began. A new fingerprint if none is given."
+        header: TOC_Header = TOC_Header(tapeDrive, Job.limit, fingerprint)
+        header.state = state
+        with tempfile.TemporaryDirectory() as empty:
+            toc: TableOfContent = TableOfContent(Folder(empty, ChecksumType.NONE, E_Mode.NONE), header)
+        toc.removeEncryption()
+        return toc
 
     @staticmethod
     def fingerprintOf(memory: CartridgeMemory) -> str:
