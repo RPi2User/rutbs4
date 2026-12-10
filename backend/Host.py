@@ -538,12 +538,15 @@ class Host:
     @staticmethod
     def _wrongBody(body: dict | None, fields: Dict[str, type], required: str = "") -> str:
         """
-        What is wrong with the JSON of a request, "" if nothing: an object, the required field if there is one, each
-        field of its type; for an Enum one of its names, in any case; an int a whole number above 0, a list a non-empty
-        one of them. null is a field not given.
+        What is wrong with the JSON of a request, "" if nothing: an object of these fields only (a misspelt passphrase
+        would write the tape plain), the required field if there is one, each field of its type; for an Enum one of its
+        names, in any case; an int a whole number above 0, a list a non-empty one of them. null is a field not given.
         """
         if not isinstance(body, dict):
             return "the body is no JSON object"
+        unknown: List[str] = sorted(set(body) - set(fields))
+        if unknown:
+            return "unknown field" + ("s " if len(unknown) > 1 else " ") + ", ".join(unknown)
         if required and not body.get(required):
             return "no " + required
         for name, kind in fields.items():

@@ -626,7 +626,9 @@ class UT_Host(unittest.TestCase):
                            ({"source": source, "encryption": "ROT13"}, "encryption must be one of NONE, AES128CBC, AES256CBC, AES128CTR, AES256CTR"),
                            ({"source": source, "checksum": 5}, "checksum must be one of MD5, SHA256, SHA512, NONE"),
                            ({"source": source, "encryption": "aes256cbc"}, "encryption AES256CBC needs a passphrase"),
-                           ({"source": source, "passphrase": "x", "encryption": "none"}, "encryption NONE takes no passphrase")):
+                           ({"source": source, "passphrase": "x", "encryption": "none"}, "encryption NONE takes no passphrase"),
+                           ({"source": source, "pasphrase": "x"}, "unknown field pasphrase"),    # else the tape is written plain
+                           ({"sourc": source, "target": source}, "unknown fields sourc, target")):
             self.assertEqual(said(host.write(0, wrong)), (400, "Write refused: " + why))
         self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"))
 
@@ -774,7 +776,8 @@ class UT_Host(unittest.TestCase):
 
         said = lambda response: (response.status_code, response.get_data(as_text=True))
         self.assertEqual(host.restore(1, body).status_code, 404)
-        for wrong, why in ((None, "the body is no JSON object"), ({}, "no target"), ({"target": target, "validate": "no"}, "validate must be true or false")):
+        for wrong, why in ((None, "the body is no JSON object"), ({}, "no target"), ({"target": target, "validate": "no"}, "validate must be true or false"),
+                           ({"target": target, "passphrase": "secret", "source": target}, "unknown field source")):
             self.assertEqual(said(host.restore(0, wrong)), (400, "Restore refused: " + why))
         self.assertEqual(said(host.restore(0, body)), (409, "Restore refused: the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"))
 
@@ -894,7 +897,8 @@ class UT_Host(unittest.TestCase):
                            ({"seconds": 0}, "seconds must be a whole number above 0"),
                            ({"blocksizes": 128}, "blocksizes must be a list of whole numbers above 0"),
                            ({"blocksizes": []}, "blocksizes must be a list of whole numbers above 0"),
-                           ({"blocksizes": [128, 1.5]}, "blocksizes must be a list of whole numbers above 0")):
+                           ({"blocksizes": [128, 1.5]}, "blocksizes must be a list of whole numbers above 0"),
+                           ({"seconds": 20, "extra": 1}, "unknown field extra")):
             self.assertEqual(said(host.benchmark(0, wrong)), (400, "Benchmark refused: " + why))
         self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: No tape in the drive"))
         drive._tape.state = E_Tape.ONLINE
