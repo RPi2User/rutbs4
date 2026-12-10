@@ -91,6 +91,7 @@ state, messages), `steps` (the entries of the look, then those of the restore, a
   and so does a `JobBusy` after they were made (the same tape busy in another drive).
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
 - A job whose entries were flushed unfinished stays `RUNNING` (cancel and abort, [Job](Job.md)).
+- `look()` reads the chip again (`requireTape()` reads the tape anew), although the heartbeat has just read it.
 
 ## Tests
 

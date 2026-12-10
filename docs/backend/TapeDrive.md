@@ -82,6 +82,10 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
   says exactly that at the end of a real tape is not verified.
 - After a hardware fault the drive is `NOT_READY`, and a job is refused with "loading or unloading", which is misleading.
 - Not tried: a rewind from the end of a full LTO-8 tape; what is left of a reservation after a power cycle.
+- After an eject the drive says `NO_TAPE` until it is asked again, although the cartridge is still in (`UNLOADED`):
+  `_takeOver()` sets an empty `Tape()`.
+- A failed step leaves the drive `ERROR` with an empty `error`; the reason is only in `command.stderr`.
+- `EXPECTED_MS` of a rewind (90 s) is too long for a tape with little on it: the progress ends at about 0.4.
 - From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 3, `state` and `tape` refresh
   on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step.
 

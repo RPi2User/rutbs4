@@ -159,6 +159,8 @@ Besides:
   leading TOC again.
 - The benchmark inside the format, its pick in the header of the `BLANK` TOC, and `write` taking the block size from
   that header ([BlockSizeBenchmark](BlockSizeBenchmark.md)).
+- The reasons in the answers come from several modules in their own style: `Tape.refusal()` begins with a capital
+  ("No tape in the drive"), `Folder` puts `[ERROR]` in front ("Write refused: [ERROR] Scanning ..."). One style.
 - From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,
   eject and load as one method (toc is a fourth with its own rule); 6, `Occupied()` checked once; 10, the name of
   `heartbeat()`.
