@@ -390,6 +390,14 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(job.state, "FAILED")
             self.assertEqual([f.state for f in job.folder.files], [FileState.IDLE, FileState.ERROR, FileState.ERROR])
             self.assertEqual(job._asdict()["state"], "FAILED")
+            steps: list = job._asdict()["steps"]                       # the steps too, each with its parent
+            self.assertEqual([s["id"] for s in steps], job.entries)
+            byId: dict = {s["id"]: s for s in steps}
+            self.assertEqual((byId[job.firstToc]["action"], byId[job.firstToc]["affects"]), ("WRITE", "first TOC"))
+            write1: dict = byId[[e for phase, e in job.folder.files[0].entries if phase is FileState.WRITE][0].id]
+            parent: dict = byId[write1["depends_on"]]                  # its checksum, done before
+            self.assertEqual((write1["state"], parent["state"], parent["command"]["progress"]), ("COMPLETED", "COMPLETED", 1.0))
+            self.assertTrue(all(p in byId for s in steps for p in ([s["depends_on"]] if s["depends_on"] else []) + s["wait_for"]))
         print("N_KEPT_AFTER_THE_REGISTRY_FORGOT")
 
 if __name__ == "__main__":

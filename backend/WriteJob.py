@@ -133,6 +133,7 @@ class WriteJob:
             "drive": self.drive.id,
             "messages": self.messages,
             "files": [{"id": f.id, "path": f.path.relPath, "state": f.state.name} for f in self.folder.files],
+            "steps": [e._asdict() for e in self._steps],        # each with its parents (depends_on, wait_for) and progress
         }
 
     def __str__(self) -> str:
