@@ -36,10 +36,12 @@ written as tape file 0 and again behind the last file.
   any checksum, so the drive starts with the first file. **The trailing TOC decides** whether a restore can be
   trusted; without it, or if it is not `COMPLETE`, the tape is not valid. The leading TOC identifies the tape and is
   what decides whether a tape is used at all (see [Fingerprint](Fingerprint.md)).
-- **`BLANK`** is the state of the single TOC of a formatted tape: an identity and no files.
+- **`BLANK`** is the state of the single TOC of a formatted tape: an identity and no files. A cancelled write leaves
+  the same at the begin of the tape with the state `FAILED` ([WriteJob](WriteJob.md)): the tape keeps its identity,
+  a restore is refused, a write is not.
 - **The TOC library** keeps every TOC that went to a tape:
-  `<library>/<fingerprint>/<YYYYMMDD_hhmmss>.<kind>.json`, `kind` = `leading`, `trailing`, and `.plain` for an
-  opened one (restore). It answers which tape holds a file, and a passphrase can be tried without loading the tape.
+  `<library>/<fingerprint>/<YYYYMMDD_hhmmss>.<kind>.json`, `kind` = `leading`, `trailing`, `failed` (a cancelled
+  write), and `.plain` for an opened one (restore). It answers which tape holds a file, and a passphrase can be tried without loading the tape.
   Directory 0700, files 0600, written to `.tmp` and renamed, so the library never holds half a TOC. The fingerprint
   must be a plain name (`[A-Za-z0-9_][A-Za-z0-9._-]*`), because it comes from a tape or a chip. Default library of
   tbkd: `/var/lib/tbkd/tocs`.
@@ -56,6 +58,7 @@ Header fields: `format` (`tbkd`), `version` (16 bit), `fingerprint`, `state`, `c
 |--------|--------|
 | `TOC_Header(drive, threads, fingerprint="")` | a header, random fingerprint unless one is given |
 | `TableOfContent(folder, header)` | the TOC of one folder |
+| `empty(drive, fingerprint, state)` | a TOC without files, in clear text (`BLANK`, `FAILED`); a new fingerprint if none is given |
 | `seal(passphrase, checksums=True)` | the document for the tape, kept in `sealed`; `checksums=False` blanks the values (leading TOC) |
 | `removeEncryption()` | the plain TOC; only before the first `seal()` |
 | `readHeader(text)` | the header, no passphrase; `ValueError` if it is no tbkd TOC |

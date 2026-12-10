@@ -26,7 +26,8 @@ tape from the entries.
 - **The drive keeps its steps until it has taken them over** (`entries`, the step and its `Entry`): what a finished
   step did to the tape (a rewind puts it at its begin, an eject takes it away) and how it failed, each once and in
   order. The registry may forget a finished entry before anybody looked (the heartbeat clears what the host asked, a
-  new job list what the last one did); the result is not lost. A step that was flushed unfinished is dropped.
+  new job list what the last one did); the result is not lost. A step that was flushed unfinished is dropped. A step
+  that never ran (its job failed or was ended before) says nothing about the drive: no `FAILED` in the log, no state.
 - **Nobody asks a drive that has orders.** `st` allows one open at a time; a question between two `dd` of a job
   would make the next one fail with EBUSY. Questions run as urgent calls with a 2 s deadline (`ASK_TIMEOUT`), so a
   hung drive cannot hang the caller; what is known stays.

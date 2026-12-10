@@ -32,6 +32,10 @@ has asked for them. The objects above it (`File`, `TapeDrive`, the jobs) only bu
 - **Deadlines kill.** An urgent entry always has one, a queued entry only if given (`TapeDrive` gives rewind and eject
   10 minutes, a load 5, so a hung drive does not hold its queue for ever). Past the deadline the command is
   killed and the entry is `KILLED`, which aborts its runlist like a failure.
+- **A request ends a job by its entries** (`Cancel()`): what waits never runs, what runs is asked to end (SIGTERM)
+  and killed if it does not; a call (rewind, eject, the chip) cannot be interrupted and is waited for. The job hands
+  in the entries it keeps, so one that was flushed unfinished ends as well. The closing steps it names in `keep` still
+  run (a cancel), none for an abort. The ended entries are `FAILED` with the reason in `error`.
 - **Every list has a caller, and results live until the caller asks for something new.**
 
   | Caller | Lists |
@@ -96,6 +100,7 @@ it works with or without the thread. `Run(cmd)` adds an urgent entry and waits f
 | `Flushed(entry)` | a kept entry left the registry unfinished: it never ends. Who keeps an `Entry` (a drive, a file, a job) skips it; a finished one may leave, its result still counts |
 | `Lists()`, `Summary()` | the registry by caller, with or without the entries (`GET /host/jobs`, status) |
 | `Errors()`, `Forget(id)` | the error archive |
+| `Cancel(entries, keep, why)` | end the entries of a job on request, see above |
 | `Flush(killRunning, drive)` | kill and remove everything, or remove what is finished; optionally one drive only |
 | `KillAtExit()` | for command line programs: exit, SIGTERM and SIGHUP kill what they started |
 
@@ -116,11 +121,6 @@ last line of its STDERR, a killed one a WARNING. Lines that overlap in time ran 
 
 ## TODO
 
-- **Cancel and abort** as REST requests (decided, not built). *Abort* is the emergency stop: every writing command
-  and every checksum is ended at once (asked first, killed if it does not react); a rewind or eject is waited for;
-  the tape is left invalid. *Cancel* ends a job cleanly: a restore keeps the files read so far and reports them as
-  unchecked; a write stops `dd`, rewinds and writes a `FAILED` TOC to the begin of the tape, which hides every file
-  behind it.
 - `JobState` (`EMPTY`, `IDLE`, `WORKING`) is only logged; nothing reads it.
 - From the API diagrams ([findings](../api.md#findings)): 4, `Lists()` and `Errors()` repeat what `Refresh()` does
   every tick.
