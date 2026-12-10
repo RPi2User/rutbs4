@@ -132,6 +132,7 @@ class FormatJob:
             "fingerprint": self.fingerprint,
             "header": self.header,
             "messages": self.messages + self._chipSays() + why,
+            "steps": [e._asdict() for e in self._steps + ([self._chip] if self._chip else [])],    # each with its parents and progress
         }
 
     def __str__(self) -> str:

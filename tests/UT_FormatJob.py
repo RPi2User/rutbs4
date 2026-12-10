@@ -76,12 +76,17 @@ class UT_FormatJob(unittest.TestCase):
             self.assertEqual(self._leading(td), job.header)
             self.assertEqual((job.header["fingerprint"], job.header["state"], job.header["body_cipher"]), (job.fingerprint, "BLANK", "NONE"))
             self.assertFalse(os.path.exists(os.path.join(td.directory, "1")))
-            self.assertEqual(job._asdict(), {"runlist": job.runlist, "state": "COMPLETED", "drive": td.id,
-                                             "fingerprint": job.fingerprint, "header": job.header, "messages": []})
+            done: dict = job._asdict()
+            self.assertEqual(done, {"runlist": job.runlist, "state": "COMPLETED", "drive": td.id, "fingerprint": job.fingerprint,
+                                    "header": job.header, "messages": [], "steps": [e._asdict() for e in job._steps]})
+            steps: list = done["steps"]                         # each with its parents: the TOC follows the first rewind
+            self.assertEqual([s["action"] for s in steps], ["REWIND", "WRITE", "REWIND", "CHECK"])
+            self.assertEqual((steps[1]["affects"], steps[3]["affects"]), ("first TOC", "cartridge memory"))
+            self.assertEqual((steps[1]["depends_on"], steps[3]["wait_for"]), (steps[0]["id"], [steps[2]["id"]]))
 
             Job.NewList(Job.DriveCaller(td.id))                 # the next job of the drive: the format keeps what it did
             self.assertFalse(set(job.entries) & set(Job.Registry(td.id)))
-            self.assertEqual(job.state, "COMPLETED")
+            self.assertEqual((job.state, job._asdict()), ("COMPLETED", done))
         print(".A_QUEUED")
 
     def test_B_library(self) -> None:
@@ -103,6 +108,9 @@ class UT_FormatJob(unittest.TestCase):
             self.assertEqual([values[2] for _, values in chip.written], [job.fingerprint])
             self.assertEqual(td.tape.cartridgeMemory.fingerprint, job.fingerprint)
             self.assertEqual(len(job.entries), 4)               # the write of the chip is not one of them, the job waited for it
+            steps: list = job._asdict()["steps"]                # but it is a step of the job, after the check that queued it
+            self.assertEqual([s["id"] for s in steps], job.entries + [job._chip.id])
+            self.assertEqual((steps[4]["state"], steps[4]["runlist"]), ("COMPLETED", job.runlist))
 
             td.position = 0
             again: FormatJob = self._format(td)
