@@ -2111,10 +2111,10 @@ sequenceDiagram
                         JB->>J: Cancel(its entries, keep: the closing steps for a cancel, none for an abort)
                         activate J
                             J->>J: a finished entry, a kept closing step: left as they are
-                            J->>J: a waiting entry: FAILED, cancelled on request, it never runs
+                            J->>J: a waiting entry: FAILED, ended, cancelled on request, it never runs
                             J->>J: a running call (rewind, eject, the chip): it cannot be interrupted, it is waited for
                             rect rgba(130,100,160,0.3)
-                                J->>CO: kill(), a running process (dd, openssl, a checksum)
+                                J->>CO: kill(), a running process (dd, openssl, a checksum); the entry is ended
                                 activate CO
                                     CO->>K: SIGTERM to its process group, SIGKILL after 100 ms
                                     CO-->>J: still there after another 100 ms (uninterruptible sleep): given up, it runs until it is gone
@@ -2122,7 +2122,6 @@ sequenceDiagram
                                 deactivate CO
                             end
                             J->>L: JOB CANCEL (WARNING): why, how many running entries ended, how many closing steps kept
-                            J->>L: JOB ABORT (WARNING): what is left does not run, the closing steps do; an abort kept none
                         deactivate J
                         JB->>D: a cancelled write whose first TOC ran: Rewind(always), Write(FAILED TOC, prepare _failedToc, then _keep), Rewind(always)
                         activate D
@@ -2150,7 +2149,7 @@ sequenceDiagram
             S->>J: Refresh() every 500 ms under Job.lock
             activate J
                 J->>CO: status(): the killed process has ended
-                J->>L: JOB END of the killed step (ERROR): FAILED, it did not finish
+                J->>L: JOB END of the killed step (WARNING): FAILED, ended on request
                 rect rgba(130,100,160,0.3)
                     J->>K: a cancel: the kept closing steps in order, the rewind of a look, a restore, a format or a benchmark
                 end
@@ -2173,8 +2172,7 @@ sequenceDiagram
                 J->>L: JOB START and END of each step (INFO)
             deactivate J
             deactivate S
-            D->>J: takes its steps over (the heartbeat): one that never ran says nothing about the drive, a killed one is its last failure until the next step
-            D-->>L: the killed step FAILED (ERROR); after an abort no rewind follows, the drive stays ERROR
+            D->>J: takes its steps over (the heartbeat): one that never ran or was ended says nothing about the drive; after a killed one the tape is not at its begin
         end
     end
     rect rgba(128,128,128,0.12)
@@ -2551,12 +2549,9 @@ one keeps its number and says how.
    order ([TapeDrive](backend/TapeDrive.md)).
 10. **Two heartbeats.** `GET /host` (`Host.heartbeat()`) is a reachability probe; the heartbeat is the thread of
     `beat()`. Seen in: [`GET /host`](#get-host). Direction: another name for the method.
-11. **A step ended on request is an ERROR.** A cancel or an abort kills the running process; its entry ends FAILED,
-    `Job.journal()` logs the END as ERROR, and the drive takes it over as its failure (`TapeDrive._takeOverSteps()`).
-    After a cancel the closing rewind clears that, after an abort the drive shows ERROR until its next step: seen on
-    the LTO-3 after an aborted restore. Seen in: [cancel, abort](#post-hostdrivesdrivecancel-abort), phase 4.
-    Direction: an entry ended on request ends as such, a WARNING, and says nothing about the drive.
-12. **JOB ABORT promises closing steps.** `Job._updateAborted()` logs "what is left of this runlist does not run, the
-    closing steps do" for every failed runlist, also for one an abort ended, which keeps none. Seen in:
-    [cancel, abort](#post-hostdrivesdrivecancel-abort), phase 2. Direction: the text says whether closing steps are
-    left.
+11. **Fixed: a step ended on request was an ERROR.** Its END was an ERROR and the drive took it over as its failure;
+    after an abort the drive stayed `ERROR`. Now `Job.Cancel()` marks what it ends (`Entry.ended`): a WARNING, and
+    the drive takes over only that the tape is no longer at its begin ([Job](backend/Job.md),
+    [TapeDrive](backend/TapeDrive.md)).
+12. **Fixed: JOB ABORT promised closing steps.** It was logged for a list a request ended, also for an abort, which
+    keeps none. Now a list ended on request gets no ABORT line: CANCEL says what was ended and what was kept.

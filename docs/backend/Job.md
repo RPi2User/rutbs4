@@ -35,7 +35,9 @@ has asked for them. The objects above it (`File`, `TapeDrive`, the jobs) only bu
 - **A request ends a job by its entries** (`Cancel()`): what waits never runs, what runs is asked to end (SIGTERM)
   and killed if it does not; a call (rewind, eject, the chip) cannot be interrupted and is waited for. The job hands
   in the entries it keeps, so one that was flushed unfinished ends as well. The closing steps it names in `keep` still
-  run (a cancel), none for an abort. The ended entries are `FAILED` with the reason in `error`.
+  run (a cancel), none for an abort. The ended entries are `FAILED` with the reason in `error` and `ended` set: their
+  `END` is a WARNING, the drive does not take them over as its failure, and the list gets no `ABORT` line, `CANCEL`
+  says what was ended and what was kept.
 - **Every list has a caller, and results live until the caller asks for something new.**
 
   | Caller | Lists |
@@ -106,7 +108,7 @@ it works with or without the thread. `Run(cmd)` adds an urgent entry and waits f
 
 **The journal.** Every queued entry writes a `START` and an `END` entry in the log domain `JOB`, with its kind
 (`TAPE`, `CPU`, or `SYS` for urgent entries, which are DEBUG). A failed entry is an ERROR with its exit code and the
-last line of its STDERR, a killed one a WARNING. Lines that overlap in time ran at the same time:
+last line of its STDERR, a killed one and one ended on request a WARNING. Lines that overlap in time ran at the same time:
 
 ```
 2026-11-29 18:02:11.410 INFO    JOB   START CPU                    CKSUM_CALC d03/f00003.bin
@@ -123,8 +125,7 @@ last line of its STDERR, a killed one a WARNING. Lines that overlap in time ran 
 
 - `JobState` (`EMPTY`, `IDLE`, `WORKING`) is only logged; nothing reads it.
 - From the API diagrams ([findings](../api.md#findings)): 4, `Lists()` and `Errors()` repeat what `Refresh()` does
-  every tick; 11, an entry ended on request ends FAILED, its END an ERROR; 12, JOB ABORT promises closing steps an
-  abort did not keep.
+  every tick.
 
 ## Tests
 

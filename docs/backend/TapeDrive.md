@@ -28,6 +28,7 @@ tape from the entries.
   order. The registry may forget a finished entry before anybody looked (the heartbeat clears what the host asked, a
   new job list what the last one did); the result is not lost. A step that was flushed unfinished is dropped. A step
   that never ran (its job failed or was ended before) says nothing about the drive: no `FAILED` in the log, no state.
+  Nor does one that a request ended while it ran (`Entry.ended`); only the tape is no longer known to be at its begin.
 - **Nobody asks a drive that has orders.** `st` allows one open at a time; a question between two `dd` of a job
   would make the next one fail with EBUSY. Questions run as urgent calls with a 2 s deadline (`ASK_TIMEOUT`), so a
   hung drive cannot hang the caller; what is known stays.
@@ -88,8 +89,7 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
 - A failed step leaves the drive `ERROR` with an empty `error`; the reason is only in `command.stderr`.
 - `EXPECTED_MS` of a rewind (90 s) is too long for a tape with little on it: the progress ends at about 0.4.
 - From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 3, `state` and `tape` refresh
-  on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step; 11, a
-  step ended on request is taken over as a failure of the drive.
+  on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step.
 
 ## Tests
 

@@ -256,7 +256,10 @@ class UT_TapeDrive(unittest.TestCase):
         print("GC2_LOG")
 
     def test_GC3_neverRan(self) -> None:
-        "A step that never ran, its job ended before, says nothing about the drive: no FAILED in the log, no state"
+        """
+        A step that never ran, its job ended before, says nothing about the drive: no FAILED in the log, no state.
+        Nor does one that was ended on request while it ran: only the tape is no longer known to be at its begin.
+        """
         out: io.StringIO = io.StringIO()
         Log.setup("", out, journal=True)
         self.addCleanup(Log.setup, "", io.StringIO(), journal=True)
@@ -267,8 +270,8 @@ class UT_TapeDrive(unittest.TestCase):
         Job.Refresh()
         Job.Cancel([Job.Get(rewind), Job.Get(eject)])
         self.assertTrue(Job.Wait([rewind, eject], 10))
-        self.assertEqual(td.state, TD_State.ERROR)                  # the rewind ran and was ended
-        self.assertIn("REWIND FAILED", out.getvalue())
+        self.assertEqual((td.state, td.tape.begin_of_tape), (TD_State.IDLE, False))     # the rewind ran and was ended
+        self.assertNotIn("REWIND FAILED", out.getvalue())
         self.assertNotIn("EJECT FAILED", out.getvalue())            # it never ran
         print("GC3_NEVER_RAN")
 

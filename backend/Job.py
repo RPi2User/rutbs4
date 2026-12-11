@@ -46,6 +46,7 @@ class Entry():
         self.affects: str = affects
         self.prepare: Callable[[], None] | None = prepare
         self.error: str = ""
+        self.ended: bool = False                # by a request (`Job.Cancel()`): no failure of the drive, its END a WARNING
         self.command: Command = command
         self.tape: str = tape
         self.drive: str = drive or tape
@@ -327,6 +328,7 @@ class Job():
                     ended += 1
                 else:
                     e.state = EntryState.FAILED
+                e.ended = True
                 e.error = why
             log.warning(LogEntry("CANCEL", entries[0].runlist if entries else "", details=(why, f"{ended} running entries ended, {len(kept)} closing steps kept")))
             Job._updateStates()
@@ -450,8 +452,10 @@ class Job():
 
     @staticmethod
     def _updateAborted() -> None:
-        aborted: set = {e.runlist for e in Job.queue if e.runlist and e.state in {EntryState.FAILED, EntryState.KILLED}}
-        for runlist in sorted(aborted - Job.aborted):
+        failed: List[Entry] = [e for e in Job.queue if e.runlist and e.state in {EntryState.FAILED, EntryState.KILLED}]
+        aborted: set = {e.runlist for e in failed}
+        cancelled: set = {e.runlist for e in failed if e.ended}         # CANCEL said what is left of them
+        for runlist in sorted(aborted - Job.aborted - cancelled):
             log.warning(LogEntry("ABORT", runlist, details=("what is left of this runlist does not run, the closing steps do",)))
         Job.aborted = aborted
 
@@ -500,7 +504,7 @@ class Job():
         if error:
             level = logging.ERROR
         elif failed and not e.urgent:
-            level = logging.WARNING if e.state is EntryState.KILLED else logging.ERROR
+            level = logging.WARNING if e.state is EntryState.KILLED or e.ended else logging.ERROR
         log.log(level, LogEntry(
             e.action, e.affects, event=event, state=e.state.name, job=Job._ref(e),
             elapsed_ms=e.command.elapsed_ms() if event == "END" and ran else None,

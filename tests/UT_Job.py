@@ -825,7 +825,13 @@ class UT_Job(unittest.TestCase):
         print(".BH_FLUSHED")
 
     def test_BI_cancel(self) -> None:
-        """a cancel ends what runs and what waits of the entries given only; the kept closing steps run, a call is waited for, a flushed one ends"""
+        """
+        a cancel ends what runs and what waits of the entries given only; the kept closing steps run, a call is waited
+        for, a flushed one ends. What it ended is a WARNING, no ERROR, and the list gets no ABORT: CANCEL said it.
+        """
+        out: io.StringIO = io.StringIO()
+        Log.setup("", out, journal=True)
+        self.addCleanup(Log.setup, "", io.StringIO(), journal=True)
         for keepClosing in (True, False):       # cancel keeps the closing step, abort keeps nothing
             Job.Flush()
             running: Entry = Job.Get(Job.Add(Command("sleep 30 | cat"), tape="d", runlist="c"))
@@ -847,7 +853,12 @@ class UT_Job(unittest.TestCase):
             self.assertEqual(closing.state, EntryState.COMPLETED if keepClosing else EntryState.FAILED)
             self.assertEqual((call.state, call.error), (EntryState.COMPLETED, ""))
             self.assertEqual((other.state, other.error), (EntryState.COMPLETED, ""))
+            self.assertEqual([e.ended for e in (running, waiting, closing, call)], [True, True, not keepClosing, False])
         self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
+        ends: list = [l for l in out.getvalue().splitlines() if re.match(r"^<\d>JOB   END .* FAILED", l)]
+        self.assertEqual([l[:3] for l in ends], ["<4>"] * 2, ends)          # the killed one, once per round
+        self.assertIn("CANCEL", out.getvalue())
+        self.assertNotIn("ABORT", out.getvalue())
 
         flushed: Entry = Job.Get(Job.Add(Command("sleep 30"), runlist="f"))
         Job.Refresh()

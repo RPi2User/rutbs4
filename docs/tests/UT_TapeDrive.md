@@ -16,7 +16,7 @@ asked: `FakeTapeDrive` and faked ioctls.
 | `GB_rewindIsACall` | rewind and eject are calls of `TD_Ioctl` in the queue; what the driver refuses is the state | |
 | `GC_senseOfAnEmptyDrive` | the sense of TEST UNIT READY (as an LTO-3 sends it) tells an empty drive from a loading one | |
 | `GC2_log` | what the operator did and what the drive refused is in the log of `TAPE` | |
-| `GC3_neverRan` | the steps of an ended job that never ran give no FAILED in the log of `TAPE` and leave the state of the drive alone | a cancel logged one ERROR per step it removed |
+| `GC3_neverRan` | the steps of an ended job that never ran, and the one that ran and was ended, give no FAILED in the log of `TAPE` and leave the drive `IDLE` | a cancel logged one ERROR per step it removed, after an abort the drive stayed `ERROR` |
 | `GD_unloadedAndLoad` | an unloaded cartridge is told from an empty drive and a loading one; `Load()` brings it up | after an eject the cartridge stays in the drive |
 | `GE_loadGathersTheTape` | after a load the drive asks what tape it is | |
 | `GF_reservation` | the reservation with the machine key: what is sent, what a conflict says, what the drive reports | |
