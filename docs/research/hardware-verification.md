@@ -36,6 +36,10 @@ What was run on the real drives, beyond the unit tests.
   every second): tbkd keeps running (same process, no restart), every answer within 0.5 s. The heartbeat follows
   `ONLINE` → `NOT_READY` → `UNLOADED` → `NOT_READY` → `ONLINE`, one `CHANGE` in the log each; `toc` is 409 with the
   reason meanwhile ("not ready", "not loaded"), then 202 and `OPEN`.
+- A fingerprint collision (2026-12-11): after the look the leading TOC was replaced behind tbkd (released meanwhile),
+  so the drive saw the same tape and `GET` the old look. A `restore` and a `write` then ended `REFUSED` with the
+  reason, nothing read or written, the drive `IDLE`, only WARNINGs in the log, the refusal in `/host/errors`; the
+  heartbeat looked at the tape again and found the TOC put there.
 
 ## LTO-8 (IBM ULT3580-HH8, SAS, two paths)
 
