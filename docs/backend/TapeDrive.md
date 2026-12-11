@@ -68,6 +68,7 @@ tape from the entries.
 | `refreshTape(reread)` | asks the driver what is in the drive and queues the read of the chip; `reread=False` keeps a tape that looks the same |
 | `poll()` | the heartbeat of an idle drive: serial if unknown, reservation, tape |
 | `requireTape()` | before a job: `ValueError` with the reason if there is no usable tape |
+| `recheck()` | a job found another tape than described: once the drive is idle it is asked again (type, write protect, chip) |
 | `reserve()`, `release()`, `released` | the reservation; `release()` also stops `poll()` from asking, and the heartbeat from reading the TOC ([Host](Host.md)) |
 | `tapeOverride(tape)` | the operator says what is in the drive, until it is ejected |
 | `blockBytes("256K")` | validates a block size (it comes from a clear text header): `\d{1,9}[KM]?`, not 0 |

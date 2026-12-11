@@ -24,7 +24,7 @@
 | `DM_cancelTheLook` | a cancel during the first rewind of a look: the read of the TOC never runs, the closing rewind and check do; `CANCELLED`, its message says why there is no TOC | a look ended half way is no look a write can use |
 | `DN_refusedLeavesNothing` | a restore refused after its target files were made (another job of the tape, the third file cannot be made) leaves no file in the target and queues nothing | the target held empty files of a restore that never ran |
 | `DO_stoppedWrite` | a stopped write the library knows: the look says the tape is not valid and stays `OPEN`, the restore is refused before anything is made; one it does not know (the second file ends half way) fails there with "Reading ... stopped after n of size bytes" | a restore of an aborted write ran to the end and said only "bad decrypt" |
-| `DP_swappedTape` | the leading TOC changed between the look and the restore: no file is read, the job is `FAILED` and says the tape is not the one the look read, the target holds no file | a tape swapped between two heartbeats looks the same to the drive |
+| `DP_swappedTape` | the leading TOC changed between the look and the restore: no file is read, the job is `REFUSED` with one message, the tape is not the one the look read, the target holds no file, the drive asks again | a tape swapped between two heartbeats looks the same to the drive |
 | `DH_checksumsComeFromTheLastToc` | the values come from the trailing TOC; a wrong one is `MISMATCH`, a missing one refuses the tape | |
 | `E_realDriveRoundTrip` | **real drive**: write a folder, read it back, identical files, tape rewound, not ejected | the only end-to-end test on hardware |
 | `F_wrongPassphraseQueuesNothing` | **real drive**: a wrong passphrase queues nothing | |

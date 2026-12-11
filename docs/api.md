@@ -1630,7 +1630,7 @@ sequenceDiagram
                     J->>IO: rewind(nst)
                     IO->>K: MTREW
                     J->>W: prepare: _sameTape(), the CHECK: the leading TOC is the one the look read
-                    W-->>J: another one, a tape swapped since: FAILED with a message, nothing is written, the closing rewind runs
+                    W-->>J: another one, a tape swapped since: JobStop, REFUSED with a message (WARNING), nothing is written, the closing rewind runs, recheck(): the heartbeat looks at the new tape
                     J->>W: prepare: _firstToc(), the plan and the keys sealed, fed to dd
                     J->>K: dd of=nst bs=64K: the leading TOC
                     J->>K: openssl enc < file | dd of=nst: per file, after its checksum
@@ -1770,7 +1770,7 @@ sequenceDiagram
                     IO->>K: MTREW
                     J->>K: dd if=nst: the leading TOC
                     J->>R: prepare: _sameTape(), the CHECK: the leading TOC is the one the look read
-                    R-->>J: another one, a tape swapped since: FAILED with a message, no file is read, the close removes the target files
+                    R-->>J: another one, a tape swapped since: JobStop, REFUSED with a message (WARNING), no file is read, the close removes the target files, recheck(): the heartbeat looks at the new tape
                     J->>K: dd if=nst | openssl -d > target, the checksum in the same pipe: per file
                     K-->>J: a read fails: FAILED, Reading file stopped after n of size bytes: the write was stopped, or the drive cannot read it
                     J->>K: dd if=nst: the trailing TOC

@@ -8,7 +8,7 @@ from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.Fingerprint import Fingerprint
 from backend.Folder import Folder
-from backend.Job import Entry, EntryState, Job
+from backend.Job import Entry, EntryState, Job, JobStop
 from backend.Log import Log, LogEntry
 from backend.ReadJob import ReadJob
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
@@ -48,6 +48,7 @@ class WriteJob:
         self.messages: List[str] = []
         self._written: dict = {}        # "leading" / "trailing" / "cancelled" -> the TOC as it goes to the tape
         self.ended: str = ""            # CANCELLED or ABORTED, once a request has ended the job
+        self._swapped: bool = False     # the leading TOC on the tape was another one than the look read: REFUSED
         self._hide: List[Entry] = []    # rewind, CANCELLED TOC, rewind: what a cancel queued once the tape was written
 
         self.folder: Folder = Folder(inputDir, checksum, encryption)
@@ -68,11 +69,13 @@ class WriteJob:
             raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.type.native_capacity) + " bytes)")
 
     def _sameTape(self, read: str, seen: dict) -> None:
-        "Runs before anything is written: the leading TOC on the tape is still the one the look read"
+        "Runs before anything is written: the leading TOC on the tape is still the one the look read, else the job ends"
         other: str = ReadJob.otherTape(read, seen)
         if other:
-            self.messages.append(other + ": nothing was written, toc looks at it again")
-            raise RuntimeError(self.messages[-1])
+            self._swapped = True
+            self.drive.recheck()
+            self.messages.append(other + ": nothing was written, the heartbeat looks at the tape again")
+            raise JobStop(self.messages[-1])
 
     def _firstToc(self) -> None:
         """Runs right before the first TOC is written: the plan and the keys, no checksum values (they are in the last TOC)."""
@@ -82,7 +85,7 @@ class WriteJob:
     def _lastToc(self) -> None:
         """Runs right before the last TOC is written, when the results of all files are known."""
         if Job.Get(self.firstToc).state is not EntryState.COMPLETED:
-            raise RuntimeError("The first TOC is not on the tape, the tape was not touched")
+            raise JobStop("The first TOC is not on the tape, the tape was not touched")      # what stopped it says why
         self.toc.header.state = TOC_State.FAILED if Job.Failed(self.runlist) else TOC_State.COMPLETE
         self._written["trailing"] = self.toc.seal(self.passphrase)
         Job.Get(self.lastToc).command.feed(self._written["trailing"].encode())
@@ -164,12 +167,17 @@ class WriteJob:
 
     @property
     def state(self) -> str:
-        "NEW, RUNNING, COMPLETED or FAILED; CANCELLED or ABORTED once a request ended it, FAILED if a cancel could not hide the files"
+        """
+        NEW, RUNNING, COMPLETED or FAILED; REFUSED on another tape than the look read (nothing written); CANCELLED or
+        ABORTED once a request ended it, FAILED if a cancel could not hide the files
+        """
         if not self._steps:
             return "NEW"
         states = [e.state for e in self._steps]
         if any(s not in Job.FINISHED for s in states):
             return "RUNNING"
+        if self._swapped:
+            return "REFUSED"
         if self.ended == "CANCELLED" and any(e.state is not EntryState.COMPLETED for e in self._hide):
             return "FAILED"
         if self.ended:

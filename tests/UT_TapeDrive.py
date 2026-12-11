@@ -581,7 +581,7 @@ class UT_TapeDrive(unittest.TestCase):
         print("GK_ORDERS_OF_THE_DRIVE")
 
     def test_GL_anotherTape(self) -> None:
-        "What the last step found belongs to the tape it found it with: another tape clears it"
+        "What the last step found belongs to the tape it found it with: another tape clears it. recheck() asks again"
         status: dict = {"noTape": True, "writeProtect": False, "beginOfTape": False, "online": False, "density": 0, "blocksize": 0}
         real = (TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.rewind, TD_Ioctl.readAttributes)
         try:
@@ -602,6 +602,13 @@ class UT_TapeDrive(unittest.TestCase):
             td.refreshTape(reread=False)                                                    # a tape was inserted
             self.assertTrue(Job.Wait([td.tape.cartridgeMemory.entry], 10))
             self.assertEqual((td.state, td.tape.state), (TD_State.IDLE, E_Tape.ONLINE))
+            seen: Tape = td.tape
+            td.refreshTape(reread=False)
+            self.assertIs(td.tape, seen)                                                    # it looks the same
+            td.recheck()                                                                    # a job found another one
+            self.assertEqual(td.state, TD_State.IDLE)
+            self.assertIsNot(td.tape, seen)                                                 # asked again, the chip too
+            self.assertTrue(Job.Wait([td.tape.cartridgeMemory.entry], 10))
         finally:
             TD_Ioctl.status, TD_Ioctl.serial, TD_Ioctl.ready, TD_Ioctl.rewind, TD_Ioctl.readAttributes = real
         print("GL_ANOTHER_TAPE")

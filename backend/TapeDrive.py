@@ -85,7 +85,7 @@ class TapeDrive:
         self._failed: TD_State | None = None            # what the last finished step found, None if it went well
         self._why: str = ""                             # and why, what `error` shows while the drive says so
         self._state: TD_State = TD_State.IDLE
-        self._gather: bool = False                      # a load finished while orders were waiting: ask what tape it is when the drive is idle
+        self._gather: bool = False                      # a load finished, or a job found another tape: ask what tape it is when the drive is idle
         self.refreshDrive()
         if reserve:             # before the tape is asked: that queues the reading of the chip, and a drive with an order is not asked
             self.reserve()
@@ -362,6 +362,10 @@ class TapeDrive:
         self._tape.cartridgeMemory = CartridgeMemory(self.path, self.id)
         if self._tape.state in {E_Tape.ONLINE, E_Tape.WRITE_PROTECT}:
             self._tape.cartridgeMemory.read()       # a step of the queue: the tape is described when the drive gets to it
+
+    def recheck(self) -> None:
+        "A job found another tape than described: once the drive is idle it is asked again (type, write protect, chip)"
+        self._gather = True
 
     def reserve(self) -> bool:
         "The drive is ours alone (`TD_Ioctl.reserve`): nobody on another path or host can use it until `release()`. False and `error` if it did not work."

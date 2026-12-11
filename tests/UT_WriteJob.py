@@ -490,9 +490,12 @@ class UT_WriteJob(unittest.TestCase):
             job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE)
             job.queue("ut-tape", seen=seen)
             self.assertTrue(job.wait(60))
-            self.assertEqual(job.state, "FAILED")
-            self.assertRegex(job._asdict()["messages"][0],
-                             r"^The tape in the drive is not the one the look read \(its leading TOC is another-tape of .+\): nothing was written")
+            self.assertEqual(job.state, "REFUSED")
+            self.assertEqual(len(job._asdict()["messages"]), 1)
+            self.assertRegex(job._asdict()["messages"][0], r"^The tape in the drive is not the one the look read \(its leading TOC is "
+                             r"another-tape of .+\): nothing was written, the heartbeat looks at the tape again$")
+            self.assertTrue(td._gather)                                         # the drive is asked again once it is idle
+            self.assertFalse(any(e.state is EntryState.FAILED and e.command.didRun for e in job._steps))    # nothing that ran failed
             with open(td.path) as f:
                 self.assertEqual(f.read(), other)                               # untouched
             self.assertEqual(self._log(tmp), ["rewind"] * 3)                    # before and after the read, and the closing one

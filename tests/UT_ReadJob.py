@@ -574,9 +574,11 @@ class UT_ReadJob(unittest.TestCase):
             self._toc(td, 0, change=lambda t: t["header"].update(fingerprint="another-tape"))     # swapped since the look
             job.queue(self.PASSPHRASE)
             self.assertTrue(job.wait(60))
-            self.assertEqual(job.state, "FAILED")
-            self.assertRegex(job._asdict()["messages"][0],
-                             r"^The tape in the drive is not the one the look read \(its leading TOC is another-tape of .+\): nothing was read")
+            self.assertEqual(job.state, "REFUSED")
+            self.assertRegex(job._asdict()["messages"][0], r"^The tape in the drive is not the one the look read \(its leading TOC is "
+                             r"another-tape of .+\): nothing was read, the heartbeat looks at the tape again$")
+            self.assertEqual(len(job._asdict()["messages"]), 1)
+            self.assertTrue(td._gather)                                         # the drive is asked again once it is idle
             reads: list = [e for f in job.files for phase, e in f.entries if phase is FileState.READ]
             self.assertEqual([e.command.didRun for e in reads], [False] * 4)    # no file was read
             self.assertEqual([n for _, _, names in os.walk(os.path.join(tmp, "out")) for n in names], [])

@@ -6,7 +6,7 @@ from typing import List
 from backend.Command import Command
 from backend.Checksum import ChecksumType
 from backend.File import File, FileState
-from backend.Job import Entry, EntryState, Job, JobBusy
+from backend.Job import Entry, EntryState, Job, JobBusy, JobStop
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.Tape import Tape
@@ -48,7 +48,7 @@ class ReadJob:
         self._opened: bool = False
         self.validate: bool = True          # compare every file with its checksum; false only if the request says so
         self.ended: str = ""                # CANCELLED or ABORTED, once a request has ended the job
-        self._swapped: bool = False         # the leading TOC on the tape was another one than the look read
+        self._swapped: bool = False         # the leading TOC on the tape was another one than the look read: REFUSED
 
     # === STEP 1: THE TOCS ====================================================
 
@@ -319,8 +319,8 @@ class ReadJob:
     @property
     def state(self) -> str:
         """
-        NEW; the look: RUNNING, then OPEN, or FAILED without a leading TOC; the restore: RUNNING, COMPLETED or FAILED.
-        CANCELLED or ABORTED once a request ended it.
+        NEW; the look: RUNNING, then OPEN, or FAILED without a leading TOC; the restore: RUNNING, COMPLETED or FAILED,
+        REFUSED on another tape than the look read (nothing read). CANCELLED or ABORTED once a request ended it.
         """
         if not self._steps:
             if not self._look:
@@ -330,6 +330,8 @@ class ReadJob:
             return "OPEN" if self._opened else self.ended or "FAILED"
         if any(e.state not in Job.FINISHED for e in self._steps):
             return "RUNNING"
+        if self._swapped:
+            return "REFUSED"
         if self.ended:
             return self.ended
         good: bool = all(e.state is EntryState.COMPLETED for e in self._steps)
@@ -358,12 +360,13 @@ class ReadJob:
         }
 
     def _sameTape(self, first: str) -> None:
-        "Runs before the first file is read: the leading TOC on the tape is still the one the look read"
+        "Runs before the first file is read: the leading TOC on the tape is still the one the look read, else the job ends"
         other: str = self.otherTape(first, self.header)
         if other:
             self._swapped = True
-            self.messages.append(other + ": nothing was read, toc looks at it again")
-            raise RuntimeError(self.messages[-1])
+            self.drive.recheck()
+            self.messages.append(other + ": nothing was read, the heartbeat looks at the tape again")
+            raise JobStop(self.messages[-1])
 
     def _readFailure(self) -> str:
         "The first file whose read failed, with how far it came: a tape whose write was stopped ends inside a file. `\"\"` if none."

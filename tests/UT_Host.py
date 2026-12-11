@@ -733,7 +733,7 @@ class UT_Host(unittest.TestCase):
         self.assertEqual(said(host.write(0, body)), (202, "Write queued"))
         swapped = host.requests[drive.id][1]
         self.assertTrue(swapped.wait(30))
-        self.assertEqual(swapped.state, "FAILED")
+        self.assertEqual(swapped.state, "REFUSED")
         self.assertRegex(swapped._asdict()["messages"][0], r"^The tape in the drive is not the one the look read \(its leading TOC is tape-3 ")
         with open(drive.path) as f:
             self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "tape-3")     # nothing written

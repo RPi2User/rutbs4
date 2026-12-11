@@ -56,7 +56,7 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
 ```python
 job = WriteJob("/data/in", drive, "passphrase", tocDir="/var/lib/tbkd/tocs")   # scans the folder, makes the keys
 job.queue()        # checks, reads the leading TOC, queues everything; ValueError or JobBusy if refused
-job.wait()         # or poll job.state: NEW, RUNNING, COMPLETED, FAILED, CANCELLED, ABORTED
+job.wait()         # or poll job.state: NEW, RUNNING, COMPLETED, FAILED, REFUSED, CANCELLED, ABORTED
 print(job)         # state, source, encryption, checksum, fingerprint, messages, per file id, path and state, steps
 ```
 
@@ -65,8 +65,10 @@ print(job)         # state, source, encryption, checksum, fingerprint, messages,
 `cancel(abort=False)` ends a job that runs, else `ValueError`; `messages` says what became of the tape.
 `queue(fingerprint, seen)` takes the fingerprint of a look that is done ([ReadJob](ReadJob.md) `look()`, the REST
 path `toc`) and waits for nothing: tbkd answers a request at once ([Host](Host.md)). With `seen`, the header of the
-leading TOC that look read, the job reads that TOC again before it writes (rewind, read, rewind, a CHECK): a tape
-swapped since the look gets nothing, the job is `FAILED` and says so.
+leading TOC that look read, the job reads that TOC again before it writes (rewind, read, rewind, a CHECK). On a tape
+swapped since the look it ends politely (`JobStop`): nothing is written, the job is `REFUSED` and says why, a WARNING
+in the log, the tape is rewound, and the drive is asked again what tape it is (`recheck()`), so the heartbeat looks
+at the new one.
 
 ## Research results
 

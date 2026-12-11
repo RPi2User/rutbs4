@@ -25,7 +25,7 @@ asked: `FakeTapeDrive` and faked ioctls.
 | `GI_poll` | the heartbeat leaves a busy drive alone, reads the chip only for another tape, reserves a free drive again; a released one is not asked at all | |
 | `GJ_stepsAreKept` | a rewind that the registry forgot before anybody looked is taken over all the same, once; a failure too, and it stays; a step flushed before it ran is dropped | the heartbeat and a new job list clear the registry |
 | `GK_ordersOfTheDrive` | a chip read queued by `CartridgeMemory` is `QUEUED`, then `READ_ATTRIBUTES`; its failure leaves the drive `IDLE` and is the chip's error | the drive refused for orders it did not show; the chip is optional |
-| `GL_anotherTape` | a rewind that found no tape is `NO_TAPE` while the drive finds the same; another tape clears it | the failure belongs to the tape it was found with |
+| `GL_anotherTape` | a rewind that found no tape is `NO_TAPE` while the drive finds the same; another tape clears it; a tape that looks the same is kept, after `recheck()` it is asked again with its chip | the failure belongs to the tape it was found with |
 | `H_ioctlHelper` | exit codes of errno values; rewind also sets variable block mode, eject does not; a file is not a tape | |
 | `I_whatIsInTheDrive` | the answers of `MTIOCGET`; no answer is no reason to refuse | |
 | `J_hungDrive` | a drive that does not answer does not hang the caller; a busy one keeps what is known | |

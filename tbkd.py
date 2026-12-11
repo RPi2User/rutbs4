@@ -297,7 +297,8 @@ def get_host_drive_job(drive: int) -> Response:
     ---
     description: >-
       The job keeps what it did, also after its entries left /host/jobs. state is NEW, RUNNING, OPEN (the leading TOC
-      is read, a restore may follow), COMPLETED or FAILED; messages say why; files are those of a write or restore.
+      is read, a restore may follow), COMPLETED, FAILED, REFUSED (a write or restore found another tape than toc read,
+      and touched nothing), CANCELLED or ABORTED; messages say why; files are those of a write or restore.
       steps say what runs: every entry of the job, as in /host/jobs; the depends_on and wait_for of a waiting step are
       ids in the same steps, with their state and command.progress.
     tags:

@@ -155,8 +155,9 @@ Besides:
 - Decrypting and importing a TOC through the API.
 - The machine id file as a command line argument; the heartbeat interval through the API.
 - A tape swapped between two beats that looks the same keeps the old chip data and the old look until a job asks.
-  A `write` or `restore` reads the leading TOC again before it writes or reads a file, so neither works on the wrong
-  tape; but `GET` of the drive shows the old look until then.
+  A `write` or `restore` reads the leading TOC again before it writes or reads a file: on another tape it is
+  `REFUSED`, touches nothing, and the drive is asked again, so the heartbeat looks at the new tape. Until such a job,
+  `GET` of the drive shows the old look.
 - The benchmark inside the format, its pick in the header of the `BLANK` TOC, and `write` taking the block size from
   that header ([BlockSizeBenchmark](BlockSizeBenchmark.md)).
 - From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,

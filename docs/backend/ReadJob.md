@@ -30,8 +30,9 @@ queue():  rewind → leading TOC → same tape? → per file: read, decrypt, che
   object when it finds another tape (eject, load, a change the heartbeat sees), so a write after the look can tell
   that the tape is still the one looked at ([Host](Host.md)). A tape swapped between two beats that looks the same
   is not seen there: the restore reads the leading TOC again and checks it is the one the look read
-  (`otherTape()`) before the first file; on another tape it reads nothing, says so and removes the target files it
-  made. A write does the same ([WriteJob](WriteJob.md)).
+  (`otherTape()`) before the first file. On another tape it ends politely (`JobStop`): it reads nothing, removes the
+  target files it made, is `REFUSED` with the reason (a WARNING in the log), rewinds, and the drive is asked again
+  what tape it is (`recheck()`), so the heartbeat looks at the new one. A write does the same ([WriteJob](WriteJob.md)).
 - **The job keeps its entries** and what it found, so `state` and `_asdict()` do not depend on the registry: the next
   look of the drive forgets the entries of this one, `GET /host/drives/<drive>/job` still shows it. The files of a
   restore keep theirs as well ([File](File.md)).
@@ -67,7 +68,7 @@ queue():  rewind → leading TOC → same tape? → per file: read, decrypt, che
 job = ReadJob(drive, "/data/restore", tocDir="/var/lib/tbkd/tocs")
 header = job.open()          # fingerprint, created, hostname, body_cipher, ...
 job.queue("passphrase")      # TOC_WrongPassphrase: nothing was queued, ask again
-job.wait()                   # job.state: NEW, OPEN, RUNNING, COMPLETED, FAILED
+job.wait()                   # job.state: NEW, OPEN, RUNNING, COMPLETED, FAILED, REFUSED
 ```
 
 Without waiting, as tbkd does: `look = ReadJob(drive, tocDir=...)`, `look.look()` returns the entry ids at once.
@@ -85,6 +86,7 @@ stateDiagram-v2
     OPEN --> RUNNING: queue(passphrase), with a target
     RUNNING --> COMPLETED: every entry completed, every checksum matched
     RUNNING --> FAILED: a step failed, or the trailing TOC says no
+    RUNNING --> REFUSED: the leading TOC is another one than the look read, nothing is read
     RUNNING --> CANCELLED: cancel(), the closing steps are done
     RUNNING --> ABORTED: cancel(abort=True)
 ```
