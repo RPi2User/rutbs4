@@ -156,7 +156,10 @@ class UT_TapeDrive(unittest.TestCase):
         print("G_REWIND_ANSWERS")
 
     def test_GB_rewindIsACall(self) -> None:
-        "Rewind and eject are calls of TD_Ioctl in the queue, what the driver refuses is the state of the drive"
+        """
+        Rewind and eject are calls of TD_Ioctl in the queue, what the driver refuses is the state of the drive. After an
+        eject the cartridge is UNLOADED: it stays in the drive until it is taken out.
+        """
         real = (TD_Ioctl.rewind, TD_Ioctl.eject)
         called: list = []
         try:
@@ -174,6 +177,11 @@ class UT_TapeDrive(unittest.TestCase):
             self.assertTrue(Job.Wait([entry], 10))
             self.assertEqual((called, td.state, td.tape.begin_of_tape), ([("rewind", "/dev/null")], TD_State.IDLE, True))
 
+            TD_Ioctl.eject = lambda device: called.append(("eject", device))               # type: ignore
+            self.assertTrue(Job.Wait([td.Eject()], 10))
+            self.assertEqual((td.state, td.tape.state, td.tape.override), (TD_State.IDLE, E_Tape.UNLOADED, False))     # still in the drive, not loaded
+
+            TD_Ioctl.eject = refuse                                                         # type: ignore
             entry = td.Eject()
             self.assertTrue(Job.Wait([entry], 10))
             self.assertEqual((td.state, td.tape.state, td.tape.override), (TD_State.NO_TAPE, E_Tape.NO_TAPE, False))     # a new, empty tape

@@ -286,6 +286,7 @@ class TapeDrive:
             case TD_State.EJECT:
                 log.info(LogEntry("EJECT", self.id, state="COMPLETED"))
                 self._tape = Tape()
+                self._tape.state = E_Tape.UNLOADED      # the cartridge stays in the drive until it is taken out
 
     # === ASKING THE DRIVE ====================================================
     # Nothing here moves the tape, so it does not wait in the queue of the drive: an urgent call of Job, with a deadline.

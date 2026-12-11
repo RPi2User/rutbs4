@@ -25,7 +25,7 @@ tape from the entries.
   clears a failure, and so does another tape: what a step found belongs to the tape it found it with. A failed chip
   step is the chip's error, not the drive's.
 - **The drive keeps its steps until it has taken them over** (`entries`, the step and its `Entry`): what a finished
-  step did to the tape (a rewind puts it at its begin, an eject takes it away) and how it failed, each once and in
+  step did to the tape (a rewind puts it at its begin, an eject unloads it: `UNLOADED` until it is taken out) and how it failed, each once and in
   order. The registry may forget a finished entry before anybody looked (the heartbeat clears what the host asked, a
   new job list what the last one did); the result is not lost. A step that was flushed unfinished is dropped. A step
   that never ran (its job failed or was ended before) says nothing about the drive: no `FAILED` in the log, no state.
@@ -85,8 +85,6 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
   says exactly that at the end of a real tape is not verified.
 - After a hardware fault the drive is `NOT_READY`, and a job is refused with "loading or unloading", which is misleading.
 - Not tried: a rewind from the end of a full LTO-8 tape; what is left of a reservation after a power cycle.
-- After an eject the drive says `NO_TAPE` until it is asked again, although the cartridge is still in (`UNLOADED`):
-  `_takeOver()` sets an empty `Tape()`.
 - `EXPECTED_MS` of a rewind (90 s) is too long for a tape with little on it: the progress ends at about 0.4.
 - From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 3, `state` and `tape` refresh
   on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step.

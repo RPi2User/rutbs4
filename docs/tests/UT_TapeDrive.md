@@ -13,7 +13,7 @@ asked: `FakeTapeDrive` and faked ioctls.
 | `E_asdictIsJson` | JSON with indent | |
 | `F_blocksizes` | what is a block size and what is refused (`1K; reboot`, `$(x)`, ...); a TOC is always 64K | the block size comes from a clear text header into a command |
 | `G_rewindAnswers` | no tape, busy, anything else: the state of the drive; the next good rewind says `ONLINE`; a `dd` with the same exit code is a plain error | a rewind is the question to the drive |
-| `GB_rewindIsACall` | rewind and eject are calls of `TD_Ioctl` in the queue; what the driver refuses is the state | |
+| `GB_rewindIsACall` | rewind and eject are calls of `TD_Ioctl` in the queue; what the driver refuses is the state; after an eject the cartridge is `UNLOADED` | the drive said `NO_TAPE` until it was asked again |
 | `GC_senseOfAnEmptyDrive` | the sense of TEST UNIT READY (as an LTO-3 sends it) tells an empty drive from a loading one | |
 | `GC2_log` | what the operator did and what the drive refused is in the log of `TAPE` | |
 | `GC3_neverRan` | the steps of an ended job that never ran, and the one that ran and was ended, give no FAILED in the log of `TAPE` and leave the drive `IDLE` | a cancel logged one ERROR per step it removed, after an abort the drive stayed `ERROR` |

@@ -1026,8 +1026,8 @@ sequenceDiagram
                 D-->>L: TAPE EJECT FAILED (ERROR)
                 D->>D: COMPLETED
                 D->>L: TAPE EJECT COMPLETED (INFO)
-                D->>TP: a new Tape: no tape
-                Note over H,TP: the next ask of the heartbeat finds the cartridge UNLOADED until it is taken out
+                D->>TP: a new Tape: UNLOADED, the cartridge stays in the drive
+                Note over H,TP: the next ask of the heartbeat finds NO_TAPE once it is taken out
             deactivate D
         end
     end
