@@ -627,7 +627,8 @@ class UT_Host(unittest.TestCase):
     def test_AZ_write(self) -> None:
         """
         write continues the look of toc: refused without one, after a failed one, for another tape, a wrong body, a
-        source that cannot be written; else queued and answered at once with the fingerprint the look found.
+        source that cannot be written; else queued and answered at once with the fingerprint the look found. A tape
+        swapped since the look is not written.
         Unencrypted unless a passphrase is given, then AES256CBC unless named; SHA256 unless named.
         """
         Log.setup("", io.StringIO())
@@ -707,6 +708,20 @@ class UT_Host(unittest.TestCase):
         self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
         self.assertEqual(said(host.write(0, body)), (409, "Write refused: Cannot read the first TOC: the first tape file is not a tbkd TOC. "
                                                           "Change the tape, or format it (this destroys what is on it)"))
+
+        with open(drive.path, "w") as f:
+            f.write(blankToc(drive, "tape-2"))
+        self.assertEqual(host.toc(0).status_code, 202)
+        self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
+        with open(drive.path, "w") as f:            # swapped between the look and the write, the drive did not see it
+            f.write(blankToc(drive, "tape-3"))
+        self.assertEqual(said(host.write(0, body)), (202, "Write queued"))
+        swapped = host.requests[drive.id][1]
+        self.assertTrue(swapped.wait(30))
+        self.assertEqual(swapped.state, "FAILED")
+        self.assertRegex(swapped._asdict()["messages"][0], r"^The tape in the drive is not the one the look read \(its leading TOC is tape-3 ")
+        with open(drive.path) as f:
+            self.assertEqual(TableOfContent.readHeader(f.read())["fingerprint"], "tape-3")     # nothing written
         print(".Z_WRITE")
 
     def test_BA_heartbeatLooks(self) -> None:

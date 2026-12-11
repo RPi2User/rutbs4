@@ -63,8 +63,10 @@ print(job)         # state, source, encryption, checksum, fingerprint, messages,
 `WriteJob(inputDir, tapeDrive, passphrase, tocDir="", checksum=SHA256, encryption=AES256CBC, eject=False, unencrypted=False)`.
 `queue()` refuses: no files, no usable tape, write protected, the files do not fit, no leading TOC.
 `cancel(abort=False)` ends a job that runs, else `ValueError`; `messages` says what became of the tape.
-`queue(fingerprint)` takes the fingerprint of a look that is done ([ReadJob](ReadJob.md) `look()`, the REST path
-`toc`) and reads nothing first: tbkd answers a request at once ([Host](Host.md)).
+`queue(fingerprint, seen)` takes the fingerprint of a look that is done ([ReadJob](ReadJob.md) `look()`, the REST
+path `toc`) and waits for nothing: tbkd answers a request at once ([Host](Host.md)). With `seen`, the header of the
+leading TOC that look read, the job reads that TOC again before it writes (rewind, read, rewind, a CHECK): a tape
+swapped since the look gets nothing, the job is `FAILED` and says so.
 
 ## Research results
 

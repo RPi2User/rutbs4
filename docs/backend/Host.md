@@ -155,8 +155,8 @@ Besides:
 - Decrypting and importing a TOC through the API.
 - The machine id file as a command line argument; the heartbeat interval through the API.
 - A tape swapped between two beats that looks the same keeps the old chip data and the old look until a job asks.
-  A `write` after the look at the tape before it would give it that fingerprint: the write does not read the
-  leading TOC again.
+  A `write` or `restore` reads the leading TOC again before it writes or reads a file, so neither works on the wrong
+  tape; but `GET` of the drive shows the old look until then.
 - The benchmark inside the format, its pick in the header of the `BLANK` TOC, and `write` taking the block size from
   that header ([BlockSizeBenchmark](BlockSizeBenchmark.md)).
 - The reasons in the answers come from several modules in their own style: `Tape.refusal()` begins with a capital

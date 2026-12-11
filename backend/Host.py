@@ -266,7 +266,7 @@ class Host:
             refusal, look = self._looked(drive)
             try:
                 if look is not None:
-                    job.queue(look.fingerprint)         # the tape is asked first: refused without a usable one
+                    job.queue(look.fingerprint, seen=look.header)       # the tape is asked first; the job reads its TOC again
                     self.requests[drive.id] = ("write", job)
                     del self.looks[drive.id]            # the write replaces the TOC: the heartbeat looks again after it
             except JobBusy:

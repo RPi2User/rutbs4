@@ -10,7 +10,7 @@ steps.
 
 ```
 look():   rewind → read the leading TOC → rewind → check                          (no passphrase; open() waits for it)
-queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pipe → trailing TOC → check → compare → rewind
+queue():  rewind → leading TOC → same tape? → per file: read, decrypt, checksum in one pipe → trailing TOC → check → compare → rewind
 ```
 
 ## Design
@@ -26,7 +26,10 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
 - **The look says which tape it was**: `fingerprint` (that of the chip if it has one, else of the leading TOC, as
   [Fingerprint](Fingerprint.md) `of()` decides) and `tape`, the object the drive described. The drive replaces that
   object when it finds another tape (eject, load, a change the heartbeat sees), so a write after the look can tell
-  that the tape is still the one looked at ([Host](Host.md)).
+  that the tape is still the one looked at ([Host](Host.md)). A tape swapped between two beats that looks the same
+  is not seen there: the restore reads the leading TOC again and checks it is the one the look read
+  (`otherTape()`) before the first file; on another tape it reads nothing, says so and removes the target files it
+  made. A write does the same ([WriteJob](WriteJob.md)).
 - **The job keeps its entries** and what it found, so `state` and `_asdict()` do not depend on the registry: the next
   look of the drive forgets the entries of this one, `GET /host/drives/<drive>/job` still shows it. The files of a
   restore keep theirs as well ([File](File.md)).

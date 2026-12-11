@@ -47,6 +47,7 @@ class ReadJob:
         self._opened: bool = False
         self.validate: bool = True          # compare every file with its checksum; false only if the request says so
         self.ended: str = ""                # CANCELLED or ABORTED, once a request has ended the job
+        self._swapped: bool = False         # the leading TOC on the tape was another one than the look read
 
     # === STEP 1: THE TOCS ====================================================
 
@@ -67,6 +68,16 @@ class ReadJob:
             return text
         except (LookupError, ValueError):      # not read, not text, not JSON, not a tbkd TOC
             return ""
+
+    @staticmethod
+    def otherTape(read: str, seen: dict) -> str:
+        "Why the leading TOC that the read step `read` has read is not the one with the header `seen`, `\"\"` if it is: the tape was swapped"
+        text: str = ReadJob._text(read)
+        header: dict = TableOfContent.readHeader(text) if text else {}
+        if header == seen:
+            return ""
+        return ("The tape in the drive is not the one the look read (its leading TOC is " +
+                (str(header.get("fingerprint")) + " of " + str(header.get("created")) if header else "none") + ")")
 
     def look(self) -> List[str]:
         """
@@ -178,7 +189,7 @@ class ReadJob:
 
     def _closing(self) -> None:
         self._passphrase = ""       # also after a failure before the last TOC was looked at
-        if self.ended:              # a cancel: an abort does not get here
+        if self.ended or self._swapped:     # a cancel, or another tape: an abort does not get here
             for f in self.files:
                 if not self._readToItsEnd(f):
                     try:
@@ -262,10 +273,12 @@ class ReadJob:
             self.files = files
 
             d.Rewind(runlist=r)
-            d.Read("/dev/null", runlist=r, count=self.TOC_BLOCKS, affects="first TOC")      # known already, read past it
+            first: str = d.Read(runlist=r, count=self.TOC_BLOCKS, affects="first TOC")     # known already: the tape may have been swapped since
+            same: str = Job.Add(Command("true"), runlist=r, dependsOn=first, drive=d.id, prepare=lambda: self._sameTape(first),
+                                action="CHECK", affects="first TOC")
             decrypted: List[str] = []
-            for f in self.files:
-                decrypted.append(f.Read(d, f.path.path, runlist=r, blocksize=blocksize, checksum=True))   # decrypted and summed on the way, "" for an empty plain file
+            for f in self.files:        # in the order of the drive: the first waits for the check, the others for the first
+                decrypted.append(f.Read(d, f.path.path, runlist=r, dependsOn=same, blocksize=blocksize, checksum=True))   # decrypted and summed on the way, "" for an empty plain file
             step = d.Read(runlist=r, count=self.TOC_BLOCKS, affects="last TOC")
             self._lastRead: str = step
             self.lastToc: str = Job.Add(Command("true"), runlist=r, dependsOn=step, prepare=self._lastToc, drive=d.id,
@@ -338,6 +351,14 @@ class ReadJob:
             "files": [{"id": f.id, "path": f.path.relPath, "state": self._fileState(f), "messages": f.state_msg} for f in self.files],
             "steps": [e._asdict() for e in self._steps or self._look],     # those of `runlist`, each with its parents and progress
         }
+
+    def _sameTape(self, first: str) -> None:
+        "Runs before the first file is read: the leading TOC on the tape is still the one the look read"
+        other: str = self.otherTape(first, self.header)
+        if other:
+            self._swapped = True
+            self.messages.append(other + ": nothing was read, toc looks at it again")
+            raise RuntimeError(self.messages[-1])
 
     def _readFailure(self) -> str:
         "The first file whose read failed, with how far it came: a tape whose write was stopped ends inside a file. `\"\"` if none."

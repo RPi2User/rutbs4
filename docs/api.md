@@ -125,8 +125,8 @@ sequenceDiagram
 | `POST .../release`, `reserve` | `reservation()` | reads | yes | release or reserve, reservation | | yes |
 | `POST .../toc` | `toc()` | reads | yes | status, ready | rewind, read, rewind, check; the chip read anew | yes |
 | `GET .../job` | `job()` | reads | | | | 404 |
-| `POST .../write` | `write()` | reads | yes, twice; not while the source is scanned | status, ready | rewind, first TOC, per file checksum and write, last TOC, rewind, eject; the chip read anew | yes |
-| `POST .../restore` | `restore()` | reads | yes | | rewind, read past the first TOC, per file read and checksum, last TOC, check, compare, rewind, close | yes |
+| `POST .../write` | `write()` | reads | yes, twice; not while the source is scanned | status, ready | rewind, the first TOC read again and checked, rewind, first TOC, per file checksum and write, last TOC, rewind, eject; the chip read anew | yes |
+| `POST .../restore` | `restore()` | reads | yes | | rewind, the first TOC read again and checked, per file read and checksum, last TOC, check, compare, rewind, close | yes |
 | `POST .../format` | `format()` | reads | yes | status, ready | the chip read anew; rewind, BLANK TOC, rewind, check; the write of an empty chip | yes |
 | `POST .../benchmark` | `benchmark()` | reads | yes | status, ready | the chip read anew; per block size rewind and write; rewind | yes |
 | `POST .../cancel`, `abort` | `end()` | reads | yes | | a cancelled write: rewind, CANCELLED TOC, rewind | yes |
@@ -1565,7 +1565,7 @@ sequenceDiagram
         Note over H,K: 4. Asked again and queued, under the lock: nothing comes between the check and the job
         rect rgba(250,150,50,0.25)
                     H->>H: _looked(drive) again: the scan took its time
-                    H->>W: queue(fingerprint of the look)
+                    H->>W: queue(fingerprint and header of the look)
                     activate W
                         W->>W: _check(): files, they fit the tape
                         W->>D: requireTape()
@@ -1583,7 +1583,9 @@ sequenceDiagram
                         W->>+J: NewList(fingerprint): the job of the tape
                         J-->>W: JobBusy: a job of the tape runs
                         J->>-W: runlist
-                        W->>D: Rewind(), Write(first TOC, prepare _firstToc)
+                        W->>D: Rewind(), Read(first TOC), Rewind(): the tape may have been swapped since the look
+                        W->>J: Add(true, after the second rewind, prepare _sameTape): CHECK
+                        W->>D: Write(first TOC, after the CHECK, prepare _firstToc)
                         W->>F: queueWrite(): per file Validate() (the checksum), then Write(drive, after it)
                         F->>D: Write(file, through its encryption)
                         W->>D: Write(last TOC, always, prepare _lastToc), Rewind(always), Eject() if asked
@@ -1618,6 +1620,11 @@ sequenceDiagram
                 rect rgba(130,100,160,0.3)
                     J->>IO: rewind(nst), in a CallCommand thread
                     IO->>K: MTREW
+                    J->>K: dd if=nst bs=64K: the leading TOC, read again
+                    J->>IO: rewind(nst)
+                    IO->>K: MTREW
+                    J->>W: prepare: _sameTape(), the CHECK: the leading TOC is the one the look read
+                    W-->>J: another one, a tape swapped since: FAILED with a message, nothing is written, the closing rewind runs
                     J->>W: prepare: _firstToc(), the plan and the keys sealed, fed to dd
                     J->>K: dd of=nst bs=64K: the leading TOC
                     J->>K: openssl enc < file | dd of=nst: per file, after its checksum
@@ -1715,7 +1722,8 @@ sequenceDiagram
                         R->>+J: NewList(fingerprint): the job of the tape
                         J-->>R: JobBusy: a job of the tape runs; the target files made are removed
                         J->>-R: runlist
-                        R->>D: Rewind(), Read(/dev/null, first TOC): known already, read past it
+                        R->>D: Rewind(), Read(first TOC): known already, read again, the tape may have been swapped since the look
+                        R->>J: Add(true, after the read, prepare _sameTape): CHECK; every file read after it
                         R->>F: Read(drive, target, checksum) per file
                         F->>D: Read(): dd | openssl -d | tee target | openssl sha256
                         R->>D: Read(last TOC)
@@ -1753,7 +1761,9 @@ sequenceDiagram
                 rect rgba(130,100,160,0.3)
                     J->>IO: rewind(nst), in a CallCommand thread
                     IO->>K: MTREW
-                    J->>K: dd if=nst: past the leading TOC
+                    J->>K: dd if=nst: the leading TOC
+                    J->>R: prepare: _sameTape(), the CHECK: the leading TOC is the one the look read
+                    R-->>J: another one, a tape swapped since: FAILED with a message, no file is read, the close removes the target files
                     J->>K: dd if=nst | openssl -d > target, the checksum in the same pipe: per file
                     K-->>J: a read fails: FAILED, Reading file stopped after n of size bytes: the write was stopped, or the drive cannot read it
                     J->>K: dd if=nst: the trailing TOC

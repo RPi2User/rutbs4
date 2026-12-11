@@ -4,11 +4,13 @@ import uuid
 from typing import List
 
 from backend.Checksum import ChecksumType
+from backend.Command import Command
 from backend.Encryption import E_Mode
 from backend.Fingerprint import Fingerprint
 from backend.Folder import Folder
 from backend.Job import Entry, EntryState, Job
 from backend.Log import Log, LogEntry
+from backend.ReadJob import ReadJob
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_State
 from backend.TapeDrive import TapeDrive
 
@@ -65,6 +67,13 @@ class WriteJob:
         if tape.type.native_capacity and total > tape.type.native_capacity:
             raise ValueError("The files (" + str(total) + " bytes) do not fit the tape (" + str(tape.type.native_capacity) + " bytes)")
 
+    def _sameTape(self, read: str, seen: dict) -> None:
+        "Runs before anything is written: the leading TOC on the tape is still the one the look read"
+        other: str = ReadJob.otherTape(read, seen)
+        if other:
+            self.messages.append(other + ": nothing was written, toc looks at it again")
+            raise RuntimeError(self.messages[-1])
+
     def _firstToc(self) -> None:
         """Runs right before the first TOC is written: the plan and the keys, no checksum values (they are in the last TOC)."""
         self._written["leading"] = self.toc.seal(self.passphrase, checksums=False)
@@ -89,10 +98,11 @@ class WriteJob:
             self.messages.append(message)
             Log.get("TOC").error(LogEntry("KEEP", kind + " TOC", state="FAILED", details=(message,)))
 
-    def queue(self, fingerprint: str = "") -> List[str]:
+    def queue(self, fingerprint: str = "", seen: dict | None = None) -> List[str]:
         """
         Checks and queues everything. `fingerprint` is that of a look that is done (ReadJob, the REST path `toc`);
-        without one the leading TOC is read first and waited for (`Fingerprint.of()`).
+        without one the leading TOC is read first and waited for (`Fingerprint.of()`). `seen` is the header of the
+        leading TOC that look read: the job reads it again before it writes, and writes nothing on another tape.
         """
         if self.entries:
             raise RuntimeError("This job is queued already")
@@ -103,8 +113,13 @@ class WriteJob:
             r: str = Job.NewList(self.toc.header.fingerprint, self.runlist)
 
             self.drive.Rewind(runlist=r)                    # the first TOC does not wait for any checksum: the tape starts with the first file
-            self.firstToc = self.drive.Write(runlist=r, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK, affects="first TOC",
-                                              then=lambda: self._keep("leading"))
+            same: str = ""
+            if seen is not None:                            # the tape may have been swapped since the look: it is read again
+                read: str = self.drive.Read(runlist=r, count=ReadJob.TOC_BLOCKS, affects="first TOC")
+                same = Job.Add(Command("true"), runlist=r, dependsOn=self.drive.Rewind(runlist=r), drive=self.drive.id,
+                               prepare=lambda: self._sameTape(read, seen), action="CHECK", affects="first TOC")
+            self.firstToc = self.drive.Write(runlist=r, dependsOn=same, prepare=self._firstToc, blocksize=TapeDrive.TOC_BLOCK,
+                                              affects="first TOC", then=lambda: self._keep("leading"))
             self.folder.queueWrite(self.drive, r)                   # file by file: checksum, then encrypt and write in one pipe
             self.lastToc = self.drive.Write(runlist=r, always=True, prepare=self._lastToc, blocksize=TapeDrive.TOC_BLOCK, affects="last TOC",
                                              then=lambda: self._keep("trailing"))

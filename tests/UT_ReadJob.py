@@ -554,6 +554,26 @@ class UT_ReadJob(unittest.TestCase):
                              r"^Reading .+ stopped after \d+ of \d+ bytes \(.+\): the write of this tape was stopped, or the drive cannot read it$")
         print("DO_STOPPED_WRITE")
 
+    def test_DP_swappedTape(self) -> None:
+        """
+        A restore reads the leading TOC again before the first file: on another tape (swapped since the look) it reads
+        nothing, says so and removes the target files it made
+        """
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, _ = self._written(tmp)
+            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))
+            job.open()
+            self._toc(td, 0, change=lambda t: t["header"].update(fingerprint="another-tape"))     # swapped since the look
+            job.queue(self.PASSPHRASE)
+            self.assertTrue(job.wait(60))
+            self.assertEqual(job.state, "FAILED")
+            self.assertRegex(job._asdict()["messages"][0],
+                             r"^The tape in the drive is not the one the look read \(its leading TOC is another-tape of .+\): nothing was read")
+            reads: list = [e for f in job.files for phase, e in f.entries if phase is FileState.READ]
+            self.assertEqual([e.command.didRun for e in reads], [False] * 4)    # no file was read
+            self.assertEqual([n for _, _, names in os.walk(os.path.join(tmp, "out")) for n in names], [])
+        print("DP_SWAPPED_TAPE")
+
     def test_DF_wrongPassphraseAndBlocksize(self) -> None:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
             td, _ = self._written(tmp)

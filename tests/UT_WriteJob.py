@@ -474,5 +474,38 @@ class UT_WriteJob(unittest.TestCase):
             self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
         print("P_ABORT")
 
+    def test_Q_swappedTape(self) -> None:
+        """
+        A write after a look reads the leading TOC again before it writes: on another tape (swapped since the look) it
+        writes nothing and says so; on the same one it writes
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            td: TapeDrive = self._drive(tmp)
+            with open(td.path) as f:
+                seen: dict = TableOfContent.readHeader(f.read())               # what the look read
+            with open(td.path, "w") as f:
+                f.write(blankToc(td, "another-tape"))                           # swapped since
+            with open(td.path) as f:
+                other: str = f.read()
+            job: WriteJob = WriteJob(self._input(tmp), td, self.PASSPHRASE)
+            job.queue("ut-tape", seen=seen)
+            self.assertTrue(job.wait(60))
+            self.assertEqual(job.state, "FAILED")
+            self.assertRegex(job._asdict()["messages"][0],
+                             r"^The tape in the drive is not the one the look read \(its leading TOC is another-tape of .+\): nothing was written")
+            with open(td.path) as f:
+                self.assertEqual(f.read(), other)                               # untouched
+            self.assertEqual(self._log(tmp), ["rewind"] * 3)                    # before and after the read, and the closing one
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = self._drive(tmp)
+            with open(td.path) as f:
+                seen = TableOfContent.readHeader(f.read())
+            job = WriteJob(self._input(tmp), td, self.PASSPHRASE)
+            job.queue("ut-tape", seen=seen)
+            self.assertTrue(job.wait(60))
+            self.assertEqual(job.state, "COMPLETED", str(job))
+        print("Q_SWAPPED_TAPE")
+
 if __name__ == "__main__":
     unittest.main()
