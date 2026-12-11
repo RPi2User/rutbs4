@@ -19,7 +19,8 @@ tape from the entries.
 - **The state is what the queue holds for the drive** (`Job.Orders(id)`), whoever queued it: the running entry
   (`REWIND`, `WRITE`, ..., `READ_ATTRIBUTES` and `WRITE_ATTRIBUTES` for the chip, see
   [CartridgeMemory](CartridgeMemory.md)), else `QUEUED` while an entry waits, else `IDLE` or the failure of its last
-  finished step (`ERROR`, or for rewind, eject and load `NO_TAPE`, `BUSY`, `NOT_READY`, `UNLOADED`, `RESERVED`).
+  finished step (`ERROR`, or for rewind, eject and load `NO_TAPE`, `BUSY`, `NOT_READY`, `UNLOADED`, `RESERVED`),
+  with the reason in `error` ("WRITE failed: " and the last line of its STDERR).
   `Job.Occupied()` sees the same entries, so a drive that refuses for its orders never says `IDLE`. The next good step
   clears a failure, and so does another tape: what a step found belongs to the tape it found it with. A failed chip
   step is the chip's error, not the drive's.
@@ -86,7 +87,6 @@ line of the call, for SCSI the sense), reservations, tape changes; the detail is
 - Not tried: a rewind from the end of a full LTO-8 tape; what is left of a reservation after a power cycle.
 - After an eject the drive says `NO_TAPE` until it is asked again, although the cartridge is still in (`UNLOADED`):
   `_takeOver()` sets an empty `Tape()`.
-- A failed step leaves the drive `ERROR` with an empty `error`; the reason is only in `command.stderr`.
 - `EXPECTED_MS` of a rewind (90 s) is too long for a tape with little on it: the progress ends at about 0.4.
 - From the API diagrams ([findings](../api.md#findings)): 1, the asks hold `Job.lock`; 3, `state` and `tape` refresh
   on every read (each refresh walks the queue once for the orders); 7, `RESERVED` is never reached by a step.

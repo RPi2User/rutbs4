@@ -83,6 +83,7 @@ class TapeDrive:
         self.command: Command | None = None             # the last Command of the drive
         self.entries: List[Tuple[TD_State, Entry]] = [] # (step, its Job entry) until the result is taken over, in the order added
         self._failed: TD_State | None = None            # what the last finished step found, None if it went well
+        self._why: str = ""                             # and why, what `error` shows while the drive says so
         self._state: TD_State = TD_State.IDLE
         self._gather: bool = False                      # a load finished while orders were waiting: ask what tape it is when the drive is idle
         self.refreshDrive()
@@ -247,7 +248,7 @@ class TapeDrive:
                     break           # it waits or runs, and the steps behind it run after it
                 done += 1
                 if entry.state is EntryState.COMPLETED:
-                    self._failed = None
+                    self._failed, self._why = None, ""
                     self._takeOver(step)
                     continue
                 if entry.ended or not entry.command.didRun:
@@ -255,6 +256,8 @@ class TapeDrive:
                         self._tape.moved()      # ended on request: where the tape stands is not known
                     continue
                 self._failed = self._failure(step, entry.command.exitCode)
+                said: List[str] = entry.command.errorLines() or entry.command.status_msg
+                self._why = step.name + " failed: " + (said[-1].strip() if said else "exit code " + str(entry.command.exitCode))
                 log.error(LogEntry(step.name, self.id, state="FAILED", exit_code=entry.command.exitCode,
                                    details=(self._failed.name, *entry.command.status_msg),
                                    stderr=entry.command.errorLines()[-1].strip() if entry.command.errorLines() else ""))
@@ -348,7 +351,7 @@ class TapeDrive:
         if not reread and (found.state, found.type.type, found.write_protect) == (self._tape.state, self._tape.type.type, self._tape.write_protect):
             return
         self._tape = found
-        self._failed = None             # what the last step found belongs to the tape it found it with
+        self._failed, self._why = None, ""      # what the last step found belongs to the tape it found it with
         if self._tape.state is not known:
             log.log(logging.DEBUG if known is E_Tape.UNKNOWN else logging.INFO,
                     LogEntry("CHANGE", self.id, change=(known.name, self._tape.state.name)))
@@ -410,7 +413,7 @@ class TapeDrive:
                 "model": self.model,
                 "serial": self.serial },
             "state": self.state.name,
-            "error": self.error,
+            "error": self.error or (self._why if self._state is self._failed else ""),
             "blocksize": self.blocksize,
             "reservation": self.reservation,
             "tape": self.tape._asdict(),

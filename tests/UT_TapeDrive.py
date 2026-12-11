@@ -110,14 +110,16 @@ class UT_TapeDrive(unittest.TestCase):
         print("C_TEMPLATE")
 
     def test_D_errorUntilNextGoodStep(self) -> None:
+        "A failed step leaves the drive ERROR, with the reason in `error`, until the next step goes well"
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             self.assertTrue(Job.Wait([td.Write(os.path.join(tmp, "does-not-exist"))], 10))
             self.assertEqual(td.state, TD_State.ERROR)
+            self.assertRegex(td._asdict()["error"], r"^WRITE failed: .*does-not-exist")       # the reason, not only the state
 
             td.rewindCommand = Command("true")
             self.assertTrue(Job.Wait([td.Rewind()], 10))
-            self.assertEqual(td.state, TD_State.IDLE)
+            self.assertEqual((td.state, td._asdict()["error"]), (TD_State.IDLE, ""))
         print("D_ERROR_CLEARED")
 
     def test_F_blocksizes(self) -> None:

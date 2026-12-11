@@ -9,7 +9,7 @@ asked: `FakeTapeDrive` and faked ioctls.
 | `AB_neverCreatesTheDevice` | with the drive gone, `dd` fails and creates no regular file of its name | it filled memory with a fake `/dev/nst0` once |
 | `B_stateIsDerived` | `IDLE`, `QUEUED`, `IDLE`; after a write not at begin of tape, after a rewind at its begin and `ONLINE` | |
 | `C_overrideIsATemplate` | a replaced command is a template, every step gets its own | one command per run |
-| `D_errorUntilNextGoodStep` | a failed step is `ERROR` until the next good one | |
+| `D_errorUntilNextGoodStep` | a failed step is `ERROR` with the reason in `error` ("WRITE failed: ...") until the next good one, which clears both | the state alone did not say why |
 | `E_asdictIsJson` | JSON with indent | |
 | `F_blocksizes` | what is a block size and what is refused (`1K; reboot`, `$(x)`, ...); a TOC is always 64K | the block size comes from a clear text header into a command |
 | `G_rewindAnswers` | no tape, busy, anything else: the state of the drive; the next good rewind says `ONLINE`; a `dd` with the same exit code is a plain error | a rewind is the question to the drive |

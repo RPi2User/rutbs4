@@ -864,7 +864,7 @@ sequenceDiagram
             activate D
                 D->>D: the entry of the step, kept: the registry may have forgotten it
                 D-->>D: FAILED or KILLED
-                D-->>D: state NO_TAPE, BUSY, NOT_READY, UNLOADED or ERROR, a new Tape on NO_TAPE
+                D-->>D: state NO_TAPE, BUSY, NOT_READY, UNLOADED or ERROR, error says why, a new Tape on NO_TAPE
                 D-->>L: TAPE REWIND FAILED (ERROR)
                 D->>D: COMPLETED
                 D->>TP: rewound(): at its begin, ONLINE
@@ -1022,7 +1022,7 @@ sequenceDiagram
             activate D
                 D->>D: the entry of the step, kept: the registry may have forgotten it
                 D-->>D: FAILED or KILLED
-                D-->>D: state NO_TAPE, BUSY or ERROR, a new Tape on NO_TAPE
+                D-->>D: state NO_TAPE, BUSY or ERROR, error says why, a new Tape on NO_TAPE
                 D-->>L: TAPE EJECT FAILED (ERROR)
                 D->>D: COMPLETED
                 D->>L: TAPE EJECT COMPLETED (INFO)
@@ -1181,7 +1181,7 @@ sequenceDiagram
             activate D
                 D->>D: the entry of the step, kept: the registry may have forgotten it
                 D-->>D: FAILED or KILLED
-                D-->>D: state NO_TAPE, BUSY or ERROR, a new Tape on NO_TAPE
+                D-->>D: state NO_TAPE, BUSY or ERROR, error says why, a new Tape on NO_TAPE
                 D-->>L: TAPE LOAD FAILED (ERROR)
                 D->>D: COMPLETED
                 D->>L: TAPE LOAD COMPLETED (INFO)
