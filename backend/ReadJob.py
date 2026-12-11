@@ -22,6 +22,7 @@ class ReadJob:
     """
 
     TOC_BLOCKS: int = 4096      # a TOC is read at most that many blocks long (256 MiB of 64K blocks)
+    BIG_BLOCKS: str = "Cannot allocate memory"     # what dd says (LC_ALL=C) of a block larger than its buffer
     UNCHECKED: str = "The files were not compared with their checksums: validate was false"
     ENDED: dict = {"CANCELLED": "Cancelled on request: the files read to their end are kept, unchecked; the others were removed",
                    "ABORTED": "Aborted on request: the files in the target must not be trusted"}
@@ -112,7 +113,11 @@ class ReadJob:
         text: str = "" if failed else self._text(self._look[1].id)
         header: dict = TableOfContent.readHeader(text) if text else {}
         if not text:
-            self.messages.append("Cannot read the first TOC: " + (self._failure(self._look) if failed else "the first tape file is not a tbkd TOC"))
+            why: str = self._failure(self._look) if failed else "the first tape file is not a tbkd TOC"
+            if self.BIG_BLOCKS in why:
+                why = ("the first tape file is not a tbkd TOC, its blocks are larger than " + TapeDrive.TOC_BLOCK +
+                       " (a block size benchmark writes such)")
+            self.messages.append("Cannot read the first TOC: " + why)
         elif not header.get("fingerprint"):
             self.messages.append("The first TOC has no fingerprint")
         else:

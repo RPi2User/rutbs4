@@ -1415,7 +1415,7 @@ sequenceDiagram
                     R->>J: Failed(runlist), the output of the read
                     R->>TOC: readHeader(text)
                     TOC-->>R: not a tbkd TOC
-                    R-->>R: FAILED: Cannot read the first TOC, and why (the step that failed, or no TOC)
+                    R-->>R: FAILED: Cannot read the first TOC, and why (the step that failed, blocks larger than 64K, or no TOC)
                     TOC->>R: header
                     R-->>R: FAILED: The first TOC has no fingerprint
                     R->>D: tape.cartridgeMemory: the fingerprint of the chip

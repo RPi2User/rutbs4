@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 
 # Module imports
 from backend.Checksum import ChecksumType
@@ -389,6 +390,13 @@ class UT_ReadJob(unittest.TestCase):
                 self.assertEqual((data["state"], data["header"], len(data["messages"])), ("FAILED", {}, 1), why)
                 self.assertEqual(job.fingerprint, "")
                 self.assertTrue(data["messages"][0].startswith("Cannot read the first TOC: " + why), data["messages"])
+            # blocks larger than a TOC block, as a benchmark writes them: dd says ENOMEM, the look says what it means
+            enomem = staticmethod(lambda entries: "dd: error reading '/dev/nst0': Cannot allocate memory")
+            with unittest.mock.patch.object(ReadJob, "_failure", enomem):
+                job = ReadJob(td)
+                self.assertTrue(Job.Wait(job.look(), 60))
+            self.assertEqual(job.messages, ["Cannot read the first TOC: the first tape file is not a tbkd TOC, its blocks are "
+                                            "larger than 64K (a block size benchmark writes such)"])
         print("DI_LOOK")
 
     def test_DJ_afterTheLook(self) -> None:

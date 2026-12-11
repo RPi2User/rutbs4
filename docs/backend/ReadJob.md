@@ -22,7 +22,9 @@ queue():  rewind → leading TOC → same tape? → per file: read, decrypt, che
   look waited for (the command line programs, [Fingerprint](Fingerprint.md)).
 - **The leading TOC must be read cleanly**, or the tape is not used: the job is `FAILED` with the reason (`open()`
   raises `RuntimeError` with it). That is no failure of a step, so it is not in the error archive; the tape needs a
-  format. A cartridge memory with another fingerprint is reported in `messages` and the log, and stops nothing.
+  format. A first block larger than a TOC block makes `dd` say "Cannot allocate memory"; the reason then says what
+  that means: the tape file is no TOC (a block size benchmark leaves such a tape). A cartridge memory with another
+  fingerprint is reported in `messages` and the log, and stops nothing.
 - **The look says which tape it was**: `fingerprint` (that of the chip if it has one, else of the leading TOC, as
   [Fingerprint](Fingerprint.md) `of()` decides) and `tape`, the object the drive described. The drive replaces that
   object when it finds another tape (eject, load, a change the heartbeat sees), so a write after the look can tell

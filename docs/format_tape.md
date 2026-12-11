@@ -25,6 +25,7 @@ A job refused with `Cannot read the first TOC: ...` means one of:
 |-------|------------|
 | a new or erased tape (`Input/output error`, the drive says BLANK CHECK) | format it |
 | a tape of somebody else, or with data of tbk v3 | change it, or format it if its data may go |
+| `its blocks are larger than 64K`, as after a block size benchmark | format it |
 | a drive or media error | check the drive first; the tape may hold data |
 
 Making a tape blank again (destroys the data; the chip keeps its fingerprint): stop tbkd, then
