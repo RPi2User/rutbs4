@@ -1473,7 +1473,7 @@ sequenceDiagram
                         R->>R: of a benchmark: the rate per block size and the pick, from the progress of dd; each row names its write (id)
                         R->>R: steps: every entry it keeps, as in /host/jobs, the look's or the restore's, of a format also the write of the chip
                         R-->>R: what a step waits for: its depends_on and wait_for are ids in the same steps, with state and command.progress, elapsed_ms, io
-                        R->>H: runlist, state, drive; of a look or restore target, validate, header, messages, files; of a write source, encryption, checksum, fingerprint, messages, files; of a format fingerprint, header, messages; of a benchmark ideal_mib_s, bytes_per_candidate, results, blocksize, note; last steps
+                        R->>H: runlist, state, drive; of a look or restore target, validate, header, messages, files; of a write source, encryption, checksum, fingerprint, messages, files; of a format fingerprint, header, messages; of a benchmark ideal_mib_s, bytes_per_candidate, results, blocksize, note, messages; last steps
                     deactivate R
     end
     rect rgba(128,128,128,0.12)
@@ -2069,8 +2069,9 @@ sequenceDiagram
             activate B
                 B->>B: the rate of each write that completed: the slope of the progress of dd, without the first 20 s and the last 5 s
                 B->>B: the pick: the smallest block size with 90 % of the ideal rate, 64K only if nothing bigger works
-                B-->>B: FAILED: nothing could be measured, the note says so, the pick is 128K
-                B->>H: runlist, state, drive, ideal_mib_s, bytes_per_candidate, results, blocksize, note
+                B-->>B: FAILED: nothing could be measured, the note says so, the pick is 128K, messages what the first write said
+                B-->>B: CANCELLED, ABORTED: messages says so, and that the tape needs a format
+                B->>H: runlist, state, drive, ideal_mib_s, bytes_per_candidate, results, blocksize, note, messages
             deactivate B
         end
     end

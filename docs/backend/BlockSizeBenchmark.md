@@ -52,9 +52,11 @@ BlockSizeBenchmark.pick(results, ideal)     # the rule alone
 
 `str(bench)` is the table: block size, state, MiB/s, percent of the ideal rate, and the pick. `state` is `NEW`,
 `RUNNING`, then `COMPLETED`, or `FAILED` when no candidate could be measured (no tape, every write refused): `note`
-says so and the pick is the default; `CANCELLED` or `ABORTED` when a request ended it. `_asdict()`: `runlist`, `state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`,
-`results` (`blocksize`, `id` of its write, `state`, `mib_s`, `percent_of_ideal`), `blocksize`, `note`, `steps` (the
-rewinds and writes, as `Entry._asdict()`): a candidate that waits shows its rewind there and how far it is.
+says so and the pick is the default; `CANCELLED` or `ABORTED` when a request ended it. `_asdict()`: `runlist`,
+`state`, `drive`, `ideal_mib_s`, `bytes_per_candidate`, `results` (`blocksize`, `id` of its write, `state`, `mib_s`,
+`percent_of_ideal`), `blocksize`, `note`, `messages` (as the other jobs: a request that ended it and that the tape
+needs a format, or what the first write said when nothing was measured), `steps` (the rewinds and writes, as
+`Entry._asdict()`): a candidate that waits shows its rewind there and how far it is.
 
 ## Research results
 

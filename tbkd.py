@@ -311,7 +311,7 @@ def get_host_drive_job(drive: int) -> Response:
           TOC), messages, files (id, path, state, messages). write: runlist, state, source, encryption, checksum,
           fingerprint, drive, messages, files. format: runlist, state, drive, fingerprint, header (of the BLANK TOC),
           messages. benchmark: runlist, state, drive, ideal_mib_s, bytes_per_candidate, results (blocksize, id of its
-          write in steps, state, mib_s, percent_of_ideal), blocksize (the pick), note. All of them last: steps
+          write in steps, state, mib_s, percent_of_ideal), blocksize (the pick), note, messages. All of them last: steps
       204:
         description: the drive had no request since tbkd started
       404:

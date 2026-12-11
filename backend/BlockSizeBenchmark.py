@@ -150,6 +150,18 @@ class BlockSizeBenchmark:
     def note(self) -> str:
         return self.pick(self.results, self.drive.tape.type.native_rate)[1]
 
+    def _says(self) -> List[str]:
+        "What the client is told once it is done: that a request ended it, or why nothing was measured"
+        state: str = self.state
+        if state in {"CANCELLED", "ABORTED"}:
+            return [state.capitalize() + " on request: what was measured before is kept, the tape needs a format"]
+        if state == "FAILED":
+            for _, entry in self.steps:
+                said: List[str] = entry.command.errorLines()
+                if entry.state is EntryState.FAILED and said:
+                    return ["Nothing was measured, the first write said: " + said[-1].strip()]
+        return []
+
     def _asdict(self) -> dict:
         ideal: int = self.drive.tape.type.native_rate
         results: Dict[int, float] = self.results
@@ -170,6 +182,7 @@ class BlockSizeBenchmark:
             "results": table,
             "blocksize": self.blocksize,
             "note": self.note,
+            "messages": self._says(),
             "steps": [e._asdict() for e in self._steps],        # each with its parents (depends_on) and progress
         }
 

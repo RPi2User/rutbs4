@@ -137,6 +137,7 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
             self.assertEqual(bench.blocksize, "128K")
             self.assertEqual(bench.note, BlockSizeBenchmark.NOTHING)
             self.assertEqual([r["state"] for r in bench._asdict()["results"]], ["FAILED", "FAILED"])
+            self.assertRegex(bench._asdict()["messages"][0], "^Nothing was measured, the first write said: dd: .*No such file")
         print(".F_FAILING")
 
     def test_G_refused(self) -> None:
@@ -207,6 +208,8 @@ class UT_BlockSizeBenchmark(unittest.TestCase):
                 self.assertEqual(bench.state, "ABORTED" if abort else "CANCELLED")
                 self.assertEqual(list(bench.results), [256 * KiB])
                 self.assertEqual([r["state"] for r in bench._asdict()["results"]], ["COMPLETED", "FAILED", "FAILED"])
+                self.assertEqual(bench._asdict()["messages"], [("Aborted" if abort else "Cancelled") +
+                                                               " on request: what was measured before is kept, the tape needs a format"])
                 self.assertEqual(self._rewinds(tmp), 2 if abort else 3)        # before the first two, and the last one after a cancel
                 self.assertRaisesRegex(ValueError, "not running", bench.cancel)
         self.assertEqual(Job.Run(Command("pgrep -x -f 'sleep 30'")).stdout, [])
