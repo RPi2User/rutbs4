@@ -32,6 +32,10 @@ What was run on the real drives, beyond the unit tests.
   refused (409) and makes no file. A cancelled benchmark keeps what it measured and says so; a cancelled `toc`
   rewinds.
 - A released drive (2026-12-11): every path of the drive is 409 until `reserve`.
+- A tape change behind tbkd, as a library makes it (2026-12-11, LOAD UNLOAD with IMMED through SG_IO, the API asked
+  every second): tbkd keeps running (same process, no restart), every answer within 0.5 s. The heartbeat follows
+  `ONLINE` → `NOT_READY` → `UNLOADED` → `NOT_READY` → `ONLINE`, one `CHANGE` in the log each; `toc` is 409 with the
+  reason meanwhile ("not ready", "not loaded"), then 202 and `OPEN`.
 
 ## LTO-8 (IBM ULT3580-HH8, SAS, two paths)
 
