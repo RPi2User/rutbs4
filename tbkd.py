@@ -180,7 +180,7 @@ def post_host_drive_rewind(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive is released, the drive has orders, no tape, the cartridge is not loaded, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, no tape, the cartridge is not loaded, the drive is not ready)
     """
     return host.rewind(drive)
 
@@ -200,7 +200,7 @@ def post_host_drive_eject(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive is released, the drive has orders, no tape, the cartridge is unloaded already, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, no tape, the cartridge is unloaded already, the drive is not ready)
     """
     return host.eject(drive)
 
@@ -220,7 +220,7 @@ def post_host_drive_load(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive is released, the drive has orders, a tape is loaded, no cartridge, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, a tape is loaded, no cartridge, the drive is not ready)
     """
     return host.load(drive)
 
@@ -285,7 +285,7 @@ def post_host_drive_toc(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the host runs, no tape, the cartridge is not loaded, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the host runs, no tape, the cartridge is not loaded, the drive is not ready)
     """
     return host.toc(drive)
 
@@ -440,7 +440,7 @@ def post_host_drive_format(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
+        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is not ready, write protected)
     """
     return host.format(drive)
 
@@ -486,7 +486,7 @@ def post_host_drive_benchmark(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
+        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is not ready, write protected)
     """
     return host.benchmark(drive, request.get_json(silent=True) if request.get_data() else {})     # no body: the defaults
 

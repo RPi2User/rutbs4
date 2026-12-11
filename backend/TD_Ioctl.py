@@ -266,7 +266,7 @@ class TD_Ioctl:
     def _whyNotReady(device: str) -> int:
         """
         The exit code of a rewind refused with EIO: the sense if the drive gives one we know, else NOT_READY if the driver
-        says neither online nor "no tape" (loading or unloading); 0 for an ordinary error.
+        says neither online nor "no tape" (loading or unloading, or a fault); 0 for an ordinary error.
         """
         try:
             answer: dict = TD_Ioctl.ready(device)

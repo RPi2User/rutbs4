@@ -163,7 +163,7 @@ class Host:
             refusal: str = self._orders(drive) or {
                 E_Tape.NO_TAPE: "no tape in the drive",
                 E_Tape.UNLOADED: "the cartridge is not loaded",
-                E_Tape.NOT_READY: "the drive is loading or unloading a tape",
+                E_Tape.NOT_READY: "the drive is not ready: loading or unloading a tape, or a fault",
             }.get(self._tapeNow(drive), "")
             if not refusal:
                 drive.Rewind()
@@ -178,7 +178,7 @@ class Host:
             refusal: str = self._orders(drive) or {
                 E_Tape.NO_TAPE: "no tape in the drive",
                 E_Tape.UNLOADED: "the cartridge is unloaded already",
-                E_Tape.NOT_READY: "the drive is loading or unloading a tape",
+                E_Tape.NOT_READY: "the drive is not ready: loading or unloading a tape, or a fault",
             }.get(self._tapeNow(drive), "")
             if not refusal:
                 drive.Eject()
@@ -194,7 +194,7 @@ class Host:
                 E_Tape.ONLINE: "a tape is loaded",
                 E_Tape.WRITE_PROTECT: "a tape is loaded",
                 E_Tape.NO_TAPE: "no cartridge in the drive",
-                E_Tape.NOT_READY: "the drive is loading or unloading a tape",
+                E_Tape.NOT_READY: "the drive is not ready: loading or unloading a tape, or a fault",
             }.get(self._tapeNow(drive), "")
             if not refusal:
                 drive.Load()

@@ -818,7 +818,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 4. The answer, the rewind is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Rewind refused: the drive is released, the drive has orders, no tape, not loaded, loading or unloading (kept)
+                    H-->>T: 409 Rewind refused: the drive is released, the drive has orders, no tape, not loaded, not ready (kept)
                     H->>T: 202 Rewind queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -978,7 +978,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 4. The answer, the eject is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Eject refused: the drive is released, the drive has orders, no tape, unloaded already, loading or unloading (kept)
+                    H-->>T: 409 Eject refused: the drive is released, the drive has orders, no tape, unloaded already, not ready (kept)
                     H->>T: 202 Eject queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1138,7 +1138,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 4. The answer, the load is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Load refused: the drive is released, the drive has orders, a tape is loaded, no cartridge, loading or unloading (kept)
+                    H-->>T: 409 Load refused: the drive is released, the drive has orders, a tape is loaded, no cartridge, not ready (kept)
                     H->>T: 202 Load queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1357,7 +1357,7 @@ sequenceDiagram
                             end
                             D->>D: Tape.of(status, sense), always anew; ONLINE or WRITE_PROTECT: chip read queued
                             D-->>L: TAPE JOB REFUSED (WARNING)
-                            D-->>R: ValueError: no tape, not loaded, loading or unloading
+                            D-->>R: ValueError: no tape, not loaded, not ready
                         deactivate D
                         R->>+J: NewList(host/drive id): a list of the drive, the fingerprint is not known yet
                         J-->>R: JobBusy: another look of the drive runs
@@ -1376,7 +1376,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 3. The answer, the look is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 TOC refused: the drive is released, the drive has orders, its job is still running, another look of the drive runs, no tape, not loaded, loading or unloading (kept)
+                    H-->>T: 409 TOC refused: the drive is released, the drive has orders, its job is still running, another look of the drive runs, no tape, not loaded, not ready (kept)
                     H->>T: 202 TOC queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1583,7 +1583,7 @@ sequenceDiagram
                                 IO->>-D: the tape
                             end
                             D->>D: Tape.of(status, sense), always anew; ONLINE or WRITE_PROTECT: chip read queued
-                            D-->>W: ValueError: no tape, not loaded, loading or unloading
+                            D-->>W: ValueError: no tape, not loaded, not ready
                         deactivate D
                         W-->>H: ValueError: no files, write protected, the files do not fit
                         W->>+J: NewList(fingerprint): the job of the tape
@@ -1859,7 +1859,7 @@ sequenceDiagram
                             D->>CM: read()
                             CM->>J: Add(READ_ATTRIBUTES), queued: it is done when the drive gets to the TOC
                             D-->>L: TAPE JOB REFUSED (WARNING)
-                            D-->>FJ: ValueError: no tape, not loaded, loading or unloading
+                            D-->>FJ: ValueError: no tape, not loaded, not ready
                         deactivate D
                         FJ-->>H: ValueError: write protected
                         FJ->>+J: NewList(host/drive id): a list of the drive, the drives format side by side
@@ -1879,7 +1879,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 3. The answer, the format is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Format refused: the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
+                    H-->>T: 409 Format refused: the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, not ready, write protected (kept)
                     H->>T: 202 Format queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -2009,7 +2009,7 @@ sequenceDiagram
                     H->>B: queue()
                     activate B
                         B->>D: requireTape(): the tape found above
-                        D-->>B: ValueError: no tape, not loaded, loading or unloading
+                        D-->>B: ValueError: no tape, not loaded, not ready
                         B-->>H: ValueError: write protected
                         B->>+J: NewList(host/drive id): a list of the drive, the drives measure side by side
                         J-->>B: JobBusy: another job of the drive runs (the check of a look)
@@ -2030,7 +2030,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 3. The answer, the benchmark is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Benchmark refused: the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
+                    H-->>T: 409 Benchmark refused: the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, not ready, write protected (kept)
                     H->>T: 202 Benchmark queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)

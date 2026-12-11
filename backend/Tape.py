@@ -10,7 +10,7 @@ class E_Tape(Enum):
     WRITE_PROTECT = 1
     ONLINE = 2
     UNKNOWN = 3         # the drive does not tell, a rewind will (see TapeDrive)
-    NOT_READY = 4       # the drive loads or unloads a tape right now
+    NOT_READY = 4       # the drive is not ready: it loads or unloads a tape, or has a fault
     UNLOADED = 5        # a cartridge is in the drive, but unloaded (after an eject, until it is taken out): `TapeDrive.Load()`
 
 class Tape():
@@ -67,7 +67,7 @@ class Tape():
     def refusal(self) -> str:
         "Why a job cannot start with this tape, `\"\"` if it can. An `UNKNOWN` tape is no reason to refuse."
         return {E_Tape.NO_TAPE: "No tape in the drive",
-                E_Tape.NOT_READY: "The drive is loading or unloading a tape",
+                E_Tape.NOT_READY: "The drive is not ready: loading or unloading a tape, or a fault",
                 E_Tape.UNLOADED: "The cartridge in the drive is not loaded"}.get(self.state, "")
 
     def _asdict(self) -> dict:

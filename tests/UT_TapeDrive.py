@@ -628,7 +628,7 @@ class UT_TapeDrive(unittest.TestCase):
                         raise OSError(errno.EIO, "refused")
                 fcntl.ioctl = refusing        # type: ignore
 
-                # EIO of a rewind, a drive that says nothing: loading or unloading (neither ready nor empty), or an ordinary error
+                # EIO of a rewind, a drive that says nothing: not ready (neither online nor empty), or an ordinary error
                 def silent(device):
                     raise TD_Error(1, "no sense")
                 TD_Ioctl.ready = silent                                                         # type: ignore
@@ -672,7 +672,7 @@ class UT_TapeDrive(unittest.TestCase):
         loading: TapeDrive = drive(online=False, density=0, beginOfTape=False)
         self.assertEqual(loading.tape.state, E_Tape.NOT_READY)
         loading.refreshTape = lambda: None                                  # type: ignore
-        with self.assertRaisesRegex(ValueError, "loading or unloading"):
+        with self.assertRaisesRegex(ValueError, "not ready"):
             loading.requireTape()
         for density, version in ((0x40, "LTO_1"), (0x46, "LTO_4"), (0x58, "LTO_5"), (0x5E, "LTO_8"), (0x60, "LTO_9")):
             self.assertEqual(drive(density=density).tape.type.type.name, version)

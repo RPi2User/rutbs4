@@ -149,7 +149,7 @@ class UT_Tape(unittest.TestCase):
         t.loaded()
         self.assertFalse(t.begin_of_tape)
 
-        for state, word in ((E_Tape.NO_TAPE, "No tape"), (E_Tape.NOT_READY, "loading or unloading"), (E_Tape.UNLOADED, "not loaded")):
+        for state, word in ((E_Tape.NO_TAPE, "No tape"), (E_Tape.NOT_READY, "not ready"), (E_Tape.UNLOADED, "not loaded")):
             t.state = state
             self.assertIn(word, t.refusal())
         for state in (E_Tape.UNKNOWN, E_Tape.ONLINE, E_Tape.WRITE_PROTECT):

@@ -11,7 +11,7 @@ little about that, so the state is kept in software: the steps of the drive tell
 
 - **Only a rewind says "begin of tape".** After a load the driver is unsure (measured), after a read or write the
   tape is somewhere.
-- **The driver's answer is a hint.** A drive that is neither online nor empty is loading or unloading; the sense of
+- **The driver's answer is a hint.** A drive that is neither online nor empty is not ready: it loads or unloads, or has a fault; the sense of
   TEST UNIT READY tells "really empty" and "cartridge in, not loaded" apart where the drive gives one.
 - **`UNKNOWN` is not a refusal.** A drive that does not answer (busy, hung, no real drive) leaves the tape
   `UNKNOWN`; the next good rewind makes it `ONLINE`.
@@ -21,7 +21,7 @@ little about that, so the state is kept in software: the steps of the drive tell
 | State | Meaning | Job |
 |-------|---------|-----|
 | `NO_TAPE` | no cartridge | refused: "No tape in the drive" |
-| `NOT_READY` | the drive loads or unloads | refused: "The drive is loading or unloading a tape" |
+| `NOT_READY` | the drive loads or unloads, or has a fault | refused: "The drive is not ready: loading or unloading a tape, or a fault" |
 | `UNLOADED` | a cartridge is in, but unloaded (after an eject); `TapeDrive.Load()` brings it back | refused |
 | `UNKNOWN` | the drive did not say | accepted |
 | `ONLINE` | ready | accepted |

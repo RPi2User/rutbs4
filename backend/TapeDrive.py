@@ -31,7 +31,7 @@ class TD_State(Enum):
     ERROR = -1      # the last finished order failed
     NO_TAPE = -2    # the last rewind / eject found no tape
     BUSY = -3       # the last rewind / eject found the device opened by somebody else
-    NOT_READY = -4  # the last rewind found the drive loading or unloading a tape
+    NOT_READY = -4  # the last rewind found the drive not ready: loading or unloading a tape, or a fault
     UNLOADED = -5   # the last rewind found a cartridge in the drive that is not loaded
     RESERVED = -6   # the last order was refused: somebody else holds the reservation of the drive
 
