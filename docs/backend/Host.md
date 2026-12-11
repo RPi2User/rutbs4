@@ -44,6 +44,8 @@ end.
   `UNKNOWN` (the drive does not say) is no reason to refuse, as for a job. While the drive has orders every step is
   refused and the drive is not asked; queued, the step would run after the job, long after the operator asked. An
   allowed step is queued and answered at once (202); the state of the drive shows how it went.
+- **A refusal reads "X refused: " and one clause** in lower case, whichever module gave the reason (`_clause()` drops
+  an `[ERROR]` tag and the capital, not that of a name such as TOC).
 - **The last answer is kept** in `response` and shown in the status, except for heartbeat, status, a single drive,
   the job of a drive, jobs, errors and log (polled or big).
 - Nothing is redacted: file names and paths are in the answers (bring your own security).
@@ -157,8 +159,6 @@ Besides:
   tape; but `GET` of the drive shows the old look until then.
 - The benchmark inside the format, its pick in the header of the `BLANK` TOC, and `write` taking the block size from
   that header ([BlockSizeBenchmark](BlockSizeBenchmark.md)).
-- The reasons in the answers come from several modules in their own style: `Tape.refusal()` begins with a capital
-  ("No tape in the drive"), `Folder` puts `[ERROR]` in front ("Write refused: [ERROR] Scanning ..."). One style.
 - From the API diagrams ([findings](../api.md#findings)): 1, `Job.lock` is held while the drive answers; 5, rewind,
   eject and load as one method (toc is a fourth with its own rule); 6, `Occupied()` checked once; 10, the name of
   `heartbeat()`.

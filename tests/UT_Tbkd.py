@@ -125,7 +125,7 @@ class UT_Tbkd(unittest.TestCase):
         self.assertEqual(self.client.post("/host/drives/0/release").get_data(as_text=True), "Drive released")
         self.assertEqual(self.client.post("/host/drives/0/reserve").get_data(as_text=True), "Drive reserved")
         self.assertEqual(self.client.get("/host/drives/0/job").status_code, 204)                 # no request yet
-        self.assertEqual(self.client.post("/host/drives/0/toc").get_data(as_text=True), "TOC refused: The cartridge in the drive is not loaded")
+        self.assertEqual(self.client.post("/host/drives/0/toc").get_data(as_text=True), "TOC refused: the cartridge in the drive is not loaded")
         tape.state = E_Tape.ONLINE
         self.assertEqual(self.client.post("/host/drives/0/toc").get_data(as_text=True), "TOC queued")
         job = self.client.get("/host/drives/0/job").get_json()

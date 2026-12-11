@@ -585,7 +585,7 @@ class UT_Host(unittest.TestCase):
 
         drive._tape.state = E_Tape.NO_TAPE
         refused = host.toc(0)
-        self.assertEqual((refused.status_code, refused.get_data(as_text=True)), (409, "TOC refused: No tape in the drive"))
+        self.assertEqual((refused.status_code, refused.get_data(as_text=True)), (409, "TOC refused: no tape in the drive"))
         self.assertIs(host.response, refused)
         self.assertEqual((Job.queue, host.job(0).status_code), ([], 204))
 
@@ -678,7 +678,7 @@ class UT_Host(unittest.TestCase):
         self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
         look = host.requests[drive.id][1]
         looked: list = list(Job.queue)
-        self.assertTrue(said(host.write(0, {"source": os.path.join(self.tmp, "none"), "passphrase": "x"}))[1].startswith("Write refused: [ERROR] Scanning"))
+        self.assertTrue(said(host.write(0, {"source": os.path.join(self.tmp, "none"), "passphrase": "x"}))[1].startswith("Write refused: scanning"))
         drive._tape = Tape()                        # the drive found another tape since
         drive._tape.state = E_Tape.ONLINE
         self.assertEqual(said(host.write(0, body)), (409, "Write refused: the leading TOC of this tape is not read yet: the heartbeat reads it, or toc"))
@@ -721,7 +721,7 @@ class UT_Host(unittest.TestCase):
             f.write("no TOC")
         self.assertEqual(host.toc(0).status_code, 202)
         self.assertTrue(Job.Wait([e.id for e in Job.queue], 10))
-        self.assertEqual(said(host.write(0, body)), (409, "Write refused: Cannot read the first TOC: the first tape file is not a tbkd TOC. "
+        self.assertEqual(said(host.write(0, body)), (409, "Write refused: cannot read the first TOC: the first tape file is not a tbkd TOC. "
                                                           "Change the tape, or format it (this destroys what is on it)"))
 
         with open(drive.path, "w") as f:
@@ -886,10 +886,10 @@ class UT_Host(unittest.TestCase):
         said = lambda response: (response.status_code, response.get_data(as_text=True))
         self.assertEqual(host.format(1).status_code, 404)
 
-        self.assertEqual(said(host.format(0)), (409, "Format refused: No tape in the drive"))
+        self.assertEqual(said(host.format(0)), (409, "Format refused: no tape in the drive"))
         drive._tape.state = E_Tape.ONLINE
         drive._tape.write_protect = True
-        self.assertEqual(said(host.format(0)), (409, "Format refused: The tape is write protected"))
+        self.assertEqual(said(host.format(0)), (409, "Format refused: the tape is write protected"))
         drive._tape.write_protect = False
         Job.Add(Command("sleep 5"), runlist=Job.NewList(Job.DriveCaller(drive.id)))     # the check of a look, no step of the drive
         self.assertEqual(said(host.format(0)), (409, "Format refused: another job of the drive runs"))
@@ -956,10 +956,10 @@ class UT_Host(unittest.TestCase):
                            ({"blocksizes": [128, 1.5]}, "blocksizes must be a list of whole numbers above 0"),
                            ({"seconds": 20, "extra": 1}, "unknown field extra")):
             self.assertEqual(said(host.benchmark(0, wrong)), (400, "Benchmark refused: " + why))
-        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: No tape in the drive"))
+        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: no tape in the drive"))
         drive._tape.state = E_Tape.ONLINE
         drive._tape.write_protect = True
-        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: The tape is write protected"))
+        self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: the tape is write protected"))
         drive._tape.write_protect = False
         CartridgeMemory(drive.path, drive.id).read()                    # a step of the drive
         self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark refused: the drive has orders"))

@@ -211,7 +211,7 @@ class Host:
             if not refusal and not (drive.reserve() if reserve else drive.release()):
                 refusal = drive.error
         if refusal:
-            return self._answer(self._text(409, what + " refused: " + refusal))
+            return self._answer(self._text(409, what + " refused: " + self._clause(refusal)))
         return self._answer(self._text(200, "Drive " + what.lower() + "d"))
 
     def toc(self, index: int) -> Response:
@@ -261,7 +261,7 @@ class Host:
             job: WriteJob = WriteJob(body["source"], drive, passphrase, tocDir=self.tocDir, checksum=checksum,
                                      encryption=encryption, eject=bool(body.get("eject")), unencrypted=encryption is E_Mode.NONE)
         except (ValueError, SystemError) as ex:
-            return self._answer(self._text(400, "Write refused: " + str(ex)))
+            return self._answer(self._text(400, "Write refused: " + self._clause(str(ex))))
         with Job.lock:          # asked again after the scan; nothing is queued for the drive between the check and the job
             refusal, look = self._looked(drive)
             try:
@@ -595,8 +595,19 @@ class Host:
 
     def _queued(self, step: str, refusal: str) -> Response:
         if refusal:
-            return self._answer(self._text(409, step + " refused: " + refusal))
+            return self._answer(self._text(409, step + " refused: " + self._clause(refusal)))
         return self._answer(self._text(202, step + " queued"))
+
+    @staticmethod
+    def _clause(reason: str) -> str:
+        """
+        A reason as it follows "refused: ", whichever module gave it: without an `[ERROR]` tag, lower case unless it
+        begins with a name (TOC, a path).
+        """
+        reason = reason.removeprefix("[ERROR]").strip()
+        if len(reason) > 1 and reason[0].isupper() and not reason[1].isupper():
+            reason = reason[0].lower() + reason[1:]
+        return reason
 
     def _poll(self, drive: TapeDrive) -> None:
         try:
