@@ -40,7 +40,8 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
 - **Refused up front**, before anything is created: a wrong passphrase (`TOC_WrongPassphrase`, the operator may try
   again), a leading TOC that says `FAILED` or `BLANK`, an invalid block size in the header, a key that is not hex, a
   file that already exists in the target, a target mount that is too small. `File.Restore()` keeps every path inside
-  the target directory.
+  the target directory. `queue()` then makes the target files empty; if one cannot be made, or another job of the
+  tape runs (`JobBusy`), those made are removed again.
 - **The passphrase is held only until the trailing TOC is checked** or the job closes.
 - The look at a tape is a list of its drive (`Job.DriveCaller()`: the fingerprint is not known yet, and the drives
   look side by side); the restore belongs to the fingerprint of the tape. The heartbeat of tbkd looks at every new
@@ -94,8 +95,6 @@ state, messages), `steps` (the entries of the look, then those of the restore, a
 ## TODO
 
 - Restore modification time and permissions (not in the TOC yet), and a single file.
-- `queue()` creates every target file empty. A `JobBusy` after they were made (the same tape busy in another drive)
-  has to delete them, as a cancel does.
 - A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
 - `look()` reads the chip again (`requireTape()` reads the tape anew), although the heartbeat has just read it.
 

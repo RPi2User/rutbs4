@@ -6,7 +6,7 @@ from typing import List
 from backend.Command import Command
 from backend.Checksum import ChecksumType
 from backend.File import File, FileState
-from backend.Job import Entry, EntryState, Job
+from backend.Job import Entry, EntryState, Job, JobBusy
 from backend.Log import Log, LogEntry
 from backend.Mount import Mount
 from backend.Tape import Tape
@@ -153,6 +153,26 @@ class ReadJob:
         if target is not None and total > target.avail:
             raise ValueError("The target has " + str(target.avail) + " bytes free, the files are " + str(total) + " bytes")
 
+    def _make(self, entries: List[dict]) -> List[File]:
+        "The target files, empty. ValueError or OSError if one cannot be made: those made before it are removed again."
+        files: List[File] = []
+        try:
+            for e in entries:
+                files.append(File.Restore(e, self.targetDir))
+        except (ValueError, OSError):
+            self._remove(files)
+            raise
+        return files
+
+    @staticmethod
+    def _remove(files: List[File]) -> None:
+        "Files of a restore that is not queued after all"
+        for f in files:
+            try:
+                f.remove()
+            except OSError:
+                pass        # it said so in its state_msg; the refusal counts
+
     def _closing(self) -> None:
         self._passphrase = ""       # also after a failure before the last TOC was looked at
         if self.ended:              # a cancel: an abort does not get here
@@ -214,13 +234,17 @@ class ReadJob:
 
         entries: List[dict] = plan["body"]["folder"]["files"]
         self._check(entries)
-        files: List[File] = [File.Restore(e, self.targetDir) for e in entries]     # ValueError: nothing is created before this
+        files: List[File] = self._make(entries)
         if not validate:
             for f in files:
                 f.cksum.setType(ChecksumType.NONE)      # no checksum in the pipe, nothing to compare
 
         with Job.lock:      # a job of the tape: it replaces the results of the last one, JobBusy while that one runs
-            r: str = Job.NewList(plan["header"]["fingerprint"], self.runlist)
+            try:
+                r: str = Job.NewList(plan["header"]["fingerprint"], self.runlist)
+            except JobBusy:
+                self._remove(files)
+                raise
             d: TapeDrive = self.drive
             self.validate = validate
             if not validate:

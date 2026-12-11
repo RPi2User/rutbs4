@@ -22,6 +22,7 @@
 | `DK_cancel` | a cancel during the second file: the first file stays, `UNCHECKED`, the others are removed; the rewind and the close run; the job is `CANCELLED` with its message; a job that does not run is refused | the target holds only what was read to its end |
 | `DL_abort` | an abort during the second file: no closing step runs, the target is left as it is; `ABORTED` with its message | the emergency stop does nothing more |
 | `DM_cancelTheLook` | a cancel during the first rewind of a look: the read of the TOC never runs, the closing rewind and check do; `CANCELLED`, its message says why there is no TOC | a look ended half way is no look a write can use |
+| `DN_refusedLeavesNothing` | a restore refused after its target files were made (another job of the tape, the third file cannot be made) leaves no file in the target and queues nothing | the target held empty files of a restore that never ran |
 | `DH_checksumsComeFromTheLastToc` | the values come from the trailing TOC; a wrong one is `MISMATCH`, a missing one refuses the tape | |
 | `E_realDriveRoundTrip` | **real drive**: write a folder, read it back, identical files, tape rewound, not ejected | the only end-to-end test on hardware |
 | `F_wrongPassphraseQueuesNothing` | **real drive**: a wrong passphrase queues nothing | |

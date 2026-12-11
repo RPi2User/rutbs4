@@ -10,7 +10,7 @@ from backend.Encryption import E_Mode, Key
 from backend.Fingerprint import Fingerprint
 from backend.File import File, FileState
 from backend.Folder import Folder
-from backend.Job import EntryState, Job
+from backend.Job import EntryState, Job, JobBusy
 from backend.ReadJob import ReadJob
 from backend.TD_Pool import TD_Pool
 from backend.TableOfContent import TableOfContent, TOC_Header, TOC_WrongPassphrase
@@ -494,6 +494,35 @@ class UT_ReadJob(unittest.TestCase):
             self.assertEqual([Job.Get(i).state for i in ids], [EntryState.FAILED, EntryState.FAILED, EntryState.COMPLETED, EntryState.COMPLETED])
             self.assertEqual((job.state, job.messages), ("CANCELLED", ["Cannot read the first TOC: cancelled on request"]))
         print("DM_CANCEL_THE_LOOK")
+
+    def test_DN_refusedLeavesNothing(self) -> None:
+        "A restore refused after its target files were made removes them again: another job of the tape, a file that cannot be made"
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, _ = self._written(tmp)
+            out: str = os.path.join(tmp, "out")
+            real = (Job.NewList, File.Restore)
+            made: list = []
+            def third(entry: dict, targetDir: str) -> File:
+                if len(made) == 2:
+                    raise ValueError("the third cannot be made")
+                made.append(real[1](entry, targetDir))
+                return made[-1]
+            def busy(caller: str, runlist: str = "") -> str:
+                raise JobBusy("a job of the tape runs")
+            try:
+                for patch, error in (({"NewList": busy}, JobBusy), ({"Restore": third}, ValueError)):
+                    job: ReadJob = ReadJob(td, out)
+                    job.open()
+                    Job.NewList = patch.get("NewList", real[0])                         # type: ignore
+                    File.Restore = staticmethod(patch.get("Restore", real[1]))          # type: ignore
+                    with self.assertRaises(error):
+                        job.queue(self.PASSPHRASE)
+                    self.assertEqual([n for _, _, names in os.walk(out) for n in names], [], error)
+                    self.assertEqual(job.entries, [])
+                    Job.NewList, File.Restore = real[0], staticmethod(real[1])          # type: ignore
+            finally:
+                Job.NewList, File.Restore = real[0], staticmethod(real[1])              # type: ignore
+        print("DN_REFUSED_LEAVES_NOTHING")
 
     def test_DF_wrongPassphraseAndBlocksize(self) -> None:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:

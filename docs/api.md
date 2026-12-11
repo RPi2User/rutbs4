@@ -1704,12 +1704,12 @@ sequenceDiagram
                         R->>J: Run(findmnt -T target): free space
                         R-->>H: ValueError: a file exists in the target, the target is too small
                         R->>F: File.Restore(entry, target) per file: inside the target, made empty
-                        F-->>H: ValueError, OSError: outside the target, cannot be made
+                        F-->>H: ValueError, OSError: outside the target, cannot be made; those made before are removed
                         opt validate is false
                             R->>F: checksum type NONE: nothing in the pipe, nothing to compare
                         end
                         R->>+J: NewList(fingerprint): the job of the tape
-                        J-->>R: JobBusy: a job of the tape runs
+                        J-->>R: JobBusy: a job of the tape runs; the target files made are removed
                         J->>-R: runlist
                         R->>D: Rewind(), Read(/dev/null, first TOC): known already, read past it
                         R->>F: Read(drive, target, checksum) per file
