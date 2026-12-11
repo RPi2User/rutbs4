@@ -927,7 +927,7 @@ class UT_Host(unittest.TestCase):
         host.beat()
         look = host.looks[drive.id]
         self.assertTrue(Job.Wait([e.id for e in look._look], 10))
-        self.assertEqual((look.state, look.fingerprint, look.header["state"]), ("OPEN", job["fingerprint"], "BLANK"))
+        self.assertEqual((look.state, look.fingerprint, look.header["state"], look.messages), ("OPEN", job["fingerprint"], "BLANK", []))
         self.assertEqual(host.requests[drive.id][0], "format")          # the request stays, the look is the heartbeat's
         print(".BC_FORMAT")
 

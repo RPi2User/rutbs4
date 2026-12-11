@@ -188,10 +188,11 @@ class TableOfContent:
         """
         What the library of this host knows against the write that made the TOC with `header`, `""` if nothing: it
         holds the leading TOC of that write but no trailing one (the write was stopped), or a FAILED trailing one.
-        A tape written elsewhere is not known here.
+        A tape written elsewhere is not known here. Only the leading TOC of a write (IDLE) has a trailing one: a BLANK
+        or CANCELLED TOC is the only one on its tape.
         """
         fingerprint: str = str(header.get("fingerprint", ""))
-        if not directory or not TableOfContent.DIRECTORY_NAME.fullmatch(fingerprint):
+        if header.get("state") != TOC_State.IDLE.name or not directory or not TableOfContent.DIRECTORY_NAME.fullmatch(fingerprint):
             return ""
         try:
             stamp: str = datetime.fromisoformat(header["created"]).strftime("%Y%m%d_%H%M%S")

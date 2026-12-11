@@ -68,7 +68,7 @@ Header fields: `format` (`tbkd`), `version` (16 bit), `fingerprint`, `state`, `c
 | `differences(first, last)` | what two opened TOCs disagree on: header except `state`; folder; per file id, size, paths, checksum type, mode, key, IV; checksum values only if the first has them |
 | `keep(library, text, kind)` | stores a TOC in the library, returns the path |
 | `fingerprintOf(chip)` | the fingerprint of a cartridge memory if it can name a library directory, else `""` |
-| `stopped(library, header)` | what the library knows against the write that made this TOC: its leading TOC without a trailing one, or a `FAILED` trailing one; `""` if nothing |
+| `stopped(library, header)` | what the library knows against the write that made this TOC: its leading TOC without a trailing one, or a `FAILED` trailing one; `""` if nothing, and for a TOC that is not `IDLE` (a `BLANK` or `CANCELLED` one is the only TOC of its tape) |
 
 ## Open points
 

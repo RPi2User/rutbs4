@@ -149,7 +149,8 @@ class UT_TableOfContent(unittest.TestCase):
     def test_EB_stopped(self) -> None:
         """
         What the library knows against a write: its leading TOC without a trailing one, or a FAILED trailing one; nothing
-        for a write it does not know, a COMPLETE one, no library, or a fingerprint that cannot name a directory
+        for a write it does not know, a COMPLETE one, no library, a fingerprint that cannot name a directory, or the
+        single TOC of a format or a cancelled write
         """
         with tempfile.TemporaryDirectory() as tmp:
             toc: TableOfContent = self._toc(tmp)
@@ -157,7 +158,10 @@ class UT_TableOfContent(unittest.TestCase):
             header: dict = TableOfContent.readHeader(toc.seal(self.PASSPHRASE))
             self.assertEqual(TableOfContent.stopped(library, header), "")                  # not written here
             TableOfContent.keep(library, toc.seal(self.PASSPHRASE, checksums=False), "leading")
+            self.assertEqual(header["state"], "IDLE")
             self.assertRegex(TableOfContent.stopped(library, header), "did not end")
+            for single in (TOC_State.BLANK, TOC_State.CANCELLED):           # no trailing TOC follows it
+                self.assertEqual(TableOfContent.stopped(library, dict(header, state=single.name)), "", single)
             self.assertEqual(TableOfContent.stopped("", header), "")
             self.assertEqual(TableOfContent.stopped(library, dict(header, fingerprint="../x")), "")
             for state, said in ((TOC_State.FAILED, "failed"), (TOC_State.COMPLETE, "")):
