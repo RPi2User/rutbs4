@@ -20,7 +20,7 @@ class WriteJob:
     `queue()` refuses up front (ValueError) and needs a tape with a readable leading TOC. See docs/backend/WriteJob.md.
     """
 
-    ENDED: dict = {"CANCELLED": "Cancelled on request: a FAILED TOC at the begin of the tape hides what was written",
+    ENDED: dict = {"CANCELLED": "Cancelled on request: a CANCELLED TOC at the begin of the tape hides what was written",
                    "UNTOUCHED": "Cancelled on request before the tape was written: it is as it was",
                    "ABORTED": "Aborted on request: the tape is not valid, write it again or format it"}
 
@@ -44,9 +44,9 @@ class WriteJob:
         self.firstToc: str = ""         # entry id of the write of the first TOC
         self.lastToc: str = ""          # and of the last one
         self.messages: List[str] = []
-        self._written: dict = {}        # "leading" / "trailing" / "failed" -> the TOC as it goes to the tape
+        self._written: dict = {}        # "leading" / "trailing" / "cancelled" -> the TOC as it goes to the tape
         self.ended: str = ""            # CANCELLED or ABORTED, once a request has ended the job
-        self._hide: List[Entry] = []    # rewind, FAILED TOC, rewind: what a cancel queued once the tape was written
+        self._hide: List[Entry] = []    # rewind, CANCELLED TOC, rewind: what a cancel queued once the tape was written
 
         self.folder: Folder = Folder(inputDir, checksum, encryption)
         self.toc: TableOfContent = TableOfContent(self.folder, TOC_Header(tapeDrive, Job.limit))
@@ -121,7 +121,7 @@ class WriteJob:
 
     def cancel(self, abort: bool = False) -> None:
         """
-        Ends the write on request. A cancel ends every step; once the tape was written, it rewinds, puts a FAILED TOC at
+        Ends the write on request. A cancel ends every step; once the tape was written, it rewinds, puts a CANCELLED TOC at
         its begin, which hides every file behind it, and rewinds. An abort only ends: the tape is left invalid.
         ValueError if the job does not run.
         """
@@ -135,17 +135,17 @@ class WriteJob:
                 return
             d: TapeDrive = self.drive
             rewind: str = d.Rewind(runlist=self.runlist, always=True)
-            self.failedToc: str = d.Write(runlist=self.runlist, dependsOn=rewind, always=True, prepare=self._failedToc,
-                                          blocksize=TapeDrive.TOC_BLOCK, affects="first TOC", then=lambda: self._keep("failed"))
+            self.cancelledToc: str = d.Write(runlist=self.runlist, dependsOn=rewind, always=True, prepare=self._cancelledToc,
+                                             blocksize=TapeDrive.TOC_BLOCK, affects="first TOC", then=lambda: self._keep("cancelled"))
             closing: str = d.Rewind(runlist=self.runlist, always=True)
-            self._hide = [Job.Get(i) for i in (rewind, self.failedToc, closing)]
+            self._hide = [Job.Get(i) for i in (rewind, self.cancelledToc, closing)]
             self._steps += self._hide
-            self.entries += [rewind, self.failedToc, closing]
+            self.entries += [rewind, self.cancelledToc, closing]
 
-    def _failedToc(self) -> None:
-        "Runs right before the FAILED TOC goes to the begin of the tape: no files, the fingerprint of the tape"
-        self._written["failed"] = TableOfContent.empty(self.drive, self.toc.header.fingerprint, TOC_State.FAILED).seal()
-        Job.Get(self.failedToc).command.feed(self._written["failed"].encode())
+    def _cancelledToc(self) -> None:
+        "Runs right before the CANCELLED TOC goes to the begin of the tape: no files, the fingerprint of the tape"
+        self._written["cancelled"] = TableOfContent.empty(self.drive, self.toc.header.fingerprint, TOC_State.CANCELLED).seal()
+        Job.Get(self.cancelledToc).command.feed(self._written["cancelled"].encode())
 
     @property
     def state(self) -> str:
@@ -170,7 +170,7 @@ class WriteJob:
             return [self.ENDED["ABORTED"]]
         if self.ended == "CANCELLED" and state == "FAILED":
             failed: Entry = next(e for e in self._hide if e.state is not EntryState.COMPLETED)
-            return ["Cancelled on request, but the FAILED TOC is not at the begin of the tape (" + failed.action + ": " +
+            return ["Cancelled on request, but the CANCELLED TOC is not at the begin of the tape (" + failed.action + ": " +
                     (failed.error or " ".join(failed.command.errorLines()) or "exit code " + str(failed.command.exitCode)) +
                     "): the tape is not valid, write it again or format it"]
         return []

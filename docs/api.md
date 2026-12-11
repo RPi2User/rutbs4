@@ -129,7 +129,7 @@ sequenceDiagram
 | `POST .../restore` | `restore()` | reads | yes | | rewind, read past the first TOC, per file read and checksum, last TOC, check, compare, rewind, close | yes |
 | `POST .../format` | `format()` | reads | yes | status, ready | the chip read anew; rewind, BLANK TOC, rewind, check; the write of an empty chip | yes |
 | `POST .../benchmark` | `benchmark()` | reads | yes | status, ready | the chip read anew; per block size rewind and write; rewind | yes |
-| `POST .../cancel`, `abort` | `end()` | reads | yes | | a cancelled write: rewind, FAILED TOC, rewind | yes |
+| `POST .../cancel`, `abort` | `end()` | reads | yes | | a cancelled write: rewind, CANCELLED TOC, rewind | yes |
 | `GET /host/mounts` | `mounts()` | reads | | | | yes |
 | `GET /host/jobs` | `jobs()` | | yes | | | |
 | `GET /host/errors` | `errors()` | | yes | | | |
@@ -2128,7 +2128,7 @@ sequenceDiagram
                             end
                             J->>L: JOB CANCEL (WARNING): why, how many running entries ended, how many closing steps kept
                         deactivate J
-                        JB->>D: a cancelled write whose first TOC ran: Rewind(always), Write(FAILED TOC, prepare _failedToc, then _keep), Rewind(always)
+                        JB->>D: a cancelled write whose first TOC ran: Rewind(always), Write(CANCELLED TOC, prepare _cancelledToc, then _keep), Rewind(always)
                         activate D
                             D->>J: Add() each, tape = drive id; the drive and the job keep the entries
                         deactivate D
@@ -2163,17 +2163,17 @@ sequenceDiagram
                 rect rgba(130,100,160,0.3)
                     J->>K: a cancelled write: rewind
                 end
-                J->>JB: prepare: _failedToc()
+                J->>JB: prepare: _cancelledToc()
                 activate JB
-                    JB->>TOC: empty(drive, the fingerprint of the tape, FAILED): no files, plain; seal()
+                    JB->>TOC: empty(drive, the fingerprint of the tape, CANCELLED): no files, plain; seal()
                     JB->>J: the sealed TOC fed to the write
                 deactivate JB
                 rect rgba(130,100,160,0.3)
-                    J->>K: dd of=nst bs=64K: the FAILED TOC at the begin of the tape, it hides every file behind it
+                    J->>K: dd of=nst bs=64K: the CANCELLED TOC at the begin of the tape, it hides every file behind it
                     K-->>J: an error: the job is FAILED, the tape is not valid
                     J->>K: rewind
                 end
-                J->>JB: then: _keep(failed), the FAILED TOC into the library
+                J->>JB: then: _keep(cancelled), the CANCELLED TOC into the library
                 J->>L: JOB START and END of each step (INFO)
             deactivate J
             deactivate S
@@ -2181,7 +2181,7 @@ sequenceDiagram
         end
     end
     rect rgba(128,128,128,0.12)
-        Note over H,L: 5. Later: the heartbeat looks again (the heartbeat, phase 3): after a cancelled write OPEN with the FAILED header, after an aborted one the plan of the leading TOC
+        Note over H,L: 5. Later: the heartbeat looks again (the heartbeat, phase 3): after a cancelled write OPEN with the CANCELLED header, after an aborted one the plan of the leading TOC and, from the TOC library, that the tape is not valid
     end
 ```
 

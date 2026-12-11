@@ -38,7 +38,7 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
   after the trailing TOC has delivered the values. Every file is read once, and the restore is one stream: the thread
   limit takes no part in it. The target must write at the tape rate.
 - **Refused up front**, before anything is created: a wrong passphrase (`TOC_WrongPassphrase`, the operator may try
-  again), a leading TOC that says `FAILED` or `BLANK`, a write the TOC library of this host knows did not end or
+  again), a leading TOC that says `FAILED`, `CANCELLED` or `BLANK`, a write the TOC library of this host knows did not end or
   failed (`TableOfContent.stopped()`: its leading TOC is kept, its trailing one is not or says `FAILED`; the look
   says so in `messages` and stays `OPEN` for a write), an invalid block size in the header, a key that is not hex, a
   file that already exists in the target, a target mount that is too small. `File.Restore()` keeps every path inside

@@ -230,6 +230,8 @@ class ReadJob:
         plan: dict = TableOfContent.open(self._first, passphrase)       # TOC_WrongPassphrase: nothing is queued
         if plan["header"]["state"] == TOC_State.FAILED.name:
             raise ValueError("The job that wrote this tape failed, the tape is not valid")
+        if plan["header"]["state"] == TOC_State.CANCELLED.name:
+            raise ValueError("The write of this tape was cancelled, the tape is not valid")
         if plan["header"]["state"] == TOC_State.BLANK.name:
             raise ValueError("The tape is blank, it holds no files")
         stopped: str = TableOfContent.stopped(self.tocDir, plan["header"])

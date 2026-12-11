@@ -13,7 +13,7 @@
 | `DA_wholeWay` | a good tape: files identical, nothing skipped, nothing read behind the trailing TOC, no second read for the checksum, both opened TOCs in the library; `steps` are the entries of the restore | |
 | `DB_lastTocDecides` | trailing TOC missing, damaged, disagreeing or `FAILED`: the job fails | the trailing TOC decides |
 | `DC_missingFile` | the reason names the step that failed, not one that only followed | |
-| `DD_firstTocSaysFailed` | a leading TOC that says `FAILED` is refused up front | |
+| `DD_firstTocSaysFailed` | a leading TOC that says `FAILED` or `CANCELLED` is refused up front, nothing is made; the look stays `OPEN` | a cancelled write hides its files behind its TOC |
 | `DF_wrongPassphraseAndBlocksize` | a wrong passphrase leaves the job `OPEN` to try again; a block size like `1K; touch ...` is refused; nothing is created | the header is clear text |
 | `DG_emptyPlainFile` | an empty plain file has no tape file and is restored empty | |
 | `DG_noCopyIsNoFailure` | a library that cannot be written costs only the copies | |

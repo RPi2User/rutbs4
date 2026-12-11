@@ -416,22 +416,22 @@ class UT_WriteJob(unittest.TestCase):
 
     def test_O_cancel(self) -> None:
         """
-        A cancel ends the write and hides what was written: rewind, a FAILED TOC without files at the begin of the
+        A cancel ends the write and hides what was written: rewind, a CANCELLED TOC without files at the begin of the
         tape, rewind; no trailing TOC, no eject. Before the tape was written it leaves the tape as it was.
         """
         with tempfile.TemporaryDirectory() as tmp:
             td: TapeDrive = self._drive(tmp)
             job: WriteJob = self._stoppedInTheFirstFile(tmp, td, abort=False)
             self.assertEqual((job.state, job._asdict()["messages"]), ("CANCELLED", [WriteJob.ENDED["CANCELLED"]]))
-            with open(td.path) as f:                                    # what the fake tape holds last: the FAILED TOC
+            with open(td.path) as f:                                    # what the fake tape holds last: the CANCELLED TOC
                 hidden: dict = TableOfContent.open(f.read())
-            self.assertEqual((hidden["header"]["state"], hidden["header"]["fingerprint"]), ("FAILED", "ut-tape"))
+            self.assertEqual((hidden["header"]["state"], hidden["header"]["fingerprint"]), ("CANCELLED", "ut-tape"))
             self.assertEqual(hidden["body"]["folder"]["files"], [])
             self.assertEqual(self._log(tmp), ["rewind"] * 5)            # the look, before the first TOC, around the FAILED one
             self.assertEqual([(s["action"], s["affects"]) for s in job._asdict()["steps"][-3:]],
                              [("REWIND", td.id), ("WRITE", "first TOC"), ("REWIND", td.id)])
             kept: list = sorted(n.split(".", 1)[1] for n in os.listdir(os.path.join(tmp, "tocs", "ut-tape")))
-            self.assertEqual(kept, ["failed.json", "leading.json"])
+            self.assertEqual(kept, ["cancelled.json", "leading.json"])
             with self.assertRaisesRegex(ValueError, "not running"):
                 job.cancel()
 

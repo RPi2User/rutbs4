@@ -336,15 +336,17 @@ class UT_ReadJob(unittest.TestCase):
         print("DC_MISSING_FILE")
 
     def test_DD_firstTocSaysFailed(self) -> None:
-        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
-            td, _ = self._written(tmp)
-            self._toc(td, 0, "FAILED")
-            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))
-            job.open()
-            with self.assertRaisesRegex(ValueError, "not valid"):
-                job.queue(self.PASSPHRASE)
-            self.assertEqual(job.state, "OPEN")
-            self.assertFalse(os.path.exists(os.path.join(tmp, "out")))
+        "A leading TOC that says FAILED, or CANCELLED (a cancelled write), refuses the restore before anything is made; the look is OPEN"
+        for state, said in (("FAILED", "failed, the tape is not valid"), ("CANCELLED", "was cancelled, the tape is not valid")):
+            with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+                td, _ = self._written(tmp)
+                self._toc(td, 0, state)
+                job: ReadJob = ReadJob(td, os.path.join(tmp, "out"))
+                job.open()
+                with self.assertRaisesRegex(ValueError, said):
+                    job.queue(self.PASSPHRASE)
+                self.assertEqual(job.state, "OPEN")
+                self.assertFalse(os.path.exists(os.path.join(tmp, "out")))
         print("DD_FIRST_TOC_FAILED")
 
     def test_DI_look(self) -> None:

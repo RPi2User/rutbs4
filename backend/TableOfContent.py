@@ -21,8 +21,9 @@ from backend.Version import Version
 class TOC_State(Enum):
     IDLE = 0        # first TOC: the plan, nothing finished (no write is running while it is sealed)
     COMPLETE = 1    # trailing TOC: everything is on the tape
-    FAILED = 2      # trailing TOC of a failed job; the only one of a tape whose write was cancelled
+    FAILED = 2      # trailing TOC of a failed job
     BLANK = 3       # the only TOC of a freshly formatted tape: it has an identity and no files (see Fingerprint)
+    CANCELLED = 4   # the only TOC of a tape whose write was cancelled: no files, it hides what was written
 
 class TOC_WrongPassphrase(Exception):
     pass

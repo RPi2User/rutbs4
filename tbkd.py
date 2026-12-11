@@ -498,7 +498,7 @@ def post_host_drive_cancel(drive: int) -> Response:
     description: >-
       What waits never runs, what runs is asked to end and killed if it does not; a running rewind or eject is waited
       for. A restore keeps the files read to their end, unchecked, and removes the others; a write that has begun on the
-      tape rewinds and writes a FAILED TOC to its begin, which hides every file behind it; the others rewind.
+      tape rewinds and writes a CANCELLED TOC to its begin, which hides every file behind it; the others rewind.
     tags:
       - Drives
     parameters:

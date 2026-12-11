@@ -27,7 +27,7 @@ rewind → leading TOC → per file, largest first: checksum, then encrypt + wri
   eject does not. If the leading TOC never reached the tape, the trailing one is not written either: the tape was not
   touched.
 - **A request ends the job** (`cancel(abort)`, [Job](Job.md) `Cancel()`). Every step ends, the closing ones too.
-  Once the tape was written (the leading TOC has started), a cancel then rewinds, writes a `FAILED` TOC without files
+  Once the tape was written (the leading TOC has started), a cancel then rewinds, writes a `CANCELLED` TOC without files
   at its begin and rewinds again: it hides every file behind it, a restore is refused, the tape keeps its identity
   and takes the next write. Before that the tape is as it was. An abort only ends: the leading TOC still holds the
   plan, the trailing one is missing, the tape is not valid until it is written again or formatted. An abort also ends
