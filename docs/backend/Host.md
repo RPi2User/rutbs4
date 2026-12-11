@@ -22,9 +22,9 @@ end.
   job may start), ends the heartbeat, waits for a running rewind, eject or load (they cannot be interrupted), kills
   everything else and releases every drive. A drive that is still busy after its `dd` ended is asked again every
   second. All waiting together is limited to 150 s (`STOP_WAIT`, below the 180 s of the systemd unit). After a crash
-  the drives stay reserved until tbkd is started and stopped again. The operator gets one drive back with `release`;
-  the heartbeat does not reserve it again until `reserve`. It still asks the drive every 30 s, so a `dd` by hand
-  needs tbkd stopped ([tbkd](../tbkd.md)).
+  the drives stay reserved until tbkd is started and stopped again. The operator gets one drive back with `release`:
+  until `reserve` the heartbeat does not ask it, and every other path of the drive is 409 ("the drive is released:
+  reserve takes it back"), so a `dd` by hand works while tbkd runs ([tbkd](../tbkd.md)).
 - **The fingerprint of the host** is `/etc/machine-id`. It is `Job.host`, the start of the callers of the host and
   of its drives, and `host_uuid` in the status, so a frontend can recognise the host.
 - **A drive is named by its index** in `/host/drives` (`/host/drives/0`). It keeps it while tbkd runs
@@ -121,7 +121,7 @@ end.
 | `drives()` | `GET /host/drives` | `timestamp`, `tape_drives` (`null` where a drive is gone), `messages`; 204 without drives and without errors |
 | `drive(index)` | `GET /host/drives/<drive>` | `timestamp`, `tape_drive`: the drive as it is now, with `toc`; 404 for an unknown or gone drive |
 | `rewind(index)`, `eject(index)`, `load(index)` | `POST /host/drives/<drive>/rewind`, `eject`, `load` | 202, queued; 409 with the reason |
-| `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused |
+| `reservation(index, reserve)` | `POST /host/drives/<drive>/release`, `reserve` | 200; 409 while the drive has orders, or with the reason it refused; a released drive takes nothing else |
 | `toc(index)` | `POST /host/drives/<drive>/toc` | 202, queued; 409 with the reason |
 | `write(index, body)` | `POST /host/drives/<drive>/write` `{source, passphrase, encryption, checksum, eject}` | 202, queued; 400 for the request, 409 with the reason |
 | `restore(index, body)` | `POST /host/drives/<drive>/restore` `{target, passphrase, validate}` | 202, queued; 400 for the request and the passphrase, 409 with the reason |
@@ -146,9 +146,7 @@ its tape, both by the id of the drive.
 The rest of the drive control through the API:
 
 1. The steps of a job ask the drive first, as the operator's steps do ([TapeDrive](TapeDrive.md)).
-2. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
-   (it does not read its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
-3. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
+2. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
 
 Besides:
 

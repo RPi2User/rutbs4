@@ -51,8 +51,9 @@ journalctl -u tbkd -o short-iso-precise
 Fedora has no Flasgger package: `python3 -m venv ~/.venvs/tbkd && ~/.venvs/tbkd/bin/pip install -r docs/requirements.txt`.
 
 After a crash the drives stay reserved: `systemctl restart tbkd`, then `systemctl stop tbkd` releases them. While a
-command line program uses a drive, stop tbkd: its heartbeat opens the device every 30 s, and a `dd` that opens it at
-that moment fails with EBUSY.
+command line program uses a drive, release it first (`POST /host/drives/{drive}/release`): tbkd then leaves it alone
+until `reserve`. Otherwise its heartbeat opens the device every 30 s, and a `dd` that opens it at that moment fails
+with EBUSY.
 
 ## TODO
 

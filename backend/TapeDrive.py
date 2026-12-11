@@ -317,9 +317,12 @@ class TapeDrive:
         self.reservation = self._ask(TD_Ioctl.reservation, report=False) or self.reservation
 
     def poll(self) -> None:
-        """The heartbeat of an idle drive: serial, reservation (taken again unless released), tape."""
+        """
+        The heartbeat of an idle drive: serial, reservation (taken again), tape. A released drive is not asked: the
+        operator works with it (`dd` by hand), and `st` allows one open at a time.
+        """
         self.refresh()
-        if Job.Occupied(self.id):
+        if self._released or Job.Occupied(self.id):
             return
         self.error = ""
         if not self.serial:

@@ -180,7 +180,7 @@ def post_host_drive_rewind(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive has orders, no tape, the cartridge is not loaded, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, no tape, the cartridge is not loaded, the drive is loading or unloading)
     """
     return host.rewind(drive)
 
@@ -200,7 +200,7 @@ def post_host_drive_eject(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive has orders, no tape, the cartridge is unloaded already, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, no tape, the cartridge is unloaded already, the drive is loading or unloading)
     """
     return host.eject(drive)
 
@@ -220,7 +220,7 @@ def post_host_drive_load(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive has orders, a tape is loaded, no cartridge, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, a tape is loaded, no cartridge, the drive is loading or unloading)
     """
     return host.load(drive)
 
@@ -228,7 +228,8 @@ def post_host_drive_load(drive: int) -> Response:
 @app.post("/host/drives/<int:drive>/release")
 def post_host_drive_release(drive: int) -> Response:
     """
-    Give the drive back: its SCSI reservation is released and not taken again until reserve
+    Give the drive back: its SCSI reservation is released and not taken again until reserve; until then tbkd does
+    not ask the drive and refuses every other path of it, so a dd by hand works
     ---
     tags:
       - Drives
@@ -284,7 +285,7 @@ def post_host_drive_toc(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive has orders, its job is still running, another job of the host runs, no tape, the cartridge is not loaded, the drive is loading or unloading)
+        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the host runs, no tape, the cartridge is not loaded, the drive is loading or unloading)
     """
     return host.toc(drive)
 
@@ -369,7 +370,7 @@ def post_host_drive_write(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (no toc since the last job of the drive, its leading TOC was not read, the tape changed since, the drive has orders, its job is still running, a job of the tape runs, no files, no usable tape, write protected, the files do not fit)
+        description: refused, the answer says why (no toc since the last job of the drive, its leading TOC was not read, the tape changed since, the drive is released, the drive has orders, its job is still running, a job of the tape runs, no files, no usable tape, write protected, the files do not fit)
     """
     return host.write(drive, request.get_json(silent=True))
 
@@ -414,7 +415,7 @@ def post_host_drive_restore(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the leading TOC of this tape is not read yet or was not found, the drive has orders, its job is still running, a job of the tape runs, the tape is blank or its write failed, a file exists in the target, the target is too small or cannot be made)
+        description: refused, the answer says why (the leading TOC of this tape is not read yet or was not found, the drive is released, the drive has orders, its job is still running, a job of the tape runs, the tape is blank or its write failed, a file exists in the target, the target is too small or cannot be made)
     """
     return host.restore(drive, request.get_json(silent=True))
 
@@ -439,7 +440,7 @@ def post_host_drive_format(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
+        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
     """
     return host.format(drive)
 
@@ -485,7 +486,7 @@ def post_host_drive_benchmark(drive: int) -> Response:
       404:
         description: no such drive, or it is gone
       409:
-        description: refused, the answer says why (the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
+        description: refused, the answer says why (the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, the cartridge is not loaded, the drive is loading or unloading, write protected)
     """
     return host.benchmark(drive, request.get_json(silent=True) if request.get_data() else {})     # no body: the defaults
 

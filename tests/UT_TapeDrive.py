@@ -359,8 +359,8 @@ class UT_TapeDrive(unittest.TestCase):
         print("GE_LOAD_GATHERS_THE_TAPE")
 
     def test_GI_poll(self) -> None:
-        """the heartbeat: a busy drive is left alone, the chip is read when another tape is found, a free drive is reserved again
-        unless the operator released it"""
+        """the heartbeat: a busy drive is left alone, the chip is read when another tape is found, a free drive is reserved again;
+        one the operator released is not asked at all"""
         asked: list = []
         online: dict = {"noTape": False, "writeProtect": False, "beginOfTape": True, "online": True, "density": 0x44, "blocksize": 0}
         tape: dict = dict(online)
@@ -370,7 +370,7 @@ class UT_TapeDrive(unittest.TestCase):
         try:
             TD_Ioctl.status = lambda device: asked.append("status") or dict(tape)           # type: ignore
             TD_Ioctl.serial = lambda device: asked.append("serial") or "S1"                 # type: ignore
-            TD_Ioctl.reservation = lambda device: dict(holder)                              # type: ignore
+            TD_Ioctl.reservation = lambda device: asked.append("reservation") or dict(holder)   # type: ignore
             TD_Ioctl.reserve = lambda device: asked.append("reserve")                       # type: ignore
             TD_Ioctl.release = lambda device: asked.append("release")                       # type: ignore
             TD_Ioctl.rewind = lambda device: None                                           # type: ignore
@@ -385,14 +385,14 @@ class UT_TapeDrive(unittest.TestCase):
 
             before = td.tape
             td.poll()
-            self.assertEqual(asked, ["reserve", "status"])                                  # nobody held it; the serial is known
+            self.assertEqual(asked, ["reservation", "reserve", "reservation", "status"])    # nobody held it; the serial is known
             self.assertIs(td.tape, before)                                                  # the same tape: nothing is forgotten
             self.assertEqual(td.tape.cartridgeMemory.entry, chip)                           # and the chip not read again
 
             holder.update(holder="aa", mine=False)
             asked.clear()
             td.poll()
-            self.assertEqual(asked, ["status"])                                             # somebody else's stays theirs
+            self.assertEqual(asked, ["reservation", "status"])                              # somebody else's stays theirs
             tape.update(writeProtect=True)
             td.poll()
             self.assertIsNot(td.tape, before)                                               # it looks different: read anew
@@ -403,7 +403,7 @@ class UT_TapeDrive(unittest.TestCase):
             td.release()
             asked.clear()
             td.poll()
-            self.assertNotIn("reserve", asked)                                              # given back: left alone
+            self.assertEqual(asked, [])                                                     # given back: not even asked
             td.reserve()
             asked.clear()
             td.poll()

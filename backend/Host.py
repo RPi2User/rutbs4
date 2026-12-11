@@ -207,7 +207,7 @@ class Host:
             return self._noDrive(index)
         what: str = "Reserve" if reserve else "Release"
         with Job.lock:          # the scheduler starts no dd while the drive is asked
-            refusal: str = self._orders(drive)
+            refusal: str = self._orders(drive, released=False)
             if not refusal and not (drive.reserve() if reserve else drive.release()):
                 refusal = drive.error
         if refusal:
@@ -514,8 +514,13 @@ class Host:
         return self._answer(self._text(404, "No such drive: " + str(index)))
 
     @staticmethod
-    def _orders(drive: TapeDrive) -> str:
-        "Why the drive takes no step now, \"\" if it does: a step would wait behind its job, long after it was asked."
+    def _orders(drive: TapeDrive, released: bool = True) -> str:
+        """
+        Why the drive takes no step now, "" if it does: it is released (the operator works with it, it is not even
+        asked), or a step would wait behind its job, long after it was asked. `released=False` leaves the first out.
+        """
+        if released and drive.released:
+            return "the drive is released: reserve takes it back"
         return "the drive has orders" if Job.Occupied(drive.id) else ""
 
     def _running(self, drive: TapeDrive) -> str:
@@ -539,7 +544,7 @@ class Host:
     def _lookAt(self, drive: TapeDrive) -> None:
         "The heartbeat reads the TOC of a tape it has not looked at yet, once, however it goes. A write or restore continues that look."
         look: ReadJob | None = self.looks.get(drive.id)
-        if drive.released or self._orders(drive) or self._running(drive) or (look is not None and look.tape is drive.tape):
+        if self._orders(drive) or self._running(drive) or (look is not None and look.tape is drive.tape):
             return
         if drive.tape.state not in {E_Tape.ONLINE, E_Tape.WRITE_PROTECT}:
             return

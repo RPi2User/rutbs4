@@ -469,7 +469,10 @@ class UT_Host(unittest.TestCase):
         print(".T_STEPS")
 
     def test_AU_reservation(self) -> None:
-        "release gives the drive back and reserve takes it again; a refusal says why; nothing while the drive has orders"
+        """
+        release gives the drive back and reserve takes it again; a refusal says why; nothing while the drive has orders.
+        A released drive takes nothing but reserve, and the heartbeat does not ask it
+        """
         Log.setup("", io.StringIO())
         host = self._host()
         self._plug("nst0")
@@ -477,6 +480,18 @@ class UT_Host(unittest.TestCase):
         self.assertEqual((response.status_code, response.get_data(as_text=True)), (200, "Drive released"))
         drive = host.pool.drives[0]
         self.assertTrue(drive._released)            # the heartbeat does not take it again
+        said = lambda response: (response.status_code, response.get_data(as_text=True))
+        why: str = " refused: the drive is released: reserve takes it back"
+        with mock.patch.object(drive, "_ask") as asked:
+            for name, step in (("Rewind", host.rewind), ("Eject", host.eject), ("Load", host.load), ("TOC", host.toc),
+                               ("Format", host.format)):
+                self.assertEqual(said(step(0)), (409, name + why))
+            self.assertEqual(said(host.benchmark(0, {})), (409, "Benchmark" + why))
+            self.assertEqual(said(host.write(0, {"source": self.tmp})), (409, "Write" + why))
+            self.assertEqual(said(host.restore(0, {"target": self.tmp})), (409, "Restore" + why))
+            host.beat()
+            asked.assert_not_called()               # the operator may run dd by hand meanwhile
+        self.assertEqual(Job.queue, [])
         self.assertEqual(host.reservation(0, reserve=True).get_data(as_text=True), "Drive reserved")
         self.assertFalse(drive._released)
 

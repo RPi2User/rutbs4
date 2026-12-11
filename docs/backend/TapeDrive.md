@@ -49,7 +49,7 @@ tape from the entries.
 - **Default block size 128K** (see [BlockSizeBenchmark](BlockSizeBenchmark.md)); it goes into the TOC header.
 - **Whoever starts tbkd owns the drives.** `TD_Pool` creates the drive with `reserve=True`, before the tape is asked
   (asking queues the read of the chip, and a drive with an order is not asked). The heartbeat (`poll()`) reserves a
-  drive again that nobody holds, unless the operator released it.
+  drive again that nobody holds. A drive the operator released is not asked at all until `reserve()`.
 
 ## How it works
 
@@ -68,7 +68,7 @@ tape from the entries.
 | `refreshTape(reread)` | asks the driver what is in the drive and queues the read of the chip; `reread=False` keeps a tape that looks the same |
 | `poll()` | the heartbeat of an idle drive: serial if unknown, reservation, tape |
 | `requireTape()` | before a job: `ValueError` with the reason if there is no usable tape |
-| `reserve()`, `release()`, `released` | the reservation; `release()` also stops `poll()` from reserving again and the heartbeat from reading the TOC ([Host](Host.md)) |
+| `reserve()`, `release()`, `released` | the reservation; `release()` also stops `poll()` from asking, and the heartbeat from reading the TOC ([Host](Host.md)) |
 | `tapeOverride(tape)` | the operator says what is in the drive, until it is ejected |
 | `blockBytes("256K")` | validates a block size (it comes from a clear text header): `\d{1,9}[KM]?`, not 0 |
 

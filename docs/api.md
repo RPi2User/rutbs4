@@ -302,6 +302,7 @@ sequenceDiagram
                         end
                         D->>+J: Orders(drive id)
                         J->>-D: what waits or runs for the drive, whoever queued it: the state
+                        D-->>D: released: nothing is asked, the operator works with the drive
                         D->>+J: Occupied(drive id)
                         J-->>D: true: the drive has orders, nothing is asked
                         J->>-D: false
@@ -758,6 +759,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,K: 2. Ask the idle drive what is in it (_tapeNow)
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders, it is not asked
                     J->>-H: false
@@ -816,7 +818,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 4. The answer, the rewind is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Rewind refused: the drive has orders, no tape, not loaded, loading or unloading (kept)
+                    H-->>T: 409 Rewind refused: the drive is released, the drive has orders, no tape, not loaded, loading or unloading (kept)
                     H->>T: 202 Rewind queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -917,6 +919,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,K: 2. Ask the idle drive what is in it (_tapeNow)
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders, it is not asked
                     J->>-H: false
@@ -975,7 +978,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 4. The answer, the eject is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Eject refused: the drive has orders, no tape, unloaded already, loading or unloading (kept)
+                    H-->>T: 409 Eject refused: the drive is released, the drive has orders, no tape, unloaded already, loading or unloading (kept)
                     H->>T: 202 Eject queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1076,6 +1079,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,K: 2. Ask the idle drive what is in it (_tapeNow)
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders, it is not asked
                     J->>-H: false
@@ -1134,7 +1138,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 4. The answer, the load is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Load refused: the drive has orders, a tape is loaded, no cartridge, loading or unloading (kept)
+                    H-->>T: 409 Load refused: the drive is released, the drive has orders, a tape is loaded, no cartridge, loading or unloading (kept)
                     H->>T: 202 Load queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1282,7 +1286,7 @@ sequenceDiagram
                 T->>C: the answer
             deactivate T
             deactivate C
-            Note over C,K: a released drive is not reserved again by the heartbeat, but still asked every 30 s
+            Note over C,K: a released drive is not asked by the heartbeat and takes nothing but reserve: dd by hand works
         end
     end
 ```
@@ -1334,6 +1338,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,K: 2. The rule, and the look queued, under the lock
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders, it is not asked
                     J->>-H: false
@@ -1371,7 +1376,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 3. The answer, the look is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 TOC refused: the drive has orders, its job is still running, another look of the drive runs, no tape, not loaded, loading or unloading (kept)
+                    H-->>T: 409 TOC refused: the drive is released, the drive has orders, its job is still running, another look of the drive runs, no tape, not loaded, loading or unloading (kept)
                     H->>T: 202 TOC queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1535,6 +1540,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,J: 2. The look it continues, under the lock
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders
                     J->>-H: false
@@ -1692,6 +1698,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,J: 2. The look, the passphrase, the target, and the job queued, under the lock
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders
                     J->>-H: false
@@ -1832,6 +1839,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,K: 2. The rule, and the job queued, under the lock
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders, it is not asked
                     J->>-H: false
@@ -1871,7 +1879,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 3. The answer, the format is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Format refused: the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
+                    H-->>T: 409 Format refused: the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
                     H->>T: 202 Format queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
@@ -1977,6 +1985,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over H,K: 2. The rule, the benchmark made and queued, under the lock
         rect rgba(250,150,50,0.25)
+                    H-->>H: _orders(): the drive is released, reserve takes it back; it is not asked
                     H->>+J: Occupied(drive id)
                     J-->>H: true: the drive has orders, it is not asked
                     J->>-H: false
@@ -2021,7 +2030,7 @@ sequenceDiagram
     rect rgba(128,128,128,0.12)
         Note over C,H: 3. The answer, the benchmark is not waited for
         rect rgba(80,170,80,0.25)
-                    H-->>T: 409 Benchmark refused: the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
+                    H-->>T: 409 Benchmark refused: the drive is released, the drive has orders, its job is still running, another job of the drive runs, no tape, not loaded, loading or unloading, write protected (kept)
                     H->>T: 202 Benchmark queued (kept)
                 deactivate H
                 T->>L: REST POST status elapsed_ms (INFO)
