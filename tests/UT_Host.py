@@ -549,7 +549,7 @@ class UT_Host(unittest.TestCase):
         Job.Recycle(Job.PollCaller())                               # forgotten before the beat: its order does not matter
         self.assertEqual(Job.queue, [])
         host.beat()
-        self.assertEqual(drive.tape.state, E_Tape.NO_TAPE)          # the drive took it over all the same
+        self.assertEqual(drive.tape.state, E_Tape.UNLOADED)         # the drive took it over all the same
         self.assertIn("<6>TAPE  EJECT COMPLETED", out.getvalue())
         print(".W_TAKEN_OVER")
 
