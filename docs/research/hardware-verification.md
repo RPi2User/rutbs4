@@ -20,15 +20,18 @@ What was run on the real drives, beyond the unit tests.
   checksum (`validate: false`, the job says so), byte identical, the heartbeat looks again after each write; while a
   write runs every request of the drive is 409; the 400 and 409 of `write`, `restore` and `benchmark`.
 - `format` and `benchmark` through the API (2026-12-10): 128K 69.5 MiB/s, 91 % of the ideal rate; after the
-  benchmark the look is `FAILED` (the tape begins with a 4M block), a format makes it `OPEN` again.
-- An eject of an `UNLOADED` cartridge through the API: the drive answers EIO and is `ERROR` (with an empty `error`)
-  until a load brings the tape back `ONLINE`; so it is refused (409).
-- `cancel` and `abort` through the API (2026-12-10): a killed `dd` ends within about 1 s, the rewind behind it gets
-  no EBUSY. A cancelled restore keeps the file read to its end, byte identical, and removes the others; an aborted
-  one leaves the target as it is and the drive `ERROR` ([finding 11](../api.md#findings)). A cancelled write leaves
-  the FAILED TOC at the begin of the tape: the look is `OPEN` with the FAILED header, a restore is refused (409); an
-  aborted one leaves the leading TOC with its plan ([Host](../backend/Host.md), TODO 4). A cancelled benchmark keeps
-  what it measured; a cancelled `toc` rewinds.
+  benchmark the look is `FAILED` (the tape begins with a block larger than 64K, and says so), a format makes it
+  `OPEN` again.
+- An eject of an `UNLOADED` cartridge: the drive answers EIO; so it is refused (409). After an eject the tape is
+  `UNLOADED`, a rewind is refused (409).
+- `cancel` and `abort` through the API (2026-12-10 and 2026-12-11): a killed `dd` ends within about 1 s, the rewind
+  behind it gets no EBUSY. A cancelled restore keeps the file read to its end, byte identical, and removes the
+  others; an aborted one leaves the target as it is; the drive is `IDLE` after both. A cancelled write leaves a
+  `CANCELLED` TOC at the begin of the tape: the look is `OPEN` with it, a restore is refused (409). An aborted write
+  leaves the leading TOC with its plan: the look says from the TOC library that the write did not end, a restore is
+  refused (409) and makes no file. A cancelled benchmark keeps what it measured and says so; a cancelled `toc`
+  rewinds.
+- A released drive (2026-12-11): every path of the drive is 409 until `reserve`.
 
 ## LTO-8 (IBM ULT3580-HH8, SAS, two paths)
 
