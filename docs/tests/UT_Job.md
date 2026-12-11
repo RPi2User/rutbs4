@@ -39,3 +39,4 @@
 | `BG_flushCountsWhatRuns` | `Flush()` logs a kill only if something still ran | |
 | `BH_flushed` | a kept entry that ended and was forgotten is not `Flushed()`; one removed unfinished is | who keeps an entry must tell a result from one that never comes |
 | `BI_cancel` | `Cancel()` ends the entries it is given and no others: a waiting one is `FAILED` and never runs, a running process is killed, a running call is waited for; a kept closing step still runs, without `keep` none does; a kept one that was flushed unfinished ends. What it ended is `ended`, its END a WARNING; no ABORT line for the list | cancel and abort of every job rest on it; an ended step is no failure |
+| `BJ_stop` | a `prepare` hook that raises `JobStop` fails its entry with the reason and `ended`; what depends on it does not run, the closing step does; one WARNING with the reason, no ERROR, no ABORT | a write or restore on another tape ends politely |

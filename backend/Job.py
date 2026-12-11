@@ -29,6 +29,9 @@ class EntryState(Enum):
 class JobBusy(RuntimeError):
     "a new job list for a caller whose job is still running (REST: 409)"
 
+class JobStop(RuntimeError):
+    "raised by a `prepare` hook that ends its job on purpose (a check found it must not go on): no failure, a WARNING"
+
 class Entry():
 
     """One Command in the queue and how it is scheduled, see `Job.Add()`."""
@@ -46,7 +49,7 @@ class Entry():
         self.affects: str = affects
         self.prepare: Callable[[], None] | None = prepare
         self.error: str = ""
-        self.ended: bool = False                # by a request (`Job.Cancel()`): no failure of the drive, its END a WARNING
+        self.ended: bool = False                # on purpose (`Job.Cancel()`, `JobStop`): no failure of the drive, its END a WARNING
         self.command: Command = command
         self.tape: str = tape
         self.drive: str = drive or tape
@@ -502,7 +505,7 @@ class Job():
         failed: bool = e.state in {EntryState.FAILED, EntryState.KILLED}
         level: int = logging.DEBUG if e.urgent else logging.INFO
         if error:
-            level = logging.ERROR
+            level = logging.WARNING if e.ended else logging.ERROR
         elif failed and not e.urgent:
             level = logging.WARNING if e.state is EntryState.KILLED or e.ended else logging.ERROR
         log.log(level, LogEntry(
@@ -562,9 +565,10 @@ class Job():
                 try:
                     e.prepare()
                 except Exception as ex:     # whatever the Command needed could not be made: it must not run
-                    e.error = type(ex).__name__ + ": " + str(ex)
+                    e.ended = isinstance(ex, JobStop)       # or its job ends on purpose
+                    e.error = str(ex) if e.ended else type(ex).__name__ + ": " + str(ex)
                     e.state = EntryState.FAILED
-                    Job.journal(e, "END", "prepare failed, " + e.error)
+                    Job.journal(e, "END", e.error if e.ended else "prepare failed, " + e.error)
                     continue
 
             try:

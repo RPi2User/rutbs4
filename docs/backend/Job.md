@@ -1,6 +1,6 @@
 # Job
 
-`backend/Job.py`: the batch system of the host. `Job` (static), `Entry`, `EntryState`, `JobBusy`, `JobScheduler`.
+`backend/Job.py`: the batch system of the host. `Job` (static), `Entry`, `EntryState`, `JobBusy`, `JobStop`, `JobScheduler`.
 
 ## Purpose
 
@@ -38,6 +38,9 @@ has asked for them. The objects above it (`File`, `TapeDrive`, the jobs) only bu
   run (a cancel), none for an abort. The ended entries are `FAILED` with the reason in `error` and `ended` set: their
   `END` is a WARNING, the drive does not take them over as its failure, and the list gets no `ABORT` line, `CANCEL`
   says what was ended and what was kept.
+- **A check ends its job on purpose** by raising `JobStop` in its `prepare` hook (a write that finds another tape):
+  the entry is `FAILED` and `ended`, with the reason in `error` and in a WARNING; what depends on it never runs, the
+  closing steps do. No ERROR, no `ABORT` line.
 - **Every list has a caller, and results live until the caller asks for something new.**
 
   | Caller | Lists |
@@ -69,7 +72,7 @@ has asked for them. The objects above it (`File`, `TapeDrive`, the jobs) only bu
 | `waitFor` | further parents (a barrier). A closing step only waits for them to end, however they ended |
 | `runlist` | the request the entry belongs to |
 | `always` | closing step, runs after an abort of its runlist |
-| `prepare` | called right before the start (a TOC is sealed there). If it raises, the entry fails and the command never runs |
+| `prepare` | called right before the start (a TOC is sealed there). If it raises, the entry fails and the command never runs; `JobStop` ends the job on purpose |
 | `then` | called once after `COMPLETED` (a TOC goes into the library). If it raises, that is logged and changes nothing |
 | `urgent`, `deadlineMs` | see above |
 | `action`, `affects` | what the entry does to what, for the log and the registry; else `Command.describe()` |
@@ -108,7 +111,7 @@ it works with or without the thread. `Run(cmd)` adds an urgent entry and waits f
 
 **The journal.** Every queued entry writes a `START` and an `END` entry in the log domain `JOB`, with its kind
 (`TAPE`, `CPU`, or `SYS` for urgent entries, which are DEBUG). A failed entry is an ERROR with its exit code and the
-last line of its STDERR, a killed one and one ended on request a WARNING. Lines that overlap in time ran at the same time:
+last line of its STDERR, a killed one and one ended on purpose a WARNING. Lines that overlap in time ran at the same time:
 
 ```
 2026-11-29 18:02:11.410 INFO    JOB   START CPU                    CKSUM_CALC d03/f00003.bin

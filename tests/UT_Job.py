@@ -13,7 +13,7 @@ from unittest import mock
 # Module imports
 from backend.ErrorArchive import ErrorArchive
 from backend.CallCommand import CallCommand
-from backend.Job import Job, JobBusy, JobState, Entry, EntryState
+from backend.Job import Job, JobBusy, JobState, JobStop, Entry, EntryState
 from backend.Command import Command
 from backend.Log import Log
 
@@ -866,6 +866,32 @@ class UT_Job(unittest.TestCase):
         Job.Cancel([flushed], keep=[flushed.id])       # a closing step that cannot run any more
         self.assertEqual((flushed.state, flushed.error), (EntryState.FAILED, "cancelled on request"))
         print(".BI_CANCEL")
+
+    def test_BJ_stop(self) -> None:
+        """
+        a prepare hook that raises JobStop ends its job on purpose: the entry fails with the reason, what depends on it
+        does not run, the closing step does; a WARNING with the reason, no ERROR and no ABORT
+        """
+        out: io.StringIO = io.StringIO()
+        Log.setup("", out, journal=True)
+        self.addCleanup(Log.setup, "", io.StringIO(), journal=True)
+
+        def stop() -> None:
+            raise JobStop("another tape")
+
+        check: Entry = Job.Get(Job.Add(Command("true"), tape="d", runlist="s", prepare=stop, action="CHECK"))
+        after: Entry = Job.Get(Job.Add(Command("true"), tape="d", runlist="s", dependsOn=check.id))
+        closing: Entry = Job.Get(Job.Add(Command("true"), tape="d", runlist="s", always=True, waitFor=[after.id]))
+        self.assertTrue(Job.Wait([check.id, after.id, closing.id], 10))
+        self.assertEqual((check.state, check.error, check.ended), (EntryState.FAILED, "another tape", True))
+        self.assertEqual((after.state, after.command.didRun), (EntryState.FAILED, False))
+        self.assertEqual(closing.state, EntryState.COMPLETED)
+        ends: list = [l for l in out.getvalue().splitlines() if re.match(r"^<\d>JOB   END .* FAILED", l)]
+        self.assertEqual([l[:3] for l in ends], ["<4>"], ends)          # the check only: what never ran says nothing
+        self.assertIn("another tape", out.getvalue())
+        self.assertNotIn("<3>", out.getvalue())
+        self.assertNotIn("ABORT", out.getvalue())
+        print(".BJ_STOP")
 
 if __name__ == '__main__':
     print("UT_Job:")
