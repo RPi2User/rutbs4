@@ -149,8 +149,6 @@ The rest of the drive control through the API:
 2. A released drive: it still takes rewind, eject, load, toc, format and benchmark, and the heartbeat still asks it
    (it does not read its TOC). Leave it alone until `reserve`, so a `dd` by hand works while tbkd runs.
 3. A client cannot tell that tbkd restarted and the indices of the drives may be new: the start of tbkd in the status.
-4. After an abort of a write the look says `OPEN` with the plan (`IDLE`): a restore is taken and fails only at the
-   end. The trailing TOC is missing, which the look does not read.
 
 Besides:
 

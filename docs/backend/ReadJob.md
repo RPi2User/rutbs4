@@ -38,7 +38,9 @@ queue():  rewind → leading TOC → per file: read, decrypt, checksum in one pi
   after the trailing TOC has delivered the values. Every file is read once, and the restore is one stream: the thread
   limit takes no part in it. The target must write at the tape rate.
 - **Refused up front**, before anything is created: a wrong passphrase (`TOC_WrongPassphrase`, the operator may try
-  again), a leading TOC that says `FAILED` or `BLANK`, an invalid block size in the header, a key that is not hex, a
+  again), a leading TOC that says `FAILED` or `BLANK`, a write the TOC library of this host knows did not end or
+  failed (`TableOfContent.stopped()`: its leading TOC is kept, its trailing one is not or says `FAILED`; the look
+  says so in `messages` and stays `OPEN` for a write), an invalid block size in the header, a key that is not hex, a
   file that already exists in the target, a target mount that is too small. `File.Restore()` keeps every path inside
   the target directory. `queue()` then makes the target files empty; if one cannot be made, or another job of the
   tape runs (`JobBusy`), those made are removed again.
@@ -95,7 +97,9 @@ state, messages), `steps` (the entries of the look, then those of the restore, a
 ## TODO
 
 - Restore modification time and permissions (not in the TOC yet), and a single file.
-- A tape whose write was stopped fails with the words of `openssl` ("bad decrypt"), not with "the tape is not valid".
+- A tape written by another host, whose write was stopped, is read until its data ends: the restore fails there, with
+  how far the file came ("Reading ... stopped after n of size bytes"). Only a seek to the trailing TOC would tell
+  before, and nothing is seeked.
 - `look()` reads the chip again (`requireTape()` reads the tape anew), although the heartbeat has just read it.
 
 ## Tests

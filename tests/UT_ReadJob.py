@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -523,6 +524,33 @@ class UT_ReadJob(unittest.TestCase):
             finally:
                 Job.NewList, File.Restore = real[0], staticmethod(real[1])              # type: ignore
         print("DN_REFUSED_LEAVES_NOTHING")
+
+    def test_DO_stoppedWrite(self) -> None:
+        """
+        A tape whose write was stopped: refused up front if the library of this host holds its leading TOC but no
+        trailing one, the look says so; a tape the library does not know fails where its data ends, and says how far
+        """
+        with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:
+            td, _ = self._written(tmp)
+            library: str = os.path.join(tmp, "tocs")
+            with open(os.path.join(td.directory, "0")) as f:
+                TableOfContent.keep(library, f.read(), "leading")         # the write began here and never ended
+            job: ReadJob = ReadJob(td, os.path.join(tmp, "out"), tocDir=library)
+            job.open()
+            self.assertEqual(job.state, "OPEN")                             # a write may follow
+            self.assertRegex(job.messages[-1], "^The tape is not valid, the write of this tape did not end")
+            with self.assertRaisesRegex(ValueError, "did not end"):
+                job.queue(self.PASSPHRASE)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "out")))
+
+            shutil.rmtree(library)                                          # a tape written elsewhere
+            with open(os.path.join(td.directory, "2"), "r+b") as f:        # the second file ends half way
+                f.truncate(os.path.getsize(f.name) // 2)
+            job = self._restore(td, tmp)
+            self.assertEqual(job.state, "FAILED")
+            self.assertRegex(job._asdict()["messages"][0],
+                             r"^Reading .+ stopped after \d+ of \d+ bytes \(.+\): the write of this tape was stopped, or the drive cannot read it$")
+        print("DO_STOPPED_WRITE")
 
     def test_DF_wrongPassphraseAndBlocksize(self) -> None:
         with tempfile.TemporaryDirectory(dir=self.MOUNT if os.path.ismount(self.MOUNT) else None) as tmp:

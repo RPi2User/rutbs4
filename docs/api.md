@@ -1415,6 +1415,8 @@ sequenceDiagram
                     R-->>R: FAILED: The first TOC has no fingerprint
                     R->>D: tape.cartridgeMemory: the fingerprint of the chip
                     R-->>L: TAPE COMPARE DIFFERENT (WARNING): another one in the chip, a message
+                    R->>TOC: stopped(library, header): what the TOC library of this host knows of the write
+                    TOC-->>R: its leading TOC without a trailing one, or a FAILED trailing one: a message, the tape is not valid
                     R->>R: OPEN, header
                 deactivate R
                 J->>L: JOB CHECK START, END (INFO)
@@ -1700,6 +1702,8 @@ sequenceDiagram
                         R-->>H: 400 Restore refused: wrong passphrase
                         TOC->>R: the plan: header, every file with its key
                         R-->>H: ValueError: the write of this tape failed, the tape is blank
+                        R->>TOC: stopped(library, header)
+                        TOC-->>H: ValueError: the tape is not valid, the write did not end or failed (the TOC library)
                         R->>R: _check(): every key, no file in the target yet
                         R->>J: Run(findmnt -T target): free space
                         R-->>H: ValueError: a file exists in the target, the target is too small
@@ -1751,6 +1755,7 @@ sequenceDiagram
                     IO->>K: MTREW
                     J->>K: dd if=nst: past the leading TOC
                     J->>K: dd if=nst | openssl -d > target, the checksum in the same pipe: per file
+                    K-->>J: a read fails: FAILED, Reading file stopped after n of size bytes: the write was stopped, or the drive cannot read it
                     J->>K: dd if=nst: the trailing TOC
                 end
                 J->>R: prepare: _lastToc(): a TOC, same passphrase, same plan, COMPLETE; the checksums of the files

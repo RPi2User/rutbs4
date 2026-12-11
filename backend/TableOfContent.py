@@ -182,6 +182,33 @@ class TableOfContent:
         os.replace(path + ".tmp", path)         # never half a TOC in the library
         return path
 
+    @staticmethod
+    def stopped(directory: str, header: dict) -> str:
+        """
+        What the library of this host knows against the write that made the TOC with `header`, `""` if nothing: it
+        holds the leading TOC of that write but no trailing one (the write was stopped), or a FAILED trailing one.
+        A tape written elsewhere is not known here.
+        """
+        fingerprint: str = str(header.get("fingerprint", ""))
+        if not directory or not TableOfContent.DIRECTORY_NAME.fullmatch(fingerprint):
+            return ""
+        try:
+            stamp: str = datetime.fromisoformat(header["created"]).strftime("%Y%m%d_%H%M%S")
+        except (KeyError, TypeError, ValueError):
+            return ""
+        kept = lambda kind: os.path.join(directory, fingerprint, stamp + "." + kind + ".json")
+        if not os.path.exists(kept("leading")):
+            return ""
+        trailing: str = next((kept(k) for k in ("trailing", "trailing.plain") if os.path.exists(kept(k))), "")
+        if not trailing:
+            return "the write of this tape did not end: the TOC library holds its leading TOC, but no trailing one"
+        try:
+            with open(trailing) as f:
+                state: str = str(TableOfContent.readHeader(f.read()).get("state"))
+        except (OSError, ValueError):
+            return ""
+        return "the job that wrote this tape failed: its trailing TOC in the TOC library says so" if state == TOC_State.FAILED.name else ""
+
     # READ
     @staticmethod
     def readHeader(text: str) -> dict:

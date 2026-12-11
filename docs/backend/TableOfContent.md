@@ -42,6 +42,8 @@ written as tape file 0 and again behind the last file.
 - **The TOC library** keeps every TOC that went to a tape:
   `<library>/<fingerprint>/<YYYYMMDD_hhmmss>.<kind>.json`, `kind` = `leading`, `trailing`, `failed` (a cancelled
   write), and `.plain` for an opened one (restore). It answers which tape holds a file, and a passphrase can be tried without loading the tape.
+  The leading and the trailing TOC of one write share the stamp (`created`), so the library tells a write that was
+  stopped: its leading TOC without a trailing one.
   Directory 0700, files 0600, written to `.tmp` and renamed, so the library never holds half a TOC. The fingerprint
   must be a plain name (`[A-Za-z0-9_][A-Za-z0-9._-]*`), because it comes from a tape or a chip. Default library of
   tbkd: `/var/lib/tbkd/tocs`.
@@ -66,6 +68,7 @@ Header fields: `format` (`tbkd`), `version` (16 bit), `fingerprint`, `state`, `c
 | `differences(first, last)` | what two opened TOCs disagree on: header except `state`; folder; per file id, size, paths, checksum type, mode, key, IV; checksum values only if the first has them |
 | `keep(library, text, kind)` | stores a TOC in the library, returns the path |
 | `fingerprintOf(chip)` | the fingerprint of a cartridge memory if it can name a library directory, else `""` |
+| `stopped(library, header)` | what the library knows against the write that made this TOC: its leading TOC without a trailing one, or a `FAILED` trailing one; `""` if nothing |
 
 ## Open points
 

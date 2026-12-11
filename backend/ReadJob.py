@@ -107,6 +107,9 @@ class ReadJob:
         else:
             self._first, self.header, self._opened = text, header, True
             self._compare(header["fingerprint"])
+            stopped: str = TableOfContent.stopped(self.tocDir, header)
+            if stopped:
+                self.messages.append("The tape is not valid, " + stopped)
 
     @classmethod
     def after(cls, look: "ReadJob", targetDir: str) -> "ReadJob":
@@ -229,6 +232,9 @@ class ReadJob:
             raise ValueError("The job that wrote this tape failed, the tape is not valid")
         if plan["header"]["state"] == TOC_State.BLANK.name:
             raise ValueError("The tape is blank, it holds no files")
+        stopped: str = TableOfContent.stopped(self.tocDir, plan["header"])
+        if stopped:
+            raise ValueError("The tape is not valid, " + stopped)
         blocksize: str = plan["header"]["blocksize"]
         TapeDrive.blockBytes(blocksize)                                 # ValueError, it goes into a command
 
@@ -314,7 +320,7 @@ class ReadJob:
         why: List[str] = []
         if state == "FAILED" and self._steps:
             failed: bool = any(e.state is EntryState.FAILED and not e.always for e in self._steps)
-            why = ([self._failure(self._steps)] if failed else []) + ["The files in the target must not be trusted"]
+            why = ([self._readFailure() or self._failure(self._steps)] if failed else []) + ["The files in the target must not be trusted"]
         elif state in self.ENDED and self._steps:
             why = [self.ENDED[state]]
         elif state == "FAILED" and not self.messages:       # the check of the leading TOC broke itself
@@ -330,6 +336,22 @@ class ReadJob:
             "files": [{"id": f.id, "path": f.path.relPath, "state": self._fileState(f), "messages": f.state_msg} for f in self.files],
             "steps": [e._asdict() for e in self._steps or self._look],     # those of `runlist`, each with its parents and progress
         }
+
+    def _readFailure(self) -> str:
+        "The first file whose read failed, with how far it came: a tape whose write was stopped ends inside a file. `\"\"` if none."
+        for f in self.files:
+            read: Entry | None = next((e for phase, e in f.entries if phase is FileState.READ), None)
+            if read is None or read.state is not EntryState.FAILED or read.ended or not read.command.didRun:
+                continue
+            try:
+                got: int = os.path.getsize(f.path.path)
+            except OSError:
+                got = 0
+            lines: List[str] = [l.strip() for l in read.command.errorLines() if l.strip()]
+            said: str = lines[0] if lines else "exit code " + str(read.command.exitCode)      # the first: what went wrong, not the trace
+            return ("Reading " + f.path.relPath + " stopped after " + str(got) + " of " + str(f.size) + " bytes (" + said +
+                    "): the write of this tape was stopped, or the drive cannot read it")
+        return ""
 
     def _fileState(self, f: File) -> str:
         "UNCHECKED: kept by a cancel, read to its end but not compared"

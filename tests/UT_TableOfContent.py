@@ -146,6 +146,27 @@ class UT_TableOfContent(unittest.TestCase):
                 TableOfContent.keep(library, "no TOC", "leading")
             self.assertEqual(os.listdir(library), [toc.header.fingerprint])
 
+    def test_EB_stopped(self) -> None:
+        """
+        What the library knows against a write: its leading TOC without a trailing one, or a FAILED trailing one; nothing
+        for a write it does not know, a COMPLETE one, no library, or a fingerprint that cannot name a directory
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            toc: TableOfContent = self._toc(tmp)
+            library: str = os.path.join(tmp, "tocs")
+            header: dict = TableOfContent.readHeader(toc.seal(self.PASSPHRASE))
+            self.assertEqual(TableOfContent.stopped(library, header), "")                  # not written here
+            TableOfContent.keep(library, toc.seal(self.PASSPHRASE, checksums=False), "leading")
+            self.assertRegex(TableOfContent.stopped(library, header), "did not end")
+            self.assertEqual(TableOfContent.stopped("", header), "")
+            self.assertEqual(TableOfContent.stopped(library, dict(header, fingerprint="../x")), "")
+            for state, said in ((TOC_State.FAILED, "failed"), (TOC_State.COMPLETE, "")):
+                toc.header.state = state
+                TableOfContent.keep(library, toc.seal(self.PASSPHRASE), "trailing")
+                self.assertIn(said, TableOfContent.stopped(library, header), state)
+                self.assertEqual(bool(TableOfContent.stopped(library, header)), bool(said), state)
+        print("EB_STOPPED")
+
     def test_G_secretsStayOutOfTheJobRegistry(self) -> None:
         "The plain body (it holds the keys) and the passphrase go through openssl; neither is kept by the Job system"
         from backend.Job import Job
